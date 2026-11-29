@@ -42,14 +42,14 @@
 
 | 组件 | 仓库 | 当前版本 | 版本清单 | 升级方式 |
 | --- | --- | --- | --- | --- |
-| Stellar 本体 | 本仓库 | **1.1.0**（2026-11-22） | git tag | `git` 快进（`--ff-only`） |
+| Stellar 本体 | 本仓库 | **1.4.0**（2026-11-29） | git tag | `git` 快进（`--ff-only`） |
 
 ### 兼容性约定
 
 | 组合 | 要求 |
 | --- | --- |
 | Stellar 本体 ↔ DSH | 桌面版 0.2.x；DSH 升级后跑 `verify:adaptation` |
-| Stellar 本体 ↔ 记忆库 schema | `memory.db` 的 `meta.schema_version` 目前是 3；旧库读到时自动建缺表，不删数据 |
+| Stellar 本体 ↔ 记忆库 schema | `memory.db` 的 `meta.schema_version` 目前是 7；旧库读到时自动建缺表、加列，不删数据 |
 | Stellar 本体 ↔ 安装清单 | `release/install-manifest.json` 与仓库内文件逐字节一致，`verify` 能查出任何改动 |
 
 

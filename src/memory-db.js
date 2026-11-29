@@ -17,7 +17,7 @@ import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { activeMemoryPaths } from './character-persona.js';
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 7;
 export const DB_FILE_NAME = 'memory.db';
 
 const SCHEMA_FILE = new URL('./memory-db-schema.sql', import.meta.url);
@@ -699,7 +699,7 @@ export function formatTopicForModel(data, { maxChars = 2000 } = {}) {
  *
  * 群聊里一段话题如果人类参与者只有主人一个，内容等价于私聊，但 owner_id 仍写成 group:<群号>。
  * 私聊按 ownerId 查目录/检索时这类话题永远不出现 —— 实测「塔斯汀套餐」只挂在
- * group:1132808329 名下，主人私聊的 31 条目录里没有它，他问「我昨天吃的啥」她检索不到。
+ * group:1000000007 名下，主人私聊的 31 条目录里没有它，他问「我昨天吃的啥」她检索不到。
  * 所以私聊视角额外放行这些话题；群视角（ownerId 本身就是 group:）不受影响，
  * 别人的群话题也不会因此漏进私聊 —— 只认「人类参与者只有他一个」。
  */
@@ -1690,4 +1690,706 @@ export function backfillMemoryRegions({ db: conn, dryRun = true, force = false }
     return { ok: false, error: String(error?.message ?? error), ...out };
   }
   return out;
+}
+// ───────────────────────── 情景层（schema v6，2026-11-29） ─────────────────────────
+// 为什么 episode 与 schema 分开：前者是「发生过什么」，后者是「这类事一般怎么发展」。
+// 把两者塞进一张表会让「他今天累了」和「他累的时候需要安静」一样被检索、一样被衰减。
+export const SCENE_KINDS = Object.freeze(['episode', 'schema']);
+export const SCENE_STATUSES = Object.freeze(['candidate', 'active', 'archived', 'merged']);
+export const SCENE_EDGE_KINDS = Object.freeze(['same_cue', 'contrast', 'cause', 'sequence', 'same_entity', 'part_of']);
+export const SCENE_FORGET_LEVELS = Object.freeze([0, 1, 2, 3, 4]);
+
+function sceneIdOf(regionId, subjectId, kind, title) {
+  const raw = String(regionId || '') + '|' + String(subjectId || '') + '|' + String(kind || '') + '|' + String(title || '');
+  return 'sc_' + crypto.createHash('sha1').update(raw).digest('hex').slice(0, 16);
+}
+
+function sceneCues(cues) {
+  const arr = Array.isArray(cues) ? cues : (typeof cues === 'string' ? String(cues).split(/[，,、\s]+/) : []);
+  const out = [];
+  for (const one of arr) {
+    const t = String(one || '').replace(/\s+/g, ' ').trim().slice(0, 24);
+    if (t && !out.includes(t)) out.push(t);
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+
+function parseJsonArray(text) {
+  try { const v = JSON.parse(String(text || '[]')); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+
+function clampNum(v, min, max, fallback) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function sceneRow(row) {
+  if (!row) return null;
+  return {
+    ...row,
+    cues: parseJsonArray(row.cues),
+    confidence: Number(row.confidence) || 0,
+    activation: Number(row.activation) || 0,
+    importance: Number(row.importance) || 0,
+    connectivity: Number(row.connectivity) || 0,
+    forget_level: Number(row.forget_level) || 0,
+  };
+}
+
+/**
+ * 写/更新情景。id 由 region+subject+kind+title 决定，重复写是更新而不是堆行。
+ * 人工改过的（updated_by=manual）不被 dream/live 覆盖；要改先显式用 manual。
+ * sources 是话题 id 列表，会同步写 memory_topic_scene（只收真实存在的话题）。
+ */
+export function upsertScene({
+  regionId = 'region_05', subjectId = '', title, kind = 'episode', cues = [], summary = '',
+  pattern = '', responseHint = '', privacy = '', status = 'candidate', confidence = 0.5,
+  activation = 1, importance = 0, source = 'manual', updatedBy = 'manual', sources = [],
+  replaceSources = false, db: conn,
+} = {}) {
+  const db = conn || openDb();
+  const t = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (!t) return { ok: false, reason: 'empty-title' };
+  const rid = REGION_CODES.includes(String(regionId)) ? String(regionId) : 'region_05';
+  const k = SCENE_KINDS.includes(String(kind)) ? String(kind) : 'episode';
+  const sid = String(subjectId || '').trim();
+  let subject = null;
+  if (sid) {
+    subject = getSubject(sid, { db });
+    if (!subject) return { ok: false, reason: 'subject-not-found' };
+  }
+  const st = SCENE_STATUSES.includes(String(status)) ? String(status) : 'candidate';
+  const priv = ['normal', 'private', 'secret'].includes(String(privacy))
+    ? String(privacy)
+    : String(subject && subject.privacy ? subject.privacy : 'normal');
+  const id = sceneIdOf(rid, sid, k, t);
+  const now = Date.now();
+  const existing = db.prepare('SELECT * FROM memory_scene WHERE id = ?').get(id);
+  if (existing && String(existing.updated_by || '') === 'manual' && String(updatedBy || '') !== 'manual') {
+    return { ok: false, reason: 'manual-locked', id };
+  }
+  const cueText = JSON.stringify(sceneCues(cues));
+  const conf = clampNum(confidence, 0, 1, existing ? Number(existing.confidence) : 0.5);
+  const act = clampNum(activation, 0, 5, existing ? Number(existing.activation) : 1);
+  const imp = Math.round(clampNum(importance, 0, 100, existing ? Number(existing.importance) : 0));
+  const sum = String(summary || '').replace(/\s+/g, ' ').trim().slice(0, 800);
+  const pat = String(pattern || '').replace(/\s+/g, ' ').trim().slice(0, 800);
+  const hint = String(responseHint || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+  if (existing) {
+    db.prepare('UPDATE memory_scene SET region_id = ?, subject_id = ?, title = ?, kind = ?, cues = ?, summary = ?, pattern = ?, response_hint = ?, privacy = ?, status = ?, confidence = ?, activation = ?, importance = ?, source = ?, updated_at = ?, updated_by = ? WHERE id = ?')
+      .run(rid, sid, t, k, cueText, sum, pat, hint, priv, st, conf, act, imp, String(source || existing.source || 'manual').slice(0, 20), now, String(updatedBy || 'manual').slice(0, 20), id);
+  } else {
+    db.prepare('INSERT INTO memory_scene (id, region_id, subject_id, title, kind, cues, summary, pattern, response_hint, privacy, status, confidence, activation, importance, connectivity, source, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)')
+      .run(id, rid, sid, t, k, cueText, sum, pat, hint, priv, st, conf, act, imp, String(source || 'manual').slice(0, 20), now, now, String(updatedBy || 'manual').slice(0, 20));
+  }
+  let linked = 0;
+  const srcList = (Array.isArray(sources) ? sources : []).map((x) => String(x || '').trim()).filter(Boolean);
+  for (const topicId of srcList) {
+    const one = linkTopicScene({ topicId, sceneId: id, db });
+    if (one.ok) linked += 1;
+  }
+  // 做梦重算一簇话题时，旧链接要收掉；否则「情景」会越滚越像杂物箱（手工回填不许清）。
+  if (replaceSources && srcList.length) {
+    try {
+      db.prepare('DELETE FROM memory_topic_scene WHERE scene_id = ? AND topic_id NOT IN (' + srcList.map(() => '?').join(',') + ')').run(id, ...srcList);
+    } catch {}
+  }
+  try {
+    db.prepare('DELETE FROM search_doc WHERE ref_type = ? AND ref_id = ?').run('scene', id);
+    upsertSearchDoc({ refType: 'scene', refId: id, ownerId: String(subject && subject.external_id ? subject.external_id : rid), body: [t, cueText, sum, pat, hint].filter(Boolean).join(' '), at: now, db });
+  } catch {}
+  return { ok: true, id, created: !existing, linked, title: t };
+}
+
+export function getScene(sceneId, { db: conn } = {}) {
+  const db = conn || openDb();
+  const row = db.prepare('SELECT * FROM memory_scene WHERE id = ?').get(String(sceneId || ''));
+  if (!row) return null;
+  const topics = db.prepare('SELECT topic_id, role, weight FROM memory_topic_scene WHERE scene_id = ? ORDER BY weight DESC').all(String(sceneId));
+  return { ...sceneRow(row), topics, topic_ids: topics.map((x) => String(x.topic_id)), quotes: listSceneQuotes(String(sceneId), { db, limit: 5 }) };
+}
+
+/** 情景的高亮原话（v7）：快照存在 memory_scene_quote，原文清掉以后仍然读得到。 */
+export function listSceneQuotes(sceneId, { db: conn, limit = 5 } = {}) {
+  const db = conn || openDb();
+  const rows = db.prepare('SELECT * FROM memory_scene_quote WHERE scene_id = ? ORDER BY score DESC, seq ASC LIMIT ?')
+    .all(String(sceneId || ''), Math.max(1, Math.min(10, Number(limit) || 5)));
+  return rows.map((r) => ({
+    topicId: String(r.topic_id || ''),
+    seq: Number(r.seq) || 0,
+    role: String(r.role || ''),
+    speaker: String(r.speaker || ''),
+    text: String(r.text || ''),
+    score: Number(r.score) || 0,
+  }));
+}
+
+function quoteScoreFor(row, cues) {
+  const text = String(row.text || '').replace(/\s+/g, ' ').trim();
+  if (text.length < 8) return -99;
+  if (/^\[CQ:/.test(text)) return -99;
+  if (/^\[(图片|表情|语音|视频|文件)\]$/.test(text)) return -99;
+  let score = String(row.role || '') === 'user' ? 1.5 : 0.5;
+  for (const cue of cues) {
+    const c = String(cue || '').trim();
+    if (c.length >= 2 && text.includes(c)) score += 3;
+  }
+  if (/[?？]|吗|呢|吧/.test(text)) score += 1;
+  if (/(答应|说好|以后|决定|不要|必须|记得|喜欢|讨厌|害怕|担心|保证)/.test(text)) score += 1.5;
+  if (text.length >= 40) score += 1;
+  if (text.length > 220) score -= 1;
+  return score;
+}
+
+/**
+ * 刷情景的高亮原话：从关联话题的原文里选 2–3 条最像「撑住这个情景」的句子。
+ * 只读 topic_msg，不改原文；每个情景整组替换，避免旧句子越积越多。
+ */
+export function refreshSceneQuotes({ sceneId, max = 3, db: conn } = {}) {
+  const db = conn || openDb();
+  const id = String(sceneId || '');
+  const scene = db.prepare('SELECT id, cues, forget_level FROM memory_scene WHERE id = ?').get(id);
+  if (!scene) return { ok: false, reason: 'scene-not-found', quotes: [] };
+  const cues = parseJsonArray(scene.cues);
+  const topicIds = db.prepare('SELECT topic_id FROM memory_topic_scene WHERE scene_id = ?').all(id).map((x) => String(x.topic_id));
+  let picked = [];
+  if (topicIds.length) {
+    const ph = topicIds.map(() => '?').join(',');
+    const rows = db.prepare('SELECT topic_id, seq, role, speaker_name, text FROM topic_msg WHERE topic_id IN (' + ph + ') ORDER BY at DESC LIMIT 500').all(...topicIds);
+    const scored = [];
+    const seen = new Set();
+    for (const row of rows) {
+      const text = String(row.text || '').replace(/\s+/g, ' ').trim();
+      if (seen.has(text)) continue;
+      const score = quoteScoreFor(row, cues);
+      if (score < 0) continue;
+      seen.add(text);
+      scored.push({ row, text, score });
+    }
+    scored.sort((a, b) => b.score - a.score);
+    for (const one of scored.slice(0, Math.max(1, Math.min(5, Number(max) || 3)))) {
+      picked.push({ topicId: String(one.row.topic_id), seq: Number(one.row.seq) || 0, role: String(one.row.role || ''), speaker: String(one.row.speaker_name || ''), text: one.text.slice(0, 300), score: one.score });
+    }
+  }
+  const now = Date.now();
+  db.prepare('DELETE FROM memory_scene_quote WHERE scene_id = ?').run(id);
+  const ins = db.prepare('INSERT OR REPLACE INTO memory_scene_quote (scene_id, topic_id, seq, role, speaker, text, score, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  for (const q of picked) ins.run(id, q.topicId, q.seq, q.role, q.speaker, q.text, q.score, now);
+  return { ok: true, quotes: picked };
+}
+
+/**
+ * 控制台人工编辑（P3）：规则留在库这一层，面板只传字段。
+ * 改标题会重算 id（id 由 region+subject+kind+title 决定），所有引用一起搬过去，避免主题目换名后
+ * 做梦又按新标题建一条重复情景。
+ */
+export function updateSceneManual({ sceneId, patch = {}, db: conn } = {}) {
+  const db = conn || openDb();
+  const id = String(sceneId || '');
+  const row = db.prepare('SELECT * FROM memory_scene WHERE id = ?').get(id);
+  if (!row) return { ok: false, reason: 'scene-not-found' };
+  const p = patch && typeof patch === 'object' ? patch : {};
+  const title = (p.title !== undefined ? String(p.title || '') : String(row.title || '')).replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (!title) return { ok: false, reason: 'empty-title' };
+  const kind = p.kind !== undefined && SCENE_KINDS.includes(String(p.kind)) ? String(p.kind) : String(row.kind || 'episode');
+  const status = p.status !== undefined && SCENE_STATUSES.includes(String(p.status)) ? String(p.status) : String(row.status || 'candidate');
+  const privacy = p.privacy !== undefined && ['normal', 'private', 'secret'].includes(String(p.privacy)) ? String(p.privacy) : String(row.privacy || 'normal');
+  const cues = p.cues !== undefined ? JSON.stringify(sceneCues(p.cues)) : String(row.cues || '[]');
+  const summary = p.summary !== undefined ? String(p.summary || '').replace(/\s+/g, ' ').trim().slice(0, 800) : String(row.summary || '');
+  const pattern = p.pattern !== undefined ? String(p.pattern || '').replace(/\s+/g, ' ').trim().slice(0, 800) : String(row.pattern || '');
+  const hint = p.responseHint !== undefined ? String(p.responseHint || '').replace(/\s+/g, ' ').trim().slice(0, 400) : String(row.response_hint || '');
+  const importance = p.importance !== undefined ? Math.round(clampNum(p.importance, 0, 100, Number(row.importance) || 0)) : Number(row.importance) || 0;
+  const activation = p.activation !== undefined ? clampNum(p.activation, 0, 5, Number(row.activation) || 1) : Number(row.activation) || 1;
+  const confidence = p.confidence !== undefined ? clampNum(p.confidence, 0, 1, Number(row.confidence) || 0.5) : Number(row.confidence) || 0.5;
+  let forgetLevel = Number(row.forget_level) || 0;
+  if (p.forgetLevel !== undefined) forgetLevel = Math.max(0, Math.min(4, Math.round(Number(p.forgetLevel) || 0)));
+  if (status === 'archived' && forgetLevel < 4) forgetLevel = 4;
+  if (status !== 'archived' && forgetLevel >= 4) forgetLevel = 3;
+  const forgottenAt = forgetLevel >= 4 ? (Number(row.forgotten_at) || Date.now()) : 0;
+  const targetId = sceneIdOf(String(row.region_id), String(row.subject_id), kind, title);
+  if (targetId !== id) {
+    const conflict = db.prepare('SELECT id FROM memory_scene WHERE id = ?').get(targetId);
+    if (conflict) return { ok: false, reason: 'duplicate-title', conflictId: targetId };
+  }
+  const now = Date.now();
+  db.exec('BEGIN');
+  try {
+    if (targetId !== id) {
+      db.prepare('UPDATE memory_scene_quote SET scene_id = ? WHERE scene_id = ?').run(targetId, id);
+      db.prepare('UPDATE memory_topic_scene SET scene_id = ? WHERE scene_id = ?').run(targetId, id);
+      db.prepare('UPDATE memory_scene_edge SET from_scene_id = ? WHERE from_scene_id = ?').run(targetId, id);
+      db.prepare('UPDATE memory_scene_edge SET to_scene_id = ? WHERE to_scene_id = ?').run(targetId, id);
+      db.prepare('UPDATE memory_retrieval_log SET scene_id = ? WHERE scene_id = ?').run(targetId, id);
+      db.prepare('UPDATE memory_scene SET id = ? WHERE id = ?').run(targetId, id);
+    }
+    db.prepare('UPDATE memory_scene SET title = ?, kind = ?, cues = ?, summary = ?, pattern = ?, response_hint = ?, privacy = ?, status = ?, confidence = ?, activation = ?, importance = ?, forget_level = ?, forgotten_at = ?, source = ?, updated_at = ?, updated_by = ? WHERE id = ?')
+      .run(title, kind, cues, summary, pattern, hint, privacy, status, confidence, activation, importance, forgetLevel, forgottenAt, 'manual', now, 'manual', targetId);
+    db.prepare('DELETE FROM search_doc WHERE ref_type = ? AND ref_id = ?').run('scene', id);
+    upsertSearchDoc({ refType: 'scene', refId: targetId, ownerId: String(row.subject_id || row.region_id || ''), body: [title, cues, summary, pattern, hint].filter(Boolean).join(' '), at: now, db });
+    db.exec('COMMIT');
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch {}
+    return { ok: false, reason: 'write-failed', error: String(e?.message ?? e) };
+  }
+  return { ok: true, id: targetId, title, renamed: targetId !== id, previousId: targetId !== id ? id : '' };
+}
+
+/** 逐句 credit：回复发出后，按「这轮注入了哪些情景 + 回复里有没有用上」记一行收益。 */
+export function creditSceneRetrieval({ conversationKey = '', items = [], db: conn } = {}) {
+  const db = conn || openDb();
+  const key = String(conversationKey || '');
+  const since = Date.now() - 30 * 60 * 1000;
+  let credited = 0;
+  let usedCount = 0;
+  for (const one of (Array.isArray(items) ? items : [])) {
+    const id = String(one && (one.id || one.sceneId) || '');
+    if (!id) continue;
+    const log = db.prepare('SELECT id, used FROM memory_retrieval_log WHERE scene_id = ? AND conversation_key = ? AND at >= ? ORDER BY at DESC, id DESC LIMIT 1').get(id, key, since);
+    if (!log) continue;
+    // 一轮召回只结算一次：已经记过 used=1 的那行不再被同轮后续消息改写/重复加分；
+    // 否则「先命中抬了分，紧接着一句寒暄又把它抹回 0」会留下自相矛盾的台账。
+    if (Number(log.used)) continue;
+    const used = !!(one && one.used);
+    let credit = clampNum(one && one.credit, -0.2, 0.2, used ? 0.04 : 0);
+    if (!used) credit = 0;
+    if (used) usedCount += 1;
+    db.prepare('UPDATE memory_retrieval_log SET used = ?, credit = ? WHERE id = ?').run(used ? 1 : 0, credit, log.id);
+    if (credit !== 0) {
+      const scene = db.prepare('SELECT activation FROM memory_scene WHERE id = ?').get(id);
+      if (scene) db.prepare('UPDATE memory_scene SET activation = ?, last_hit_at = ? WHERE id = ?').run(Math.max(0, Math.min(3, (Number(scene.activation) || 0) + credit)), Date.now(), id);
+    }
+    credited += 1;
+  }
+  return { ok: true, credited, used: usedCount };
+}
+
+/** 墓碑候选：forget_level=4 且冻结满 N 天。只返回数据，导出/删除由 worker 做。 */
+export function collectSceneTombstones({ olderThanDays = 90, now = Date.now(), limit = 50, db: conn } = {}) {
+  const db = conn || openDb();
+  const cutoff = Number(now) - Math.max(1, Number(olderThanDays) || 90) * 86400000;
+  const rows = db.prepare('SELECT * FROM memory_scene WHERE forget_level >= 4 AND forgotten_at > 0 AND forgotten_at <= ? ORDER BY forgotten_at ASC LIMIT ?')
+    .all(cutoff, Math.max(1, Math.min(200, Number(limit) || 50)));
+  return rows.map((r) => {
+    const id = String(r.id);
+    return {
+      ...sceneRow(r),
+      quotes: listSceneQuotes(id, { db, limit: 10 }),
+      links: db.prepare('SELECT * FROM memory_topic_scene WHERE scene_id = ?').all(id),
+      edges: db.prepare('SELECT * FROM memory_scene_edge WHERE from_scene_id = ? OR to_scene_id = ?').all(id, id),
+    };
+  });
+}
+
+/** 真删一个墓碑（调用方必须先导出）。retrieval_log 也一起清，避免留下指向已删情景的孤儿。 */
+export function deleteSceneCascade({ sceneId, db: conn } = {}) {
+  const db = conn || openDb();
+  const id = String(sceneId || '');
+  if (!id) return { ok: false, reason: 'empty' };
+  const row = db.prepare('SELECT * FROM memory_scene WHERE id = ?').get(id);
+  if (!row) return { ok: false, reason: 'scene-not-found' };
+  db.exec('BEGIN');
+  try {
+    db.prepare('DELETE FROM memory_scene_quote WHERE scene_id = ?').run(id);
+    db.prepare('DELETE FROM memory_topic_scene WHERE scene_id = ?').run(id);
+    db.prepare('DELETE FROM memory_scene_edge WHERE from_scene_id = ? OR to_scene_id = ?').run(id, id);
+    db.prepare('DELETE FROM memory_retrieval_log WHERE scene_id = ?').run(id);
+    db.prepare("DELETE FROM search_doc WHERE ref_type = 'scene' AND ref_id = ?").run(id);
+    db.prepare('DELETE FROM memory_scene WHERE id = ?').run(id);
+    db.exec('COMMIT');
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch {}
+    return { ok: false, reason: 'write-failed', error: String(e?.message ?? e) };
+  }
+  return { ok: true, id, title: String(row.title || '') };
+}
+
+export function listScenes({ regionId = '', subjectId = '', status = '', kind = '', q = '', limit = 50, db: conn } = {}) {
+  const db = conn || openDb();
+  const where = [];
+  const args = [];
+  if (regionId) { where.push('region_id = ?'); args.push(String(regionId)); }
+  if (subjectId) { where.push('subject_id = ?'); args.push(String(subjectId)); }
+  if (status) { where.push('status = ?'); args.push(String(status)); }
+  if (kind) { where.push('kind = ?'); args.push(String(kind)); }
+  if (q) { where.push('(title LIKE ? OR summary LIKE ? OR pattern LIKE ?)'); const like = '%' + String(q) + '%'; args.push(like, like, like); }
+  const sql = 'SELECT * FROM memory_scene' + (where.length ? ' WHERE ' + where.join(' AND ') : '') + ' ORDER BY (status = \'active\') DESC, activation DESC, updated_at DESC LIMIT ?';
+  const rows = db.prepare(sql).all(...args, Math.max(1, Math.min(200, Number(limit) || 50)));
+  const counts = new Map();
+  if (rows.length) {
+    const ids = rows.map((r) => String(r.id));
+    for (const one of db.prepare('SELECT scene_id, COUNT(*) AS n FROM memory_topic_scene WHERE scene_id IN (' + ids.map(() => '?').join(',') + ') GROUP BY scene_id').all(...ids)) {
+      counts.set(String(one.scene_id), Number(one.n) || 0);
+    }
+  }
+  return rows.map((r) => ({ ...sceneRow(r), topic_count: counts.get(String(r.id)) || 0 }));
+}
+
+// 检索用的两字切分里，虚词/口头语会把「今天」「那个」这类噪声顶上来。
+// 只挡最没有信息量的一批；真正的 cue（无机化学/杭州/心形）一个都不挡。
+const SCENE_STOP_BIGRAMS = new Set([
+  '今天', '昨天', '明天', '现在', '刚才', '一下', '这个', '那个', '这些', '那些', '什么', '怎么',
+  '可以', '能不', '不能', '我要', '我想', '我们', '你们', '他们', '你好', '帮我', '你还', '记得',
+  '是不', '不是', '就是', '还是', '没有', '已经', '一个', '一次', '上次', '之前', '以后', '时候',
+  '的话', '了吗', '了吧', '着吗', '一个', '自己', '有点', '真的', '好像', '知道', '告诉', '看看',
+]);
+
+function sceneTokenSet(text) {
+  const raw = String(text || '').toLowerCase();
+  const out = new Set();
+  for (const one of raw.split(/\s+/)) {
+    if (!one) continue;
+    for (const tok of one.match(/[\u4e00-\u9fa5]{2}|[a-z0-9]{3,}/g) || []) {
+      if (SCENE_STOP_BIGRAMS.has(tok)) continue;
+      out.add(tok);
+    }
+    // 中文长词按两字切分；英文/数字整词保留（claude、fes、pdf 不该被切碎）。
+    if (/[\u4e00-\u9fa5]{3,}/.test(one)) {
+      for (const tok of bigramsOf(one).split(' ')) {
+        if (tok.length === 2 && !SCENE_STOP_BIGRAMS.has(tok)) out.add(tok);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * 取某个 owner 名下可参与检索的情景 + 边（只读，一次性给检索缓存预热）。
+ * 不跨主体：私聊只取本人，群聊只取群主体 —— 情景里全是原话摘要，不能拿私聊的去群里念。
+ */
+export function listScenesForOwner({ ownerId = '', limit = 60, db: conn } = {}) {
+  const db = conn || openDb();
+  const subject = subjectForOwner(ownerId, { db });
+  if (!subject) return { subject: null, scenes: [], edges: [] };
+  const rows = db.prepare("SELECT * FROM memory_scene WHERE subject_id = ? AND status IN ('active','candidate') AND forget_level < 4 ORDER BY activation DESC, importance DESC, updated_at DESC LIMIT ?")
+    .all(String(subject.id), Math.max(1, Math.min(120, Number(limit) || 60)));
+  const ids = rows.map((r) => String(r.id));
+  const topicTitles = new Map();
+  if (ids.length) {
+    const ph = ids.map(() => '?').join(',');
+    for (const one of db.prepare('SELECT ts.scene_id, ts.topic_id, ts.role, ts.weight, t.title FROM memory_topic_scene ts JOIN topic t ON t.id = ts.topic_id WHERE ts.scene_id IN (' + ph + ')').all(...ids)) {
+      const k = String(one.scene_id);
+      if (!topicTitles.has(k)) topicTitles.set(k, []);
+      topicTitles.get(k).push({ topic_id: String(one.topic_id), title: String(one.title || ''), role: String(one.role || ''), weight: Number(one.weight) || 0 });
+    }
+  }
+  const edges = [];
+  if (ids.length) {
+    const ph = ids.map(() => '?').join(',');
+    for (const e of db.prepare('SELECT * FROM memory_scene_edge WHERE from_scene_id IN (' + ph + ') OR to_scene_id IN (' + ph + ')').all(...ids, ...ids)) {
+      edges.push({ ...e, weight: Number(e.weight) || 0, evidence_topic_ids: parseJsonArray(e.evidence_topic_ids) });
+    }
+  }
+  return {
+    subject: { id: subject.id, name: subject.name, kind: subject.kind, privacy: subject.privacy },
+    scenes: rows.map((r) => degradeSceneForRecall({ ...sceneRow(r), topic_titles: topicTitles.get(String(r.id)) || [] })),
+    edges,
+  };
+}
+
+/** 遗忘等级决定「还记得多少」：2 只剩一句，3 只剩标题+线索，4 已不进检索。 */
+function degradeSceneForRecall(scene) {
+  const lv = Number(scene.forget_level) || 0;
+  if (lv >= 3) return { ...scene, summary: '', pattern: '', response_hint: '', cues: (Array.isArray(scene.cues) ? scene.cues : []).slice(0, 2) };
+  if (lv === 2) return { ...scene, summary: String(scene.summary || '').slice(0, 50), pattern: '', response_hint: '' };
+  if (lv === 1) return { ...scene, summary: String(scene.summary || '').slice(0, 90), pattern: '', response_hint: String(scene.response_hint || '').slice(0, 40) };
+  return scene;
+}
+
+/**
+ * 纯内存打分：同一个快照可以被每条消息反复用，不查库、不 await。
+ * 返回 { hits, related }；hits 按分数降序，related 是沿边扩展的一跳邻居。
+ */
+export function rankScenesForQuery(query, payload = {}, { limit = 3, related = 2, minScore = 0.3 } = {}) {
+  const scenes = Array.isArray(payload && payload.scenes) ? payload.scenes : [];
+  const edges = Array.isArray(payload && payload.edges) ? payload.edges : [];
+  const q = String(query || '').toLowerCase();
+  const qs = sceneTokenSet(q);
+  if (!scenes.length || qs.size < 1) return { hits: [], related: [] };
+  // 稀有词比「今天/那个」值钱：先在这个人的情景集里算 df，再给每个查询词一个 IDF 权重。
+  // 不查库、不读全局语料，所以同一条消息的耗时只跟情景数（≤120）有关。
+  const docs = [];
+  for (const scene of scenes) {
+    const fields = [scene.title, ...(Array.isArray(scene.cues) ? scene.cues : []), scene.summary, scene.pattern, scene.response_hint]
+      .concat((scene.topic_titles || []).map((x) => x.title));
+    const ss = sceneTokenSet(fields.join(' '));
+    if (ss.size) docs.push({ scene, ss });
+  }
+  const df = new Map();
+  for (const tok of qs) {
+    let n = 0;
+    for (const one of docs) if (one.ss.has(tok)) n += 1;
+    df.set(tok, n);
+  }
+  const qWeight = new Map();
+  let totalWeight = 0;
+  for (const tok of qs) {
+    const w = 1 + Math.log((docs.length + 1) / ((df.get(tok) || 0) + 1));
+    qWeight.set(tok, w);
+    totalWeight += w;
+  }
+  const scored = [];
+  for (const { scene, ss } of docs) {
+    let overlap = 0;
+    let hitWeight = 0;
+    for (const tok of qs) {
+      if (!ss.has(tok)) continue;
+      overlap += 1;
+      hitWeight += qWeight.get(tok) || 1;
+    }
+    const coverage = hitWeight / Math.max(0.001, totalWeight);
+    const precision = hitWeight / Math.max(1, Math.min(ss.size, 120) * 1.4);
+    // 长句里只要命中一个稀有 cue（考试/杭州/碘晶体），就不该被一堆没命中的口头语稀释掉。
+    let bestWeight = 0;
+    for (const tok of qs) if (ss.has(tok)) bestWeight = Math.max(bestWeight, qWeight.get(tok) || 1);
+    const best = totalWeight > 0 ? Math.min(1, bestWeight / (1 + Math.log(docs.length + 1))) : 0;
+    let cueHit = 0;
+    for (const cue of (Array.isArray(scene.cues) ? scene.cues : [])) {
+      const c = String(cue || '').toLowerCase().trim();
+      if (!c || c.length < 2) continue;
+      if (q.includes(c)) cueHit = Math.max(cueHit, c.length >= 3 ? 0.42 : 0.32);
+    }
+    const titleTokens = sceneTokenSet(scene.title);
+    let titleHit = 0;
+    for (const tok of qs) if (titleTokens.has(tok)) titleHit += 1;
+    titleHit = Math.min(0.18, (titleHit / Math.max(1, titleTokens.size)) * 0.18);
+    const score = coverage * 0.5 + precision * 0.2 + best * 0.3 + cueHit + titleHit;
+    if (score >= minScore) scored.push({ ...scene, score: Math.round(score * 1000) / 1000, why: { overlap, coverage, cueHit, titleHit } });
+  }
+  scored.sort((a, b) => b.score - a.score || Number(b.activation || 0) - Number(a.activation || 0));
+  const hits = scored.slice(0, Math.max(1, Number(limit) || 3));
+  const hitIds = new Set(hits.map((h) => String(h.id)));
+  const relatedOut = [];
+  const seen = new Set(hitIds);
+  for (const e of edges) {
+    let src = null;
+    let other = null;
+    for (const h of hits) {
+      if (String(e.from_scene_id) === String(h.id)) { src = h; other = String(e.to_scene_id); break; }
+      if (String(e.to_scene_id) === String(h.id)) { src = h; other = String(e.from_scene_id); break; }
+    }
+    if (!src || !other || seen.has(other)) continue;
+    const target = scenes.find((x) => String(x.id) === other);
+    if (!target) continue;
+    seen.add(other);
+    relatedOut.push({ ...target, score: Math.round(src.score * 0.55 * (Number(e.weight) || 0.5) * 1000) / 1000, via: { sceneId: src.id, title: src.title, kind: e.kind, weight: Number(e.weight) || 0 } });
+    if (relatedOut.length >= Math.max(0, Number(related) || 0)) break;
+  }
+  return { hits, related: relatedOut };
+}
+
+/** 把一次检索结果压成可注入的几行；没有命中返回空串（调用方据此不注入）。 */
+export function formatSceneRecallForModel(recall, { maxChars = 380 } = {}) {
+  const hits = Array.isArray(recall && recall.hits) ? recall.hits : [];
+  const related = Array.isArray(recall && recall.related) ? recall.related : [];
+  if (!hits.length && !related.length) return '';
+  const lines = ['【可能相关的情景】（不是事实断言，参考就好）'];
+  for (const s of hits) {
+    const cue = (Array.isArray(s.cues) ? s.cues.slice(0, 4) : []).join('/');
+    let one = '·' + String(s.title || '') + (cue ? '｜线索：' + cue : '');
+    const gist = String(s.summary || '').replace(/\s+/g, ' ').trim();
+    if (gist) one += '｜' + gist.slice(0, 90);
+    const hint = String(s.response_hint || '').replace(/\s+/g, ' ').trim();
+    if (hint) one += '｜可怎么接：' + hint.slice(0, 50);
+    lines.push(one);
+  }
+  if (related.length) {
+    lines.push('（相近的：' + related.map((r) => String(r.title || '')).filter(Boolean).join(' / ') + '）');
+  }
+  let out = lines.join('\n');
+  if (out.length > Number(maxChars)) out = out.slice(0, Number(maxChars)) + '…';
+  return out;
+}
+
+/**
+ * 实时挂载（P2 的确定性部分）：新话题进来时，只按 cue 命中挂到已有情景上，不新建情景。
+ * 新建/改写交给每天一次做梦 —— 每条消息都建一个「情景」只会把库变成话题副本。
+ * 返回 { linked: [{sceneId,title,weight}] }；命中多条时最多挂 3 条。
+ */
+export function linkTopicToMatchingScenes({ topicId, db: conn, maxScenes = 3 } = {}) {
+  const db = conn || openDb();
+  const t = db.prepare('SELECT id, subject_id, title, summary FROM topic WHERE id = ?').get(String(topicId || ''));
+  if (!t || !t.subject_id) return { ok: false, reason: 'topic-or-subject-missing', linked: [] };
+  const body = String(t.title || '') + ' ' + String(t.summary || '');
+  const rows = db.prepare("SELECT * FROM memory_scene WHERE subject_id = ? AND status IN ('active','candidate') AND forget_level < 2 ORDER BY activation DESC, importance DESC LIMIT 60").all(String(t.subject_id));
+  const scored = [];
+  for (const s of rows) {
+    const cues = parseJsonArray(s.cues);
+    let hit = 0;
+    for (const cue of cues) {
+      const c = String(cue || '').trim();
+      if (c.length >= 2 && body.includes(c)) hit += c.length >= 3 ? 2 : 1;
+    }
+    if (!hit) continue;
+    scored.push({ id: String(s.id), title: String(s.title || ''), hit, weight: Math.min(1, 0.45 + hit * 0.12) });
+  }
+  scored.sort((a, b) => b.hit - a.hit);
+  const linked = [];
+  for (const one of scored.slice(0, Math.max(1, Math.min(5, Number(maxScenes) || 3)))) {
+    const r = linkTopicScene({ topicId: String(t.id), sceneId: one.id, role: 'member', weight: one.weight, db });
+    if (r.ok) linked.push({ sceneId: one.id, title: one.title, weight: one.weight });
+  }
+  return { ok: true, linked };
+}
+
+export function scenesForTopics(topicIds, { db: conn, limit = 20 } = {}) {
+  const db = conn || openDb();
+  const ids = (Array.isArray(topicIds) ? topicIds : [topicIds]).map((x) => String(x || '')).filter(Boolean);
+  if (!ids.length) return [];
+  const rows = db.prepare('SELECT ts.topic_id, ts.role, ts.weight, s.* FROM memory_topic_scene ts JOIN memory_scene s ON s.id = ts.scene_id WHERE ts.topic_id IN (' + ids.map(() => '?').join(',') + ") AND s.status IN ('active','candidate') AND s.forget_level < 4 ORDER BY ts.weight DESC, s.activation DESC LIMIT ?").all(...ids, Math.max(1, Math.min(100, Number(limit) || 20)));
+  const seen = new Set();
+  const out = [];
+  for (const r of rows) {
+    if (seen.has(String(r.id))) continue;
+    seen.add(String(r.id));
+    out.push({ ...sceneRow(r), matched_topic_id: r.topic_id, matched_role: r.role, matched_weight: Number(r.weight) || 0 });
+  }
+  return out;
+}
+
+export function linkTopicScene({ topicId, sceneId, role = 'member', weight = 1, db: conn } = {}) {
+  const db = conn || openDb();
+  const tid = String(topicId || '').trim();
+  const sid = String(sceneId || '').trim();
+  if (!tid || !sid) return { ok: false, reason: 'empty' };
+  if (!db.prepare('SELECT 1 AS x FROM topic WHERE id = ?').get(tid)) return { ok: false, reason: 'topic-not-found' };
+  if (!db.prepare('SELECT 1 AS x FROM memory_scene WHERE id = ?').get(sid)) return { ok: false, reason: 'scene-not-found' };
+  const r = ['member', 'evidence'].includes(String(role)) ? String(role) : 'member';
+  const w = clampNum(weight, 0, 1, 1);
+  db.prepare('INSERT INTO memory_topic_scene (topic_id, scene_id, role, weight, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(topic_id, scene_id) DO UPDATE SET role = excluded.role, weight = MAX(memory_topic_scene.weight, excluded.weight)')
+    .run(tid, sid, r, w, Date.now());
+  return { ok: true };
+}
+
+export function unlinkTopicScene({ topicId, sceneId, db: conn } = {}) {
+  const db = conn || openDb();
+  const r = db.prepare('DELETE FROM memory_topic_scene WHERE topic_id = ? AND scene_id = ?').run(String(topicId || ''), String(sceneId || ''));
+  return { ok: true, removed: Number(r.changes) || 0 };
+}
+
+/** 关联是带类型的图，不是「相关」一条边：contrast 用来做模式分离，sequence 用来连先后。 */
+export function upsertSceneEdge({ fromSceneId, toSceneId, kind = 'same_cue', weight = 0.5, evidenceTopicIds = [], note = '', db: conn } = {}) {
+  const db = conn || openDb();
+  const from = String(fromSceneId || '').trim();
+  const to = String(toSceneId || '').trim();
+  if (!from || !to) return { ok: false, reason: 'empty' };
+  if (from === to) return { ok: false, reason: 'self-edge' };
+  if (!SCENE_EDGE_KINDS.includes(String(kind))) return { ok: false, reason: 'bad-kind' };
+  for (const id of [from, to]) {
+    if (!db.prepare('SELECT 1 AS x FROM memory_scene WHERE id = ?').get(id)) return { ok: false, reason: 'scene-not-found' };
+  }
+  const id = 'se_' + crypto.createHash('sha1').update(from + '|' + to + '|' + String(kind)).digest('hex').slice(0, 16);
+  const w = clampNum(weight, 0, 1, 0.5);
+  const ev = JSON.stringify((Array.isArray(evidenceTopicIds) ? evidenceTopicIds : []).map((x) => String(x || '')).filter(Boolean).slice(0, 12));
+  const now = Date.now();
+  db.prepare('INSERT INTO memory_scene_edge (id, from_scene_id, to_scene_id, kind, weight, evidence_topic_ids, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(from_scene_id, to_scene_id, kind) DO UPDATE SET weight = excluded.weight, evidence_topic_ids = excluded.evidence_topic_ids, note = excluded.note, updated_at = excluded.updated_at')
+    .run(id, from, to, String(kind), w, ev, String(note || '').slice(0, 120), now, now);
+  recalcSceneConnectivity(from, { db });
+  recalcSceneConnectivity(to, { db });
+  return { ok: true, id };
+}
+
+function recalcSceneConnectivity(sceneId, { db }) {
+  try {
+    const n = Number(db.prepare('SELECT COUNT(*) AS n FROM memory_scene_edge WHERE from_scene_id = ? OR to_scene_id = ?').get(String(sceneId), String(sceneId)).n) || 0;
+    db.prepare('UPDATE memory_scene SET connectivity = ? WHERE id = ?').run(n, String(sceneId));
+  } catch {}
+}
+
+export function listSceneEdges({ sceneId = '', kind = '', limit = 50, db: conn } = {}) {
+  const db = conn || openDb();
+  const where = [];
+  const args = [];
+  if (sceneId) { where.push('(from_scene_id = ? OR to_scene_id = ?)'); args.push(String(sceneId), String(sceneId)); }
+  if (kind) { where.push('kind = ?'); args.push(String(kind)); }
+  const rows = db.prepare('SELECT * FROM memory_scene_edge' + (where.length ? ' WHERE ' + where.join(' AND ') : '') + ' ORDER BY weight DESC, updated_at DESC LIMIT ?')
+    .all(...args, Math.max(1, Math.min(200, Number(limit) || 50)));
+  return rows.map((r) => ({ ...r, weight: Number(r.weight) || 0, evidence_topic_ids: parseJsonArray(r.evidence_topic_ids) }));
+}
+
+export function sceneStats({ db: conn } = {}) {
+  const db = conn || openDb();
+  const one = (sql) => { try { return Number(db.prepare(sql).get().n) || 0; } catch { return 0; } };
+  return {
+    total: one('SELECT COUNT(*) AS n FROM memory_scene'),
+    active: one("SELECT COUNT(*) AS n FROM memory_scene WHERE status = 'active'"),
+    candidate: one("SELECT COUNT(*) AS n FROM memory_scene WHERE status = 'candidate'"),
+    episode: one("SELECT COUNT(*) AS n FROM memory_scene WHERE kind = 'episode'"),
+    schema: one("SELECT COUNT(*) AS n FROM memory_scene WHERE kind = 'schema'"),
+    edges: one('SELECT COUNT(*) AS n FROM memory_scene_edge'),
+    links: one('SELECT COUNT(*) AS n FROM memory_topic_scene'),
+  };
+}
+
+export function formatSceneForModel(scene, { maxChars = 600 } = {}) {
+  if (!scene) return '没有这个情景。';
+  const lines = [];
+  const lv = Number(scene.forget_level) || 0;
+  lines.push('［' + (scene.kind === 'schema' ? '模式' : '情景') + '·' + String(scene.title || '') + '］');
+  if (scene.cues && scene.cues.length) lines.push('线索：' + scene.cues.join(' / '));
+  if (lv >= 3) {
+    lines.push('（只记得标题和线索，细节已经淡了）');
+  } else {
+    if (scene.summary) lines.push(String(scene.summary));
+    if (lv < 1 && scene.pattern) lines.push('一般怎么发展：' + String(scene.pattern));
+    if (lv < 1 && scene.response_hint) lines.push('可以怎么接：' + String(scene.response_hint));
+  }
+  if (Array.isArray(scene.topic_ids) && scene.topic_ids.length) lines.push('来源话题：' + scene.topic_ids.slice(0, 8).join(' / '));
+  let out = lines.join('\n');
+  if (out.length > Number(maxChars)) out = out.slice(0, Number(maxChars)) + '…';
+  return out;
+}
+
+/** 检索命中或人工查看时记账；activation 只小幅抬，并封顶，防止自己把自己刷成「最重要」。 */
+export function touchSceneHit({ sceneId, amount = 0.02, db: conn } = {}) {
+  const db = conn || openDb();
+  const id = String(sceneId || '');
+  const hit = db.prepare('SELECT activation, hit_count FROM memory_scene WHERE id = ?').get(id);
+  if (!hit) return { ok: false, reason: 'scene-not-found' };
+  const act = Math.min(3, Math.max(0, Number(hit.activation) || 0) + clampNum(amount, 0, 0.2, 0.02));
+  db.prepare('UPDATE memory_scene SET activation = ?, hit_count = hit_count + 1, last_hit_at = ? WHERE id = ?').run(act, Date.now(), id);
+  return { ok: true, activation: act };
+}
+
+export function logSceneRetrieval({ scenes = [], conversationKey = '', ownerId = '', source = 'wake', day = '', db: conn } = {}) {
+  const db = conn || openDb();
+  const now = Date.now();
+  const dk = day || dayKey(now);
+  let n = 0;
+  for (const one of (Array.isArray(scenes) ? scenes : [])) {
+    const id = String(one && one.id ? one.id : one || '');
+    if (!id) continue;
+    db.prepare('INSERT INTO memory_retrieval_log (scene_id, conversation_key, owner_id, day_key, rank, score, source, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, String(conversationKey || ''), String(ownerId || ''), dk, Number(one.rank) || 0, Number(one.score) || 0, String(source || 'wake'), now);
+    n += 1;
+  }
+  return { ok: true, logged: n };
+}
+
+/** 话题级 credit：只改被引用情景的 activation，不做逐句重写。 */
+export function applySceneCredit({ sceneId, credit = 0, used = false, db: conn } = {}) {
+  const db = conn || openDb();
+  const id = String(sceneId || '');
+  const hit = db.prepare('SELECT activation FROM memory_scene WHERE id = ?').get(id);
+  if (!hit) return { ok: false, reason: 'scene-not-found' };
+  const c = clampNum(credit, -0.5, 0.5, 0);
+  const act = Math.max(0, Math.min(3, (Number(hit.activation) || 0) + c));
+  db.prepare('UPDATE memory_scene SET activation = ? WHERE id = ?').run(act, id);
+  db.prepare('UPDATE memory_retrieval_log SET used = ?, credit = ? WHERE id = (SELECT id FROM memory_retrieval_log WHERE scene_id = ? ORDER BY at DESC LIMIT 1)')
+    .run(used ? 1 : 0, c, id);
+  return { ok: true, activation: act };
+}
+
+/** 遗忘阶梯只降级、不立刻删：4 = 墓碑，真删由 >90 天的清理任务做。 */
+export function setSceneForgetLevel({ sceneId, level = 0, reason = '', db: conn } = {}) {
+  const db = conn || openDb();
+  const id = String(sceneId || '');
+  const lv = Math.max(0, Math.min(4, Math.round(Number(level) || 0)));
+  const row = db.prepare('SELECT status FROM memory_scene WHERE id = ?').get(id);
+  if (!row) return { ok: false, reason: 'scene-not-found' };
+  const status = lv >= 4 ? 'archived' : (String(row.status) === 'archived' ? 'active' : String(row.status));
+  db.prepare('UPDATE memory_scene SET forget_level = ?, forgotten_at = ?, status = ?, updated_at = ?, updated_by = ? WHERE id = ?')
+    .run(lv, lv >= 4 ? Date.now() : 0, status, Date.now(), 'forget', id);
+  return { ok: true, level: lv, status, reason: String(reason || '').slice(0, 80) };
 }

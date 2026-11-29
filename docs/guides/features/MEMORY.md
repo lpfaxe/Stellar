@@ -40,7 +40,9 @@
 
 2026-11-27 又加了 `memory_region`（五个记忆区）、`memory_subject`（人 / 群 / UP / 地点）、`memory_page` / `memory_page_history`（主体页与版本）、`memory_title_history`（标题改动历史）；`topic` / `zone_note` / `fragment` / `fact` / `profile` 各加 `region_id` / `subject_id` 等列。
 
-改动表结构要同时改 `src/memory-db-schema.sql` 与 `SCHEMA_VERSION`（当前 **5**）。
+2026-11-29 又加了情景层：`memory_scene`（一次经历 / 一类模式）、`memory_topic_scene`（话题与情景多对多）、`memory_scene_edge`（带类型的关联）、`memory_retrieval_log`（检索台账）、`memory_scene_quote`（高亮原话快照）。schema 升到 **7**。
+
+改动表结构要同时改 `src/memory-db-schema.sql` 与 `SCHEMA_VERSION`（当前 **7**）。
 
 ## 3 写进来（三条路）
 
@@ -131,7 +133,7 @@
 
 ## 9 面板上能做什么
 
-`stellar-manager` 的「记忆」页是**一个工作区 + 六个页签**：概览（五个记忆区 + 整理状态 + 做梦结果）、话题、记忆页（主体页）、零碎、事实、见闻。点某个记忆区可以直接筛该区话题。
+`stellar-manager` 的「记忆」页是**一个工作区 + 七个页签**：概览（五个记忆区 + 整理状态 + 做梦结果）、话题、记忆页（主体页）、情景、零碎、事实、见闻。点某个记忆区可以直接筛该区话题；情景页能筛类型/状态，点「编辑」在抽屉里改权重、线索、摘要与接法。
 能做的事：搜话题、读一个话题的原文、标为重要、**忘记**（先导出到 `memory-trash/` 再删）、
 新增/编辑/删除事实（选人、选类型、选隐私级、权重 1~5）、生成侧写、清空某天某人的见闻区。
 
@@ -148,6 +150,18 @@
 - 唤醒只额外带一行区域摘要（≤90 字）和主体页标题，正文仍靠 `stellar_memory_page` 按需读。
 
 详见 [MEMORY-REGIONS.md](MEMORY-REGIONS.md)。
+
+## 9.6 情景层（2026-11-29，schema v6/v7）
+
+- 情景分两类：`episode` 是「发生过什么」，`schema` 是「这类事一般怎么发展」；不要只因为同属一个大类就把一次经历硬并成模式。
+- 一条话题可属多个情景，一条情景可收多条话题；情景不拥有话题，删话题不删情景。
+- 四维权重：`activation` 会随时间和未命中衰减、`importance` 只由身份/承诺/纠正抬高、`confidence` 是结论可信度、`connectivity` 是关联度。
+- 每条情景带 2–10 个短线索（cue）、摘要、模式、接法与 2–3 句高亮原话；原话是快照，话题原文 D-3 被清后仍在。
+- 情景之间可连 `same_cue` / `contrast` / `cause` / `sequence` / `same_entity` / `part_of`；检索命中后只沿边扩展一跳。
+- 唤醒时按当前消息在本人情景包里同步打分，只注入命中摘要（默认 ≤3 条 / 380 字），没有命中不占 token；群聊只取群主体，私聊情景不跨群。
+- 每次注入记 `memory_retrieval_log`（排名、分数、是否被回复命中）；「用没用上」由本地字符串判定，不让模型自报引用。
+- 遗忘是阶梯：原话 → gist → 一句话 → 仅索引 → 墓碑；重要的封顶 2 级，墓碑保留 90 天后才真删，删前导出。
+- 做梦会把同一批话题按主体聚成情景并连边；跨主体拒绝，人工改过的情景（`updated_by=manual`）不被模型覆盖。
 
 ## 10 配置（`config.json` 的 `memory` 段）
 

@@ -7,7 +7,7 @@
 
 | | |
 | --- | --- |
-| 版本 | `1.3.0` |
+| 版本 | `1.4.0` |
 | 目标 DSH | `0.2.1-rc.2 或更新`（本机长期跑在 `0.2.2-rc.1`；`node scripts/verify-dsh-020-adaptation.mjs` 可逐项复核） |
 | 平台 | Windows 10/11（沙箱 ACL、SnowLuma 接入与启动脚本都与它绑定） |
 | 许可 | MIT（SnowLuma 是第三方专有运行时，**不随本仓库分发**） |
@@ -282,8 +282,9 @@ node scripts/verify-dsh-020-adaptation.mjs      # 对本机 DSH 版本逐项复�
 | 层 | 存什么 | 在哪看 |
 | --- | --- | --- |
 | 缓存 | 原始消息（等你和她都说过话才成话题） | 面板「记忆」顶部 |
-| 话题 | 一段对话的摘要 + 重要性 + 归属人 | 面板「话题目录」 |
-| 重要事实 | 生日 / 忌口 / 过敏 / 地址 / 电话 / 称呼 / 约定 | 面板「重要事实」（可注入、可改、可删） |
+| 话题 | 一段对话的摘要 + 重要性 + 归属人 | 面板「话题」 |
+| 情景 | 一次经历或一类相处模式：线索、摘要、模式、接法、高亮原话 | 面板「情景」（可改权重与内容） |
+| 重要事实 | 生日 / 忌口 / 过敏 / 地址 / 电话 / 称呼 / 约定 | 面板「事实」（可注入、可改、可删） |
 | 见闻区 | 她自己在 B站 看了什么、在好友爱看刷到什么（自己写 ≤400 字） | 面板「B站记忆」「好友爱看记忆」 |
 | 人物侧写 | 一句话记住一个人（≤50 字，每日复核） | 面板「通讯录 → 人物侧写」 |
 
@@ -302,7 +303,7 @@ node scripts/verify-dsh-020-adaptation.mjs      # 对本机 DSH 版本逐项复�
 七个页面：**概览 / 她今天 / 通讯录 / 记忆 / 鱼缸小镇 / 运行日志 / 设置**，共 38 张卡。
 概览有运行状态、快捷操作（自检 / 启动 SnowLuma / 重连 DSH / 重启 DSH / 紧急停止）、运行模式切换、花费看板、
 待办审批；「她今天」有每日任务打卡、B站 与空间动态、视频清单、日报、待办、图片池；
-「通讯录」管白名单与人物侧写；「记忆」看话题 / 事实 / 见闻区 / 侧写；「设置」是每日任务、能力开关、白名单、远程访问。
+「通讯录」管白名单与人物侧写；「记忆」看话题 / 情景 / 事实 / 见闻区 / 侧写；「设置」是每日任务、能力开关、白名单、远程访问。
 
 **第一次打开是空的，这是正常的** —— 它读的是 `~/.dsh/stellar/` 和仓库里的 `config.json`，你还没跑过就没有内容：
 
@@ -350,7 +351,7 @@ DSH 启动后会自动查一次，有更新时打开概览会弹窗，可勾「�
 | **QQ** | 群 / 私聊收发、引用回复、分条、表情包、图片 / 动图、拍一拍、合并转发展开、上线补历史、提问 / 审批回传、四种桥接模式 | [ARCHITECTURE.md](docs/guides/architecture/ARCHITECTURE.md) |
 | **B站** | 扫码登录、看视频 / 打分 / 收藏、评论与回帖、发动态（含图文）、弹幕、私信、三连、直播间监听、每日 vlog、分享到 QQ；**61 条 CLI 命令** | [SUBSYSTEM-BILI.md](docs/guides/subsystems/SUBSYSTEM-BILI.md) |
 | **QQ空间** | 看自己的 / 好友的 / 通讯录里某个人的说说、点赞、评论与回复、删自己发的评论；「好友爱看」公开流（看 → 打分 → 点赞 → 评论） | [SUBSYSTEM-BILI.md](docs/guides/subsystems/SUBSYSTEM-BILI.md) |
-| **记忆** | 话题切分、重要事实（生日 / 忌口 / 过敏 / 地址 / 电话）、见闻区（B站 / 好友爱看）、人物侧写、风格参考库、三级隐私、按人查询 | [MEMORY.md](docs/guides/features/MEMORY.md) |
+| **记忆** | 话题切分、情景（经历 / 模式 / 线索 / 关联 / 高亮原话）、重要事实（生日 / 忌口 / 过敏 / 地址 / 电话）、见闻区（B站 / 好友爱看）、人物侧写、风格参考库、三级隐私、按人查询 | [MEMORY.md](docs/guides/features/MEMORY.md) |
 | **人格** | 多角色整包切换、自动存档 / 回档、管理员双身份、跨平台身份对齐、风格参考片段注入 | [CHARACTER_PERSONA.md](docs/guides/features/CHARACTER_PERSONA.md) · [CROSS_PLATFORM_IDENTITY.md](docs/guides/features/CROSS_PLATFORM_IDENTITY.md) |
 | **主动** | 目标假设 → 主动搭话 / 分享、对话收尾（带「下次怎么接」）、二代 proactive | [PURPOSE_OUTREACH.md](docs/guides/features/PURPOSE_OUTREACH.md) · [CONVERSATION_CLOSURE.md](docs/guides/features/CONVERSATION_CLOSURE.md) |
 | **日常** | 三档运行模式（正常 / 摸鱼 / 最低限度）、生物钟、每日任务清单、待办提醒、安静时段 | 本文 §3.2 / §3.6 |

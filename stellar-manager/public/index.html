@@ -346,6 +346,7 @@
       <button class="mdb-tab on" data-pane="overview" role="tab" aria-selected="true">概览</button>
       <button class="mdb-tab" data-pane="topics" role="tab" aria-selected="false">话题</button>
       <button class="mdb-tab" data-pane="pages" role="tab" aria-selected="false">记忆页</button>
+      <button class="mdb-tab" data-pane="scenes" role="tab" aria-selected="false">情景</button>
       <button class="mdb-tab" data-pane="frags" role="tab" aria-selected="false">零碎</button>
       <button class="mdb-tab" data-pane="facts" role="tab" aria-selected="false">事实</button>
       <button class="mdb-tab" data-pane="zones" role="tab" aria-selected="false">见闻</button>
@@ -409,6 +410,53 @@
           <span id="mdbPageCount" class="muted"></span>
         </div>
         <div id="mdbPages" class="memdb-list"><span class="muted">读取中…</span></div>
+      </div>
+
+      <div class="mdb-pane" id="mdbPane-scenes" role="tabpanel" hidden>
+        <div class="mdb-section-head">
+          <div><b>情景</b><span>一次经历是 episode，跨经历的规律是 schema；话题与情景多对多，这里可以手工改</span></div>
+          <div class="mdb-actions"><span id="mdbSceneCount" class="muted"></span><span class="msg" id="mdbSceneMsg"></span></div>
+        </div>
+        <div id="mdbSceneForm" class="mdb-scene-form" hidden>
+          <div class="mdb-scene-sheet" role="dialog" aria-modal="true" aria-labelledby="mdbSceneFormTitle">
+            <div class="mdb-scene-sheet-head">
+              <div><b id="mdbSceneFormTitle">改一条情景</b><span>标题变了会重建 id，关联 / 原话 / 台账会一起搬过去</span></div>
+              <button type="button" class="mdb-scene-x" data-scene-close aria-label="关闭">×</button>
+            </div>
+            <div class="mdb-form-section">
+              <div class="mdb-form-legend">基本信息</div>
+              <div class="mdb-form-grid">
+                <label>标题<input id="scTitle" maxlength="40"></label>
+                <label>类型<select id="scKind"><option value="episode">经历</option><option value="schema">规律</option></select></label>
+                <label>状态<select id="scStatus"><option value="candidate">候选</option><option value="active">在用</option><option value="archived">归档</option><option value="merged">已合并</option></select></label>
+                <label>隐私<select id="scPrivacy"><option value="normal">普通</option><option value="private">私密</option><option value="secret">机密</option></select></label>
+              </div>
+            </div>
+            <div class="mdb-form-section">
+              <div class="mdb-form-legend">权重</div>
+              <div class="mdb-form-grid mdb-form-weights">
+                <label>激活<input id="scActivation" type="number" step="0.05" min="0" max="1"></label>
+                <label>重要<input id="scImportance" type="number" step="0.05" min="0" max="1"></label>
+                <label>确信<input id="scConfidence" type="number" step="0.05" min="0" max="1"></label>
+                <label>遗忘 L<input id="scForget" type="number" step="1" min="0" max="4"></label>
+              </div>
+            </div>
+            <div class="mdb-form-section">
+              <div class="mdb-form-legend">内容</div>
+              <div class="mdb-form-text">
+                <label>线索（逗号 / 换行分隔，最多 12 个）<textarea id="scCues" rows="2"></textarea></label>
+                <label>摘要<textarea id="scSummary" rows="2" maxlength="300"></textarea></label>
+                <label>模式<textarea id="scPattern" rows="2" maxlength="400"></textarea></label>
+                <label>接法<textarea id="scHint" rows="2" maxlength="400"></textarea></label>
+              </div>
+            </div>
+            <div class="mdb-scene-sheet-foot">
+              <span class="msg" id="scFormMsg"></span>
+              <div class="mdb-actions"><button id="scCancel" class="ghost small" type="button">取消</button><button id="scSave" class="primary small" type="button">保存</button></div>
+            </div>
+          </div>
+        </div>
+        <div id="mdbScenes" class="memdb-list"><span class="muted">读取中…</span></div>
       </div>
 
       <div class="mdb-pane" id="mdbPane-frags" role="tabpanel" hidden>

@@ -74,6 +74,17 @@ const tests = [
   // 做梦（2026-11-27）：每天读最近 3 天原文改标题、写主体页、路由零碎；模型坏整轮不写、
   // 不打 dreamed_at，review 因此跳过 prune（原文是梦的唯一来源，先删就再也补不回来）。
   'test-memory-dream.mjs',
+  // 情景层（2026-11-29，schema v6）：episode 与 schema 分开、话题多对多、带类型边、
+  // manual 锁、activation 小幅抬、遗忘阶梯不真删。别把「一次经历」当成「一类模式」。
+  'test-memory-scenes.mjs',
+  // 情景检索注入（P1，2026-11-29）：按当前消息在本人情景包里同步打分、沿边扩展一跳、
+  // 没有命中返回空串；群聊不跨主体拿私聊情景。唤醒路径不许临时 await 查库。
+  'test-memory-scenes-recall.mjs',
+  // 情景的做梦聚类 + 遗忘维护（P2，2026-11-29）：跨主体必须拒、manual 锁不能被模型改、
+  // 遗忘只看「最后一次活动」（含检索台账），重要的封顶 2 级，墓碑不真删。
+  'test-memory-scene-dream.mjs',
+  'test-memory-p3.mjs',
+  'test-memory-scene-log.mjs',
   // 控制台记忆工作区（2026-11-27 重组）：概览必须带 regions/pages，按区过滤不能串。
   // 以前面板只读统计，看不见记忆区/主体页；前端重做后这两个字段就是契约。
   'test-panel-memory.mjs',
@@ -332,7 +343,7 @@ const tests = [
   'test-console-encoding.mjs',
   // 🔴 铁律 L7（仿真会话不得拥有本地执行能力）：注册期断言——
   //    preset 挂了守卫、守卫的 restrict 名单覆盖全部已知本地工具、且执行期一律拒绝。
-  //    这是唯一挡住"绕过桥接直连 OneBot HTTP"的东西（见 Stellar_PLAN.md §0.1/§5.2），
+  //    这是唯一挡住"绕过桥接直连 OneBot HTTP"的东西（见 QSH_PLAN.md §0.1/§5.2），
   //    所以必须在每次回归里跑，而不是一次性验收。
   'test-preset-local-tools.mjs',
   // qq-mode-console 的 settings 契约：0.2.0 删除了 ctx.settings.register()，
@@ -341,7 +352,7 @@ const tests = [
   'test-qq-mode-plugin.mjs',
   // schemastery 3.18.3+ volatile 包装：settings/测试边界必须拆成纯值。
   'test-schema-volatile.mjs',
-  // SnowLuma 上游健康（被误诊成「Stellar 注入失败」的那个失败形态）：
+  // SnowLuma 上游健康（被误诊成「qq-bridge 注入失败」的那个失败形态）：
   //   · good 必须取自心跳 status.good / get_status —— 取自 get_login_info 会**静默失效**
   //     （SDK 不校验 data 载荷，good 会永远停在 null，整条权威信号变成死分支）；
   //   · 静默检测不得冒充 hook 检测（心跳是 SnowLuma 本地定时器无条件发的）；

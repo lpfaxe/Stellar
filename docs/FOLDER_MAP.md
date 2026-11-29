@@ -27,7 +27,7 @@
 | 入口 | `bridge.js` | 常驻主程序：收发消息、拼唤醒提示、67 条控制台路由 |
 | MCP | `mcp-snowluma-safe.js` / `mcp-host-server.js` / `mcp-web-search-safe.js` / `town-tools.js` | 三个 stdio server，共 86 个工具（`mcp-snowluma-safe.js` 73 个 = 36 `qq_*` + 37 `stellar_*`；`town-tools.js` 10 个 `stellar_town_*`；宿主级 1 + 联网搜索 2，`stellar_*` 合计 47） |
 | DSH 对接 | `dsh-client.js` / `dsh-port.js` / `dsh-health.js` / `dsh-model-follow.js` | 找端口、投提示、探活、跟随默认模型 |
-| 记忆 | `memory-db.js` / `memory-db-schema.sql` / `memory-cache.js` / `memory-read.js` / `memory-worker.js` / `memory-facts.js` | 新记忆库（见 features/MEMORY.md） |
+| 记忆 | `memory-db.js` / `memory-db-schema.sql` / `memory-cache.js` / `memory-read.js` / `memory-worker.js` / `memory-facts.js` / `memory-scene-log.js` | 新记忆库（含情景层，见 features/MEMORY.md） |
 | 记忆（旧引擎） | `memory-card.js` / `memory-store.js` / `memory-tiers.js` / `memory-blend.js` / `memory-compact.js` / `vector-memory.js` | 只在 `memory.engine=card` 时走；`db` 时整条管线不启动（2026-11-22） |
 | 记忆配置 | `unified-memory-config.js` | 两份 `config.json` 的解析规则（仓库根优先、没有 `memory` 段才回退 `$DSH_HOME`），桥接与插件共用 |
 | 人格 | `character-persona.js` / `persona-layers.js` / `persona-identity.js` / `role-card.js` / `style-refs.js` | 角色卡、分层人格、参考风格 |

@@ -36,7 +36,7 @@ import { buildWebImages, clearWebImages, deleteWebImage, webImageFile } from './
 import { deleteFile as deleteCabinetFile, filePath as cabinetFilePath, listFiles as listCabinetFiles, saveFile as saveCabinetFile, saveStream as saveCabinetStream } from './lib/files.js'
 import { readVoicePanel, restoreVoicePanel, saveVoicePanel } from './lib/voice-style.js'
 import { readTypingWatch, typingHeadline } from './lib/typing-watch.js'
-import { buildMemoryDb, clearZoneNotes, deleteFact, deleteZoneNote, forgetMemory, listFacts, listFragments, listProfiles, listStyleRefs, listTopics, listZoneNotes, readTopicDetail, requestMemoryJob, runMemoryJob, saveFact, saveProfile, setMemoryTier, setStyleRefEnabled } from './lib/memory-db.js'
+import { buildMemoryDb, clearZoneNotes, deleteFact, deleteZoneNote, forgetMemory, listFacts, listFragments, listProfiles, listStyleRefs, listTopics, listZoneNotes, readTopicDetail, requestMemoryJob, runMemoryJob, saveFact, saveProfile, saveScene, setMemoryTier, setStyleRefEnabled } from './lib/memory-db.js'
 import { MANIFEST, servePublic } from './lib/static.js'
 import { logEvent, metricsSnapshot, recordRequest } from './lib/metrics.js'
 
@@ -751,6 +751,20 @@ const server = http.createServer(async (req, res) => {
         if (!r.ok) return sendJson(res, 400, r)
         appendAudit('memory-forget', { type: r.type, id: String(r.id), by, exported: r.exported })
         logLine('memory-forget ' + r.type + ' ' + r.id)
+        return sendJson(res, 200, r)
+      } catch (e) {
+        return sendJson(res, 400, { ok: false, message: String(e && e.message || e) })
+      }
+    }
+    if (url.pathname === '/api/memory-db/scene-save' && req.method === 'POST') {
+      if (!requireWrite(req, res)) return
+      const body = await readBody(req)
+      const by = clientIp(req)
+      try {
+        const r = await saveScene({ id: body.id, patch: body.patch })
+        if (!r.ok) return sendJson(res, 400, r)
+        appendAudit('memory-scene-save', { id: String(r.id), renamed: !!r.renamed, by })
+        logLine('memory-scene-save ' + r.id + (r.renamed ? ' renamed=' + r.previousId + '->' + r.id : ''))
         return sendJson(res, 200, r)
       } catch (e) {
         return sendJson(res, 400, { ok: false, message: String(e && e.message || e) })

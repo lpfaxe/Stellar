@@ -15,10 +15,14 @@
  *
  * 这个文件**不 import 任何桥接/插件模块**，只依赖 memory-db.js，方便插件侧与脚本侧都用。
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   openDb, pendingRows, heldRows, segmentRows, insertTopic, insertFragment,
   markRows, dropStaleHeld, pruneWindow, saveJobState, jobState, dayKey, stats,
   promoteTopic, getProfile, upsertProfile, upsertFact, ensureSubjectForOwner, upsertPage, updateTopicTitle, REGIONS,
+  listScenes, upsertScene, upsertSceneEdge, setSceneForgetLevel, linkTopicToMatchingScenes, SCENE_EDGE_KINDS,
+  resolveDbFile, refreshSceneQuotes, collectSceneTombstones, deleteSceneCascade,
 } from './memory-db.js';
 import { extractFacts, looksFactful } from './memory-facts.js';
 
@@ -77,7 +81,12 @@ function buildTopic(seg, db, { importance = 0, tier, scope = 'direct' } = {}) {
     tier,
     scope,
   };
-  return insertTopic({ topic, rows, db });
+  const res = insertTopic({ topic, rows, db });
+  // 实时挂载：按已有情景的 cue 命中就挂上（不新建）。失败不影响切分。
+  if (res && res.ok && res.id) {
+    try { linkTopicToMatchingScenes({ topicId: res.id, db }); } catch {}
+  }
+  return res;
 }
 
 /**
@@ -546,6 +555,134 @@ export function buildDreamPrompt(cand) {
   return lines.join('\n');
 }
 
+/**
+ * 做梦后的情景阶段（P2）：把这一批话题聚成「一次经历 / 一类模式」，并给情景连边。
+ * 输入只给 id/标题/摘要，不把原文再喂一遍；输出按主体校验，绝不把两个人的事拼进一个情景。
+ */
+export function dreamSceneCandidates(cand, { db: conn } = {}) {
+  const db = conn || openDb();
+  const topics = [];
+  for (const one of (Array.isArray(cand && cand.topics) ? cand.topics : [])) {
+    const row = db.prepare('SELECT id, region_id, subject_id, owner_id, day_key, title, summary FROM topic WHERE id = ?').get(String(one.id || ''));
+    if (!row) continue;
+    topics.push({
+      id: String(row.id), regionId: String(row.region_id || 'region_05'), subjectId: String(row.subject_id || ''),
+      ownerId: String(row.owner_id || ''), dayKey: String(row.day_key || ''), title: String(row.title || '').slice(0, 40),
+      summary: String(row.summary || '').slice(0, 80),
+    });
+  }
+  const subjectIds = [...new Set(topics.map((x) => x.subjectId).filter(Boolean))];
+  const existing = [];
+  const seen = new Set();
+  for (const sid of subjectIds) {
+    for (const s of listScenes({ subjectId: sid, limit: 60, db })) {
+      if (!['active', 'candidate'].includes(String(s.status))) continue;
+      if (Number(s.forget_level) >= 2) continue;
+      if (seen.has(String(s.id))) continue;
+      seen.add(String(s.id));
+      existing.push({ id: String(s.id), title: String(s.title || ''), kind: String(s.kind || 'episode'), cues: Array.isArray(s.cues) ? s.cues : [] });
+    }
+  }
+  return { topics, existing };
+}
+
+export function buildSceneDreamPrompt(cand) {
+  const lines = [];
+  lines.push('下面是刚整理过的话题（只有标题和摘要，不含原文），以及已经存在的情景。像人回想一样把它们归成情景：同一次经历归一簇，反复出现的相处方式归成规律；不要只因为同属一个大类就硬并。');
+  lines.push('');
+  const topics = Array.isArray(cand && cand.topics) ? cand.topics : [];
+  lines.push('## 新话题（按主体分开，不能跨主体合并）');
+  if (!topics.length) lines.push('（无）');
+  let cur = '';
+  for (const t of topics) {
+    if (t.subjectId !== cur) { cur = t.subjectId; lines.push('### 主体 ' + (cur || '（未定）')); }
+    lines.push('- ' + t.id + '｜' + t.title + (t.summary ? '｜' + t.summary : ''));
+  }
+  lines.push('');
+  lines.push('## 已有情景（能对上就沿用完全相同的标题，不要造第二个同义情景）');
+  const existing = Array.isArray(cand && cand.existing) ? cand.existing : [];
+  if (!existing.length) lines.push('（无）');
+  for (const s of existing.slice(0, 40)) lines.push('- ' + s.id + '｜' + s.title + '｜' + s.kind + (s.cues && s.cues.length ? '｜线索：' + s.cues.slice(0, 5).join('/') : ''));
+  lines.push('');
+  lines.push('## 要求');
+  lines.push('1) scenes 最多 8 个；每个必须带 1–6 个真实 topic id，只能来自同一个主体；title ≤20 字，一眼看出是什么事/什么模式。');
+  lines.push('2) kind 只能是 episode（一次经历）或 schema（反复出现的规律）；cues 2–6 个短词（≤8 字），是以后能勾出这件事的线索；summary ≤120 字，pattern ≤100 字，responseHint ≤80 字，只写话题里有的事。');
+  lines.push('3) 已有情景能对上就沿用相同标题（会更新，不会堆重复）；对不上才新建。');
+  lines.push('4) edges 只连这次 output 里的情景或已有情景 id；kind 只能是 same_cue/contrast/cause/sequence/same_entity/part_of；weight 0–1；没有可靠关系就少连。');
+  lines.push('5) 只输出 JSON：{"scenes":[{"title":"...","kind":"episode","cues":["..."],"summary":"...","pattern":"...","responseHint":"...","topicIds":["tp_..."],"confidence":0.6,"importance":30}],"edges":[{"from":"tp 标题或 sc_id","to":"...","kind":"same_cue","weight":0.6,"note":"..."}],"reason":"一句话"}');
+  return lines.join('\n');
+}
+
+export async function runDreamScenes({ cand, ask, db: conn, log = () => {}, now = Date.now() } = {}) {
+  const db = conn || openDb();
+  const cand2 = dreamSceneCandidates(cand, { db });
+  if (!cand2.topics.length) return { ok: true, scenes: 0, links: 0, edges: 0, empty: true };
+  if (typeof ask !== 'function') return { ok: false, skipped: 'model-unavailable', scenes: 0, links: 0, edges: 0 };
+  let decision = null;
+  try {
+    const text = await ask({
+      system: '你是 Stellar 的记忆整理器。只输出 JSON，不写解释，不编造原文没有的事。',
+      user: buildSceneDreamPrompt(cand2),
+      maxTokens: 1400,
+      reasoningEffort: 'low',
+    });
+    decision = parseReviewJson(text);
+  } catch (error) {
+    return { ok: false, error: String(error?.message ?? error), scenes: 0, links: 0, edges: 0 };
+  }
+  if (!decision || typeof decision !== 'object') return { ok: false, error: 'model-returned-non-json', scenes: 0, links: 0, edges: 0 };
+  const byId = new Map(cand2.topics.map((x) => [x.id, x]));
+  const existingIds = new Set(cand2.existing.map((x) => x.id));
+  const titleToId = new Map();
+  let scenes = 0;
+  let links = 0;
+  const errors = [];
+  for (const item of (Array.isArray(decision.scenes) ? decision.scenes : []).slice(0, 8)) {
+    const topicIds = [...new Set((Array.isArray(item && item.topicIds) ? item.topicIds : []).map((x) => String(x || '')))].filter((id) => byId.has(id)).slice(0, 6);
+    if (!topicIds.length) continue;
+    const subjects = new Set(topicIds.map((id) => byId.get(id).subjectId).filter(Boolean));
+    if (subjects.size !== 1) { errors.push('scene cross-subject: ' + (item && item.title)); continue; }
+    const subjectId = [...subjects][0];
+    const first = byId.get(topicIds[0]);
+    const title = String((item && item.title) || '').replace(/\s+/g, ' ').trim().slice(0, 20);
+    if (!title) continue;
+    const kind = String((item && item.kind) || 'episode') === 'schema' ? 'schema' : 'episode';
+    const cues = (Array.isArray(item && item.cues) ? item.cues : []).map((x) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, 12)).filter(Boolean).slice(0, 6);
+    const res = upsertScene({
+      regionId: first.regionId, subjectId, title, kind, cues,
+      summary: String((item && item.summary) || '').slice(0, 120),
+      pattern: String((item && item.pattern) || '').slice(0, 100),
+      responseHint: String((item && (item.responseHint || item.response_hint)) || '').slice(0, 80),
+      status: 'active', confidence: Math.max(0, Math.min(1, Number(item && item.confidence) || 0.6)),
+      importance: Math.max(0, Math.min(100, Math.round(Number(item && item.importance) || 30))),
+      source: 'dream', updatedBy: 'dream', sources: topicIds, replaceSources: true, db,
+    });
+    if (!res.ok) { if (res.reason !== 'manual-locked') errors.push('scene ' + title + ': ' + res.reason); if (res.id) titleToId.set(title, res.id); continue; }
+    scenes += 1;
+    links += Number(res.linked) || 0;
+    titleToId.set(title, res.id);
+  }
+  const resolve = (raw) => {
+    const key = String(raw || '').trim();
+    if (!key) return '';
+    if (existingIds.has(key) || titleToId.has(key)) return existingIds.has(key) ? key : titleToId.get(key);
+    return titleToId.get(key) || '';
+  };
+  let edges = 0;
+  for (const e of (Array.isArray(decision.edges) ? decision.edges : []).slice(0, 20)) {
+    const from = resolve(e && (e.from || e.fromTitle));
+    const to = resolve(e && (e.to || e.toTitle));
+    const kind = String((e && e.kind) || 'same_cue');
+    if (!from || !to || from === to) continue;
+    if (!SCENE_EDGE_KINDS.includes(kind)) continue;
+    const ev = (Array.isArray(e && e.evidenceTopicIds) ? e.evidenceTopicIds : []).map((x) => String(x || '')).filter((id) => byId.has(id));
+    const res = upsertSceneEdge({ fromSceneId: from, toSceneId: to, kind, weight: Math.max(0, Math.min(1, Number(e && e.weight) || 0.5)), evidenceTopicIds: ev, note: String((e && e.note) || '').slice(0, 120), db });
+    if (res.ok) edges += 1;
+  }
+  log('[memory] 做梦情景：新建/更新 ' + scenes + ' / 关联 ' + links + ' / 连边 ' + edges + (errors.length ? ' / 跳过 ' + errors.slice(0, 3).join('；') : ''));
+  return { ok: errors.length === 0, scenes, links, edges, errors, sceneIds: [...titleToId.values()], at: now };
+}
+
 export function dreamDue({ now = Date.now(), db: conn, window: win } = {}) {
   const db = conn || openDb();
   const d = new Date(now);
@@ -646,17 +783,114 @@ export async function runDream(opts = {}) {
       fragments += 1;
     } catch (e) { errors.push('fragment ' + id + ': ' + (e && e.message ? e.message : e)); }
   }
+  // P2 情景阶段：同一批话题再聚一次（独立调用，失败不影响标题/页/零碎的落盘）。
+  let scene = null;
+  try {
+    scene = await runDreamScenes({ cand, ask, db, log, now });
+  } catch (e) {
+    scene = { ok: false, error: String(e && e.message ? e.message : e) };
+  }
+  // P3 高亮原话：情景刚写完就把 2–3 句原话快照下来；失败不影响主流程，下一轮做梦再补。
+  if (scene && Array.isArray(scene.sceneIds)) {
+    for (const sid of scene.sceneIds) {
+      try { refreshSceneQuotes({ sceneId: sid, max: 3, db }); } catch (e) { errors.push('quote ' + sid); }
+    }
+  }
   // 只有模型给出了可解析结果才标记，标记后 prune 才允许删这些原文。
   const mark = db.prepare('UPDATE topic SET dreamed_at = ? WHERE id = ?');
   for (const t of cand.topics) { try { mark.run(now, t.id); } catch (e) { errors.push('mark ' + t.id); } }
   try {
     saveJobState('dream', {
       dayKey: due.today || ymd(now), cursor: cand.since, state: errors.length ? 'failed' : 'done', lastRunAt: now,
-      lastError: errors[0] || '', stats: { topics: cand.topics.length, renamed, pages, fragments, reason: String(decision.reason || '').slice(0, 80) },
+      lastError: errors[0] || '', stats: { topics: cand.topics.length, renamed, pages, fragments, scenes: scene && scene.scenes || 0, sceneEdges: scene && scene.edges || 0, sceneError: scene && !scene.ok ? String(scene.error || scene.skipped || '') : '', reason: String(decision.reason || '').slice(0, 80) },
     }, { db });
   } catch {}
-  log('[memory] 做梦 ' + cand.since + '：话题 ' + cand.topics.length + ' / 改名 ' + renamed + ' / 页 ' + pages + ' / 零碎 ' + fragments);
-  return { ok: errors.length === 0, topics: cand.topics.length, renamed, pages, fragments, errors };
+  log('[memory] 做梦 ' + cand.since + '：话题 ' + cand.topics.length + ' / 改名 ' + renamed + ' / 页 ' + pages + ' / 零碎 ' + fragments + ' / 情景 ' + (scene && scene.scenes || 0));
+  return { ok: errors.length === 0, topics: cand.topics.length, renamed, pages, fragments, scene, errors };
+}
+
+/**
+ * 墓碑真删（P3）：4 级且冻结满 90 天才删；删前一定先写 memory-trash/scene-purge-*.jsonl。
+ * 只删墓碑，不碰 active/candidate；单次有上限，避免一次维护卡太久。
+ */
+export function purgeSceneTombstones({ now = Date.now(), olderThanDays = 90, dryRun = false, limit = 20, db: conn, log = () => {} } = {}) {
+  const db = conn || openDb();
+  const rows = collectSceneTombstones({ olderThanDays, now, limit, db });
+  const plan = rows.map((r) => ({ id: String(r.id), title: String(r.title || ''), forgottenAt: Number(r.forgotten_at) || 0 }));
+  if (dryRun || !rows.length) return { ok: true, dryRun, candidates: plan.length, purged: 0, plan };
+  const dir = path.join(path.dirname(resolveDbFile()), 'memory-trash');
+  let out = '';
+  const purged = [];
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const stamp = new Date(now).toISOString().replace(/[:.]/g, '-');
+    out = path.join(dir, 'scene-purge-' + stamp + '.jsonl');
+  } catch (e) {
+    return { ok: false, dryRun, candidates: plan.length, purged: 0, error: 'trash-dir: ' + String(e?.message ?? e) };
+  }
+  for (const row of rows) {
+    try {
+      fs.appendFileSync(out, JSON.stringify({ kind: 'scene', at: now, row }) + '\n', 'utf8');
+      const res = deleteSceneCascade({ sceneId: row.id, db });
+      if (res.ok) purged.push({ id: String(row.id), title: String(row.title || '') });
+    } catch (e) {
+      log('[memory] 墓碑删除失败（' + row.id + '）：' + String(e?.message ?? e));
+    }
+  }
+  if (purged.length) log('[memory] 墓碑真删：' + purged.length + ' 个（备份 ' + path.basename(out) + '）');
+  return { ok: true, dryRun, candidates: plan.length, purged: purged.length, trash: out, items: purged };
+}
+
+/**
+ * 情景维护（P2/P3，纯代码）：每天一次的激活衰减 + 遗忘阶梯 + 90 天墓碑真删。
+ * 阶梯只降级、不真删；4 级先当墓碑留 90 天，再由 purgeSceneTombstones 导出后删除。
+ * 判据是「最后一次活动」，包括被检索注入（retrieval_log）—— 否则天天用的情景会因为没手点而变墓碑。
+ */
+export function runSceneMaintenance({ now = Date.now(), db: conn, dryRun = false, force = false, purgeLimit = 20, log = () => {} } = {}) {
+  const db = conn || openDb();
+  const today = ymd(now);
+  const prev = jobState('scene-forget', { db });
+  if (!force && prev && String(prev.state) === 'done' && String(prev.day_key || '') === today) {
+    return { ok: true, skipped: 'done-today', today, decayed: 0, raised: 0 };
+  }
+  const rows = db.prepare("SELECT id, title, kind, importance, forget_level, created_at, updated_at, updated_by, last_hit_at FROM memory_scene WHERE status != 'merged' AND forget_level < 4").all();
+  const ret = new Map();
+  try {
+    for (const r of db.prepare('SELECT scene_id, MAX(at) AS at FROM memory_retrieval_log GROUP BY scene_id').all()) ret.set(String(r.scene_id), Number(r.at) || 0);
+  } catch {}
+  const plan = [];
+  for (const s of rows) {
+    const lv = Number(s.forget_level) || 0;
+    const contentAt = String(s.updated_by || '') === 'forget' ? Number(s.created_at) || 0 : Math.max(Number(s.created_at) || 0, Number(s.updated_at) || 0);
+    const lastAt = Math.max(contentAt, Number(s.last_hit_at) || 0, ret.get(String(s.id)) || 0);
+    const ageDays = Math.max(0, (now - lastAt) / 86400000);
+    const schema = String(s.kind) === 'schema';
+    const important = Number(s.importance) >= 70;
+    let target = 0;
+    const mul = schema ? 2 : 1;
+    if (ageDays >= 180 * mul) target = 4;
+    else if (ageDays >= 90 * mul) target = 3;
+    else if (ageDays >= 45 * mul) target = 2;
+    else if (ageDays >= 21 * mul) target = 1;
+    if (important) target = Math.min(target, 2);
+    if (target <= lv) continue;
+    plan.push({ id: String(s.id), title: String(s.title || ''), from: lv, to: target, ageDays: Math.round(ageDays), important, kind: schema ? 'schema' : 'episode' });
+  }
+  let purge = { ok: true, dryRun, candidates: 0, purged: 0, plan: [] };
+  if (!dryRun) {
+    try {
+      db.prepare('UPDATE memory_scene SET activation = MAX(0, activation * 0.97) WHERE status != \'merged\' AND forget_level < 4').run();
+    } catch {}
+    for (const one of plan) {
+      try { setSceneForgetLevel({ sceneId: one.id, level: one.to, reason: 'maintenance age=' + one.ageDays + 'd', db }); } catch {}
+    }
+    try { purge = purgeSceneTombstones({ now, db, limit: purgeLimit, dryRun: false, log }); } catch (e) { purge = { ok: false, error: String(e?.message ?? e), purged: 0 }; }
+    try { saveJobState('scene-forget', { dayKey: today, state: 'done', lastRunAt: now, lastError: '', stats: { decayed: rows.length, raised: plan.length, purged: purge.purged || 0, levels: plan.map((x) => x.id + ':' + x.to).slice(0, 20) } }, { db }); } catch {}
+    if (plan.length) log('[memory] 情景遗忘：' + plan.length + ' 个降级（' + plan.slice(0, 5).map((x) => x.title + '→' + x.to).join('；') + '）');
+  } else {
+    try { purge = purgeSceneTombstones({ now, db, limit: purgeLimit, dryRun: true, log }); } catch (e) { purge = { ok: false, error: String(e?.message ?? e), purged: 0 }; }
+  }
+  return { ok: true, dryRun, today, decayed: dryRun ? 0 : rows.length, raised: plan.length, plan: plan.slice(0, 40), purge };
 }
 
 /**
@@ -666,17 +900,24 @@ export async function runDream(opts = {}) {
 export function runTick(opts = {}) {
   const split = runSplit(opts);
   const hasAsk = typeof opts.ask === 'function';
+  const withMaint = (out) => {
+    let sceneMaint = null;
+    try { sceneMaint = runSceneMaintenance({ now: opts.now, db: opts.db, log: opts.log }); }
+    catch (error) { sceneMaint = { ok: false, error: error && error.message ? error.message : String(error) }; }
+    return { ...out, sceneMaint };
+  };
   let window = null;
   let review = null;
   if (hasAsk) {
     // 先做梦、再复核：复核的 prune 依赖 dreamed_at 标记。做梦失败时复核仍可晋升，但 prune 会被
-    // dreamBacklog 拦住（原文留着，下一轮再试）。
+    // dreamBacklog 拦住（原文留着，下一轮再试）。情景维护放在最后（纯代码，不依赖模型）。
     return Promise.resolve(runDream(opts))
       .then((dream) => Promise.resolve(runReview(opts)).then((res) => ({ split, window: null, dream, review: res })))
-      .catch((error) => ({ split, window: null, dream: null, review: { ok: false, error: error && error.message ? error.message : String(error) } }));
+      .then(withMaint)
+      .catch((error) => withMaint({ split, window: null, dream: null, review: { ok: false, error: error && error.message ? error.message : String(error) } }));
   }
   window = runWindow(opts);
-  return { split, window, review: null };
+  return withMaint({ split, window, review: null });
 }
 
 /**

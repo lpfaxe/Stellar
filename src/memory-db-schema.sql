@@ -273,3 +273,99 @@ CREATE TABLE IF NOT EXISTS memory_title_history (
   at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_mtitle_topic ON memory_title_history(topic_id, at DESC);
+
+-- ⑬ 情景层（2026-11-29，schema v6/v7）：episode = 一次经历，schema = 跨经历的模式。
+--    scene 不拥有 topic：一条话题可属多个情景，一条情景可收多条话题（多对多）。
+--    权重拆四维：activation 会衰减、importance 只由身份/承诺/纠正抬、confidence 是结论可信度、
+--    connectivity 是关联度；不要再加一个「总分」单标量，否则误召回会自我强化。
+CREATE TABLE IF NOT EXISTS memory_scene (
+  id TEXT PRIMARY KEY,
+  region_id TEXT NOT NULL DEFAULT 'region_05',
+  subject_id TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'episode',
+  cues TEXT NOT NULL DEFAULT '[]',
+  summary TEXT NOT NULL DEFAULT '',
+  pattern TEXT NOT NULL DEFAULT '',
+  response_hint TEXT NOT NULL DEFAULT '',
+  privacy TEXT NOT NULL DEFAULT 'normal',
+  status TEXT NOT NULL DEFAULT 'candidate',
+  confidence REAL NOT NULL DEFAULT 0.5,
+  activation REAL NOT NULL DEFAULT 1.0,
+  importance INTEGER NOT NULL DEFAULT 0,
+  connectivity INTEGER NOT NULL DEFAULT 0,
+  source TEXT NOT NULL DEFAULT 'manual',
+  -- 遗忘阶梯：0 原话 / 1 gist / 2 一句话 / 3 仅索引 / 4 墓碑（90 天后才真删）
+  forget_level INTEGER NOT NULL DEFAULT 0,
+  forgotten_at INTEGER NOT NULL DEFAULT 0,
+  merged_into TEXT NOT NULL DEFAULT '',
+  last_hit_at INTEGER NOT NULL DEFAULT 0,
+  hit_count INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  updated_by TEXT NOT NULL DEFAULT 'manual',
+  UNIQUE(region_id, subject_id, kind, title)
+);
+CREATE INDEX IF NOT EXISTS idx_scene_region ON memory_scene(region_id, status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_scene_subject ON memory_scene(subject_id, status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_scene_activation ON memory_scene(status, activation DESC, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS memory_topic_scene (
+  topic_id TEXT NOT NULL,
+  scene_id TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'member',
+  weight REAL NOT NULL DEFAULT 1.0,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (topic_id, scene_id)
+);
+CREATE INDEX IF NOT EXISTS idx_tscene_scene ON memory_topic_scene(scene_id);
+CREATE INDEX IF NOT EXISTS idx_tscene_topic ON memory_topic_scene(topic_id);
+
+CREATE TABLE IF NOT EXISTS memory_scene_edge (
+  id TEXT PRIMARY KEY,
+  from_scene_id TEXT NOT NULL,
+  to_scene_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  weight REAL NOT NULL DEFAULT 0.5,
+  evidence_topic_ids TEXT NOT NULL DEFAULT '[]',
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE(from_scene_id, to_scene_id, kind)
+);
+CREATE INDEX IF NOT EXISTS idx_sedge_from ON memory_scene_edge(from_scene_id, weight DESC);
+CREATE INDEX IF NOT EXISTS idx_sedge_to ON memory_scene_edge(to_scene_id, weight DESC);
+
+-- 检索台账：记「这次唤醒参考了哪些情景」，只记 id 与打分，不让她自报引用。
+CREATE TABLE IF NOT EXISTS memory_retrieval_log (
+  id INTEGER PRIMARY KEY,
+  scene_id TEXT NOT NULL,
+  conversation_key TEXT NOT NULL DEFAULT '',
+  owner_id TEXT NOT NULL DEFAULT '',
+  day_key TEXT NOT NULL DEFAULT '',
+  rank INTEGER NOT NULL DEFAULT 0,
+  score REAL NOT NULL DEFAULT 0,
+  source TEXT NOT NULL DEFAULT 'wake',
+  used INTEGER NOT NULL DEFAULT 0,
+  credit REAL NOT NULL DEFAULT 0,
+  at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rlog_at ON memory_retrieval_log(at DESC);
+CREATE INDEX IF NOT EXISTS idx_rlog_scene ON memory_retrieval_log(scene_id, at DESC);
+CREATE INDEX IF NOT EXISTS idx_rlog_conv ON memory_retrieval_log(conversation_key, at DESC);
+
+-- ⑭ 高亮原话（2026-11-29，schema v7）：情景不是只有摘要，还要留 2–3 句能撑住它的原话。
+--    刻意冗余存一份快照：话题原文 D-3 会被清掉，情景若只存 topic_msg 的引用，过几天就只剩空摘要。
+--    这里只存「当时为什么觉得这句重要」的分数与来源，不改写原文。
+CREATE TABLE IF NOT EXISTS memory_scene_quote (
+  scene_id TEXT NOT NULL,
+  topic_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  role TEXT NOT NULL DEFAULT '',
+  speaker TEXT NOT NULL DEFAULT '',
+  text TEXT NOT NULL,
+  score REAL NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (scene_id, topic_id, seq)
+);
+CREATE INDEX IF NOT EXISTS idx_squote_scene ON memory_scene_quote(scene_id, score DESC);

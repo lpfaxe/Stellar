@@ -148,6 +148,77 @@ function readPages(db, limit) {
   })
 }
 
+/** 情景（2026-11-29 schema v7）：只读列表。话题多对多只带计数；原话快照单独批量取，避免 N+1。 */
+function readScenes(db, limit) {
+  const rows = safe(function () {
+    return db.prepare(
+      'SELECT s.*, r.name AS region_name, su.name AS subject_name,' +
+      ' (SELECT COUNT(*) FROM memory_topic_scene ts WHERE ts.scene_id = s.id) AS topic_count,' +
+      ' (SELECT COUNT(*) FROM memory_scene_edge e WHERE e.from_scene_id = s.id OR e.to_scene_id = s.id) AS edge_count' +
+      ' FROM memory_scene s' +
+      ' LEFT JOIN memory_region r ON r.code = s.region_id' +
+      ' LEFT JOIN memory_subject su ON su.id = s.subject_id' +
+      ' ORDER BY s.activation DESC, s.importance DESC, s.updated_at DESC' +
+      ' LIMIT ?'
+    ).all(Math.max(1, Math.min(MAX_LIMIT, Number(limit) || 30)))
+  }, []) || []
+  const quotes = {}
+  const ids = rows.map(function (r) { return String(r.id || '') }).filter(Boolean)
+  if (ids.length) {
+    const qRows = safe(function () {
+      const ph = ids.map(function () { return '?' }).join(',')
+      return db.prepare(
+        'SELECT scene_id, topic_id, seq, role, speaker, text, score FROM memory_scene_quote' +
+        ' WHERE scene_id IN (' + ph + ') ORDER BY scene_id, score DESC, created_at DESC'
+      ).all(...ids)
+    }, []) || []
+    for (const q of qRows) {
+      const sid = String(q.scene_id || '')
+      if (!quotes[sid]) quotes[sid] = []
+      if (quotes[sid].length >= 5) continue
+      quotes[sid].push({
+        topicId: String(q.topic_id || ''),
+        seq: Number(q.seq) || 0,
+        role: String(q.role || ''),
+        speaker: String(q.speaker || ''),
+        text: String(q.text || ''),
+        score: Number(q.score) || 0,
+      })
+    }
+  }
+  return rows.map(function (r) {
+    let cues = []
+    try { cues = JSON.parse(r.cues || '[]') } catch {}
+    return {
+      id: String(r.id || ''),
+      regionId: String(r.region_id || ''),
+      regionName: String(r.region_name || ''),
+      subjectId: String(r.subject_id || ''),
+      subjectName: String(r.subject_name || ''),
+      title: String(r.title || ''),
+      kind: String(r.kind || 'episode'),
+      cues: Array.isArray(cues) ? cues : [],
+      summary: String(r.summary || ''),
+      pattern: String(r.pattern || ''),
+      responseHint: String(r.response_hint || ''),
+      privacy: String(r.privacy || 'normal'),
+      status: String(r.status || 'candidate'),
+      confidence: Number(r.confidence) || 0,
+      activation: Number(r.activation) || 0,
+      importance: Number(r.importance) || 0,
+      connectivity: Number(r.connectivity) || 0,
+      forgetLevel: Number(r.forget_level) || 0,
+      hitCount: Number(r.hit_count) || 0,
+      lastHitAt: Number(r.last_hit_at) || 0,
+      updatedAt: Number(r.updated_at) || 0,
+      updatedBy: String(r.updated_by || ''),
+      topicCount: Number(r.topic_count) || 0,
+      edgeCount: Number(r.edge_count) || 0,
+      quotes: quotes[String(r.id || '')] || [],
+    }
+  })
+}
+
 function trashList(dir) {
   const out = []
   try {
@@ -190,6 +261,7 @@ export function buildMemoryDb() {
     owners: [],
     regions: [],
     pages: [],
+    scenes: [],
     trash: [],
     at: new Date().toISOString(),
   }
@@ -216,10 +288,15 @@ export function buildMemoryDb() {
       todayTopics: countOf(db, 'SELECT COUNT(*) FROM topic WHERE day_key = ?', dayOf()),
       subjects: countOf(db, 'SELECT COUNT(*) FROM memory_subject'),
       pages: countOf(db, 'SELECT COUNT(*) FROM memory_page'),
+      scenes: countOf(db, 'SELECT COUNT(*) FROM memory_scene'),
+      scenesActive: countOf(db, "SELECT COUNT(*) FROM memory_scene WHERE status = 'active'"),
+      sceneEdges: countOf(db, 'SELECT COUNT(*) FROM memory_scene_edge'),
+      sceneQuotes: countOf(db, 'SELECT COUNT(*) FROM memory_scene_quote'),
     }
     base.jobs = readJobs(db)
     base.regions = readRegions(db)
     base.pages = readPages(db, 24)
+    base.scenes = readScenes(db, 30)
     const index = peopleIndex()
     const rows = safe(function () {
       return db.prepare('SELECT owner_id, COUNT(*) AS n FROM topic GROUP BY owner_id ORDER BY n DESC').all()
@@ -464,6 +541,36 @@ export function forgetMemory({ type, id } = {}) {
     return { ok: true, type: 'fragment', id: fragId, text: String(row.text || ''), exported: out }
   } catch (e) {
     return { ok: false, message: '删不动：' + String(e && e.message || e) }
+  } finally {
+    if (db) safe(function () { db.close() }, null)
+  }
+}
+
+/** 手动编辑一条情景：判定/改名搬引用全在 stellar/src/memory-db.js 的 updateSceneManual，面板只传 patch。 */
+export async function saveScene({ id, patch } = {}) {
+  const sceneId = String(id || '').trim()
+  if (!sceneId) return { ok: false, message: '缺少情景 id' }
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return { ok: false, message: 'patch 必须是对象' }
+  const info = memoryDbInfo()
+  if (!info.exists) return { ok: false, message: '库还是空的' }
+  // schema v6 没有 memory_scene_quote：改名时搬原话会直接报「no such table」。
+  // 升级由 DSH 下次启动的 openDb 自动做，面板只负责说清楚现在为什么不能改。
+  const schemaVersion = safe(function () {
+    const probe = openRead(info.file)
+    try { return Number(probe.prepare("SELECT v FROM meta WHERE k = 'schema_version'").get()?.v) || 0 } finally { safe(function () { probe.close() }, null) }
+  }, 0)
+  if (schemaVersion < 7) return { ok: false, message: '记忆库还是 schema v' + schemaVersion + '：等 DSH 下次重启自动升到 v7 后再改情景（原话表和改名都依赖新表）' }
+  const dbFile = path.join(REPO, 'src', 'memory-db.js')
+  if (!fs.existsSync(dbFile)) return { ok: false, message: '找不到 memory-db.js：' + dbFile }
+  const { pathToFileURL } = await import('node:url')
+  let db = null
+  try {
+    const mod = await import(pathToFileURL(dbFile).href)
+    db = openWrite(info.file)
+    const r = mod.updateSceneManual({ sceneId, patch, db })
+    return r && r.ok ? { ...r, message: r.renamed ? '已保存（标题变了，引用已跟着搬）' : '已保存' } : r
+  } catch (e) {
+    return { ok: false, message: '存不动：' + String(e && e.message || e) }
   } finally {
     if (db) safe(function () { db.close() }, null)
   }

@@ -34,6 +34,12 @@ const FACT_TTL_MS = 60 * 1000;
 const personaRecords = new Map();
 const catalogInflight = new Map();
 const personaInflight = new Map();
+// 情景（scene）缓存：和目录同源同 TTL，但单独一份 —— 目录按 owner 拼，情景按 owner 取整包后再在内存里按当前消息打分。
+// 只缓存「可检索的情景 + 边」，不缓存某条消息的命中结果；rankScenesForQuery 是纯函数，同步跑。
+const sceneRecords = new Map();
+const sceneInflight = new Map();
+const SCENE_TTL_MS = 60 * 1000;
+let sceneEngine = null;
 // 参考库切片是全局的（不按 owner 分），一份就够：50 条约 6KB，选片在内存里做。
 let styleRecord = null;
 let styleInflight = null;
@@ -67,6 +73,9 @@ export function resetMemoryReadCache() {
   personaRecords.clear();
   catalogInflight.clear();
   personaInflight.clear();
+  sceneRecords.clear();
+  sceneInflight.clear();
+  sceneEngine = null;
   styleRecord = null;
   styleInflight = null;
 }
@@ -242,6 +251,82 @@ export function warmPersona(ownerId, opts = {}) {
 /** 同步读侧写快照：{ ready, persona, detail, source, at, error } 或 null。 */
 export function personaSnapshot(ownerId) {
   return personaRecords.get(keyOf(ownerId)) || null;
+}
+
+/**
+ * 后台预热某人的情景包（不等待）。同一 owner 并发只跑一次。
+ * opts: { ttlMs, limit, log }
+ */
+export function warmScenes(ownerId, opts = {}) {
+  const id = keyOf(ownerId);
+  if (!id) return Promise.resolve(null);
+  const ttl = Math.max(5000, Number(opts.ttlMs) || SCENE_TTL_MS);
+  const hit = sceneRecords.get(id);
+  if (hit && hit.ready && Date.now() - hit.at < ttl) return Promise.resolve(hit);
+  if (sceneInflight.has(id)) return sceneInflight.get(id);
+  const task = load()
+    .then((mod) => {
+      sceneEngine = mod;
+      const payload = mod.listScenesForOwner({ ownerId: id, limit: Math.max(1, Math.min(120, Number(opts.limit) || 60)) });
+      const next = {
+        ready: true,
+        payload,
+        count: Array.isArray(payload.scenes) ? payload.scenes.length : 0,
+        subject: payload.subject || null,
+        at: Date.now(),
+        error: '',
+      };
+      sceneRecords.set(id, next);
+      return next;
+    })
+    .catch((error) => {
+      noteError(error, opts.log);
+      const prev = sceneRecords.get(id);
+      // 坏一次不把上一份好快照扔掉：宁可慢一拍，也别在唤醒里突然「想不起来」。
+      const next = prev && prev.ready
+        ? { ...prev, error: String(error?.message ?? error) }
+        : { ready: false, payload: { scenes: [], edges: [] }, count: 0, subject: null, at: Date.now(), error: String(error?.message ?? error) };
+      sceneRecords.set(id, next);
+      return next;
+    })
+    .finally(() => { sceneInflight.delete(id); });
+  sceneInflight.set(id, task);
+  return task;
+}
+
+/** 同步读情景快照：{ ready, payload, count, subject, at, error } 或 null。 */
+export function sceneSnapshot(ownerId) {
+  return sceneRecords.get(keyOf(ownerId)) || null;
+}
+
+/**
+ * 按当前这条消息同步算一次情景命中并渲染成几行。
+ * 纯内存：不查库、不 await、不写库 —— 唤醒路径永不因为它卡住。
+ * 返回 { text, hits, related }；没有命中时 text=''，hits=[]。
+ */
+export function sceneRecall(ownerId, query, opts = {}) {
+  const empty = { text: '', hits: [], related: [] };
+  const rec = sceneRecords.get(keyOf(ownerId));
+  if (!rec || !rec.ready || !rec.payload) return empty;
+  const mod = sceneEngine;
+  if (!mod || typeof mod.rankScenesForQuery !== 'function') return empty;
+  const text = String(query || '').trim();
+  if (!text) return empty;
+  const recall = mod.rankScenesForQuery(text, rec.payload, {
+    limit: Math.max(1, Math.min(5, Number(opts.limit) || 3)),
+    related: Math.max(0, Math.min(3, Number(opts.related) || 2)),
+  });
+  if (!recall || (!recall.hits.length && !recall.related.length)) return empty;
+  return {
+    text: mod.formatSceneRecallForModel(recall, { maxChars: Math.max(120, Math.min(800, Number(opts.maxChars) || 380)) }),
+    hits: Array.isArray(recall.hits) ? recall.hits : [],
+    related: Array.isArray(recall.related) ? recall.related : [],
+  };
+}
+
+/** 只要渲染文本（后台/测试用）；桥接要记台账时走 sceneRecall 拿 hits。 */
+export function sceneRecallBlock(ownerId, query, opts = {}) {
+  return sceneRecall(ownerId, query, opts).text;
 }
 
 /**

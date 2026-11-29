@@ -2,7 +2,7 @@
  * 后端 stellar-manager/lib/memory-db.js，库文件与桥接共用 characters/<角色>/memory/memory.db。
  * 只做显示与发请求；分层、忘记、侧写字数这些判定都在服务端。
  */
-var MEMDB = { data: null, canWrite: true, pane: 'overview' };
+var MEMDB = { data: null, canWrite: true, pane: 'overview', sceneEditing: '' };
 var TOPICS = { owner: '', tier: '', region: '', q: '', offset: 0, limit: 20, total: 0, items: [], currentId: '' };
 var PROFILES = { items: [], people: [] };
 
@@ -37,7 +37,7 @@ function mdbRenderStats(d) {
     ['话题', s.topics || 0, '其中重要 ' + (s.important || 0)],
     ['缓存待切', s.cache || 0, '今天 ' + (s.todayCache || 0) + ' 句'],
     ['零碎', s.fragments || 0, '等整理'],
-    ['记忆页', s.pages || 0, '主体 ' + (s.subjects || 0) + ' 个'],
+    ['记忆页', s.pages || 0, '主体 ' + (s.subjects || 0) + ' 个 · 情景 ' + (s.scenes || 0)],
     ['事实', (d.facts && d.facts.total) || 0, '生日 / 忌口 / 约定'],
     ['见闻', ((d.zones && d.zones.bili && d.zones.bili.total) || 0) + ((d.zones && d.zones.qzone && d.zones.qzone.total) || 0), 'B站 + 好友爱看'],
   ];
@@ -147,6 +147,168 @@ function mdbRenderPages(d) {
   }).join('');
 }
 
+function mdbSceneStatus(s) {
+  if (s === 'active') return '在用';
+  if (s === 'candidate') return '候选';
+  if (s === 'merged') return '已合并';
+  if (s === 'archived') return '已归档';
+  return s || '候选';
+}
+function mdbNum(n, digits) {
+  var v = Number(n);
+  if (!isFinite(v)) v = 0;
+  return v.toFixed(digits == null ? 2 : digits);
+}
+function mdbRenderScenes(d) {
+  var box = el('mdbScenes');
+  if (!box) return;
+  var rows = (d && d.scenes) || [];
+  if (el('mdbSceneCount')) el('mdbSceneCount').textContent = rows.length ? ('最近 ' + rows.length + ' 个') : '';
+  if (!rows.length) {
+    box.innerHTML = '<div class="empty">还没有情景。库可能还没升到 v6，或者情景回填/做梦还没跑。情景不替代话题：一个话题可以属于多个情景，一个情景也能跨很多话题。</div>';
+    return;
+  }
+  box.innerHTML = rows.map(function (s) {
+    var cues = (s.cues || []).map(function (c) { return '<span class="mdb-cue">' + mdbEsc(c) + '</span>'; }).join('');
+    var kind = s.kind === 'schema' ? '规律' : '经历';
+    var privacy = s.privacy === 'secret' ? '机密' : s.privacy === 'private' ? '私密' : '';
+    var quotes = (s.quotes || []).slice(0, 3).map(function (q) {
+      var who = q.role === 'self' ? '她' : (q.speaker || '对方');
+      return '<blockquote class="mdb-scene-quote"><span>' + mdbEsc(who) + '</span>' + mdbEsc(q.text) + '</blockquote>';
+    }).join('');
+    return '<article class="memdb-page memdb-scene">' +
+      '<div class="memdb-page-head"><b>' + mdbEsc(s.title || '（没标题）') + '</b>' +
+      '<span class="pill' + (s.kind === 'schema' ? ' on' : '') + '">' + mdbEsc(kind) + '</span>' +
+      '<span class="pill">' + mdbEsc(mdbSceneStatus(s.status)) + '</span>' +
+      (privacy ? '<span class="pill on">' + mdbEsc(privacy) + '</span>' : '') +
+      '<span class="muted small">' + mdbEsc(s.subjectName || s.subjectId || '') +
+      (s.regionName ? ' · ' + mdbEsc(s.regionName) : '') +
+      ' · ' + (s.topicCount || 0) + ' 话题 · ' + (s.edgeCount || 0) + ' 条关联 · ' + mdbClock(s.updatedAt) + '</span></div>' +
+      (cues ? '<div class="mdb-cues">' + cues + '</div>' : '') +
+      '<div class="memdb-page-body">' + mdbEsc(s.summary || '（还没摘要）') + '</div>' +
+      (s.pattern ? '<div class="mdb-scene-line"><span>模式</span>' + mdbEsc(String(s.pattern).slice(0, 400)) + '</div>' : '') +
+      (s.responseHint ? '<div class="mdb-scene-line"><span>接法</span>' + mdbEsc(String(s.responseHint).slice(0, 400)) + '</div>' : '') +
+      '<div class="mdb-scene-meters"><span>激活 <b>' + mdbNum(s.activation) + '</b></span>' +
+      '<span>重要 <b>' + mdbNum(s.importance) + '</b></span>' +
+      '<span>确信 <b>' + mdbNum(s.confidence) + '</b></span>' +
+      '<span>连接 <b>' + mdbNum(s.connectivity) + '</b></span>' +
+      (s.forgetLevel ? '<span class="bad">遗忘 L' + s.forgetLevel + '</span>' : '') +
+      '</div>' +
+      (quotes ? '<div class="mdb-scene-quotes"><div class="mdb-scene-quotes-head">她记得的原话</div>' + quotes + '</div>' : '') +
+      '<div class="mdb-scene-foot">' + (MEMDB.canWrite ? '<button class="ghost small scene-edit" data-id="' + mdbEsc(s.id) + '">编辑</button>' : '') +
+      '<span class="muted small">' + mdbEsc(s.id) + '</span></div></article>';
+  }).join('');
+}
+
+function mdbSceneRow(id) {
+  var rows = (MEMDB.data && MEMDB.data.scenes) || [];
+  var key = String(id || '');
+  for (var i = 0; i < rows.length; i++) if (String(rows[i].id) === key) return rows[i];
+  return null;
+}
+function mdbSceneFormOpen(id) {
+  var form = el('mdbSceneForm');
+  if (!form) return;
+  var s = mdbSceneRow(id);
+  if (!s) return;
+  MEMDB.sceneEditing = String(s.id);
+  MEMDB.sceneReturnFocus = document.activeElement;
+  form.hidden = false;
+  document.body.classList.add('mdb-lock');
+  var sheet = form.querySelector('.mdb-scene-sheet');
+  if (sheet && sheet.scrollTo) sheet.scrollTo(0, 0);
+  if (el('mdbSceneFormTitle')) el('mdbSceneFormTitle').textContent = '改这条情景';
+  if (el('scTitle')) el('scTitle').value = String(s.title || '');
+  if (el('scKind')) el('scKind').value = String(s.kind || 'episode');
+  if (el('scStatus')) el('scStatus').value = String(s.status || 'candidate');
+  if (el('scPrivacy')) el('scPrivacy').value = String(s.privacy || 'normal');
+  if (el('scActivation')) el('scActivation').value = String(s.activation == null ? 0.5 : s.activation);
+  if (el('scImportance')) el('scImportance').value = String(s.importance == null ? 0.5 : s.importance);
+  if (el('scConfidence')) el('scConfidence').value = String(s.confidence == null ? 0.5 : s.confidence);
+  if (el('scForget')) el('scForget').value = String(s.forgetLevel || 0);
+  if (el('scCues')) el('scCues').value = (s.cues || []).join('，');
+  if (el('scSummary')) el('scSummary').value = String(s.summary || '');
+  if (el('scPattern')) el('scPattern').value = String(s.pattern || '');
+  if (el('scHint')) el('scHint').value = String(s.responseHint || '');
+  mdbMsg('scFormMsg', '', true);
+  if (el('scTitle')) el('scTitle').focus();
+}
+function mdbSceneFormClose() {
+  var form = el('mdbSceneForm');
+  if (form) form.hidden = true;
+  document.body.classList.remove('mdb-lock');
+  MEMDB.sceneEditing = '';
+  var back = MEMDB.sceneReturnFocus;
+  MEMDB.sceneReturnFocus = null;
+  if (back && back.focus) back.focus();
+  mdbMsg('scFormMsg', '', true);
+}
+if (el('mdbSceneForm')) {
+  el('mdbSceneForm').addEventListener('click', function (e) {
+    if (e.target === this || (e.target.closest && e.target.closest('[data-scene-close]'))) mdbSceneFormClose();
+  });
+}
+document.addEventListener('keydown', function (e) {
+  var form = el('mdbSceneForm');
+  if (!form || form.hidden) return;
+  if (e.key === 'Escape') { mdbSceneFormClose(); return; }
+  if (e.key !== 'Tab') return;
+  var focusable = form.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href]');
+  if (!focusable.length) return;
+  var first = focusable[0], last = focusable[focusable.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});
+function mdbSceneNum(id, fallback) {
+  var n = el(id) ? Number(el(id).value) : NaN;
+  if (!isFinite(n)) return fallback;
+  return Math.max(0, Math.min(1, n));
+}
+if (el('scCancel')) el('scCancel').onclick = mdbSceneFormClose;
+if (el('scSave')) el('scSave').onclick = function () {
+  var id = MEMDB.sceneEditing;
+  var btn = el('scSave');
+  if (!id) return;
+  var cues = [];
+  (el('scCues') ? el('scCues').value : '').split(/[,，\n、]/).forEach(function (c) {
+    var v = String(c || '').trim();
+    if (v && cues.indexOf(v) < 0 && cues.length < 12) cues.push(v.slice(0, 24));
+  });
+  var title = el('scTitle') ? String(el('scTitle').value || '').trim() : '';
+  if (!title) { mdbMsg('scFormMsg', '标题不能空着', false); return; }
+  var patch = {
+    title: title,
+    kind: el('scKind') ? el('scKind').value : 'episode',
+    status: el('scStatus') ? el('scStatus').value : 'candidate',
+    privacy: el('scPrivacy') ? el('scPrivacy').value : 'normal',
+    activation: mdbSceneNum('scActivation', 0.5),
+    importance: mdbSceneNum('scImportance', 0.5),
+    confidence: mdbSceneNum('scConfidence', 0.5),
+    forgetLevel: Math.max(0, Math.min(4, Number(el('scForget') ? el('scForget').value : 0) || 0)),
+    cues: cues,
+    summary: el('scSummary') ? String(el('scSummary').value || '').trim().slice(0, 300) : '',
+    pattern: el('scPattern') ? String(el('scPattern').value || '').trim().slice(0, 400) : '',
+    responseHint: el('scHint') ? String(el('scHint').value || '').trim().slice(0, 400) : '',
+  };
+  btn.disabled = true;
+  api('/api/memory-db/scene-save', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: id, patch: patch }),
+  }).then(function (d) {
+    mdbMsg('mdbSceneMsg', d.message || '已保存', true);
+    mdbSceneFormClose();
+    loadMemoryDb();
+  }).catch(function (e) {
+    mdbMsg('scFormMsg', '存不下：' + e.message, false);
+  }).finally(function () { btn.disabled = !MEMDB.canWrite; });
+};
+if (el('mdbScenes')) el('mdbScenes').addEventListener('click', function (ev) {
+  var btn = ev.target.closest('.scene-edit');
+  if (!btn || !MEMDB.canWrite) return;
+  mdbSceneFormOpen(btn.getAttribute('data-id'));
+});
+
 function mdbPaneLoaded(pane) {
   if (pane === 'topics') loadTopics(0);
   else if (pane === 'frags') loadFragments();
@@ -178,6 +340,7 @@ function loadMemoryDb() {
     mdbRenderRegions(d);
     mdbFillRegionSelect(d);
     mdbRenderPages(d);
+    mdbRenderScenes(d);
     mdbRenderZones(d);
     var b = el('mdbSplit');
     if (b) b.disabled = !MEMDB.canWrite;

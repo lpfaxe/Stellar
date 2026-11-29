@@ -137,7 +137,8 @@ import { checkProfileMcp, presetMismatch } from './dsh-health.js';
 // 记忆库写入侧（旁路）：只动态 import 真库，失败不抛到消息链路（见 memory-cache.js 头注释）。
 import { cacheInbound, cacheOutbound } from './memory-cache.js';
 // 记忆库读取侧（同样只动态 import 真库）：唤醒注入目录与侧写，同步读缓存、后台刷新。
-import { awaitCatalog, catalogSnapshot, factSnapshot, personaSnapshot, styleRefBlockFor, styleSliceSnapshot, warmCatalog, warmFacts, warmPersona, warmStyleSlices } from './memory-read.js';
+import { awaitCatalog, catalogSnapshot, factSnapshot, personaSnapshot, sceneRecall, sceneSnapshot, styleRefBlockFor, styleSliceSnapshot, warmCatalog, warmFacts, warmPersona, warmScenes, warmStyleSlices } from './memory-read.js';
+import { logSceneRecall, queueSceneCredit } from './memory-scene-log.js';
 import { detectStyleTags, nextStyleStreak } from './style-refs.js';
 import { createContextTelemetry } from './context-telemetry.js';
 import { createBiliDynamicsSync } from './bili-dynamics.js';
@@ -10950,6 +10951,10 @@ function maybeApproveImageRequest(text, key) {
         throw err;
       }
       if (sent.length) recordSelfMemoryEvent(key, sent.join('\n'));
+      // P3：这轮注入过的情景里，回复真提到哪些就记一笔 credit（异步，不阻塞发送）。
+      if (sent.length) {
+        try { queueSceneCredit({ conversationKey: key, text: sent.join('\n') }); } catch {}
+      }
       // 说话方式统计（设置页可关）：只记数量，不存原文。
       if (sent.length) {
         try {
@@ -14518,7 +14523,7 @@ function saveSocialV2State() {
 
   // 记忆方式：只从合体层 config.json 读 memory.mode / vectorMemory，按 mtime 缓存。
   // 文件缺失或损坏时回落到叙事记忆，绝不因为读不到配置而清空记忆块。
-  let unifiedMemoryCache = { key: '', mode: 'narrative', engine: 'card', catalog: { titles: 8, maxChars: 600, ttlMs: 60000 }, profileInject: { enabled: true, maxChars: 120 }, vectorMemory: normalizeVectorMemoryConfig({}), hybrid: normalizeHybridConfig({}), compact: normalizeCompactConfig({}), tiers: normalizeTierConfig({}) };
+  let unifiedMemoryCache = { key: '', mode: 'narrative', engine: 'card', catalog: { titles: 8, maxChars: 600, ttlMs: 60000 }, scene: { enabled: true, maxScenes: 3, maxChars: 380, ttlMs: 60000 }, profileInject: { enabled: true, maxChars: 120 }, vectorMemory: normalizeVectorMemoryConfig({}), hybrid: normalizeHybridConfig({}), compact: normalizeCompactConfig({}), tiers: normalizeTierConfig({}) };
   function readUnifiedMemorySettings() {
     try {
       // 配置源必须是「桥接自己的那份」= ROOT/config.json（memoryCacheEnabled 与运行模式都读它）。
@@ -14544,6 +14549,7 @@ function saveSocialV2State() {
       const catalogCfg = memCfg.catalog && typeof memCfg.catalog === 'object' ? memCfg.catalog : {};
       const profileCfg = memCfg.profile && typeof memCfg.profile === 'object' ? memCfg.profile : {};
       const styleCfg = memCfg.styleRef && typeof memCfg.styleRef === 'object' ? memCfg.styleRef : {};
+      const sceneCfg = memCfg.scene && typeof memCfg.scene === 'object' ? memCfg.scene : {};
       unifiedMemoryCache = {
         key,
         mode,
@@ -14553,6 +14559,14 @@ function saveSocialV2State() {
           titles: Math.max(1, Math.min(20, Number(catalogCfg.titles) || 8)),
           maxChars: Math.max(200, Math.min(1200, Number(catalogCfg.maxChars) || 600)),
           ttlMs: Math.max(5000, Math.min(30 * 60_000, Number(catalogCfg.ttlMs) || 60000)),
+        },
+        // 情景检索（2026-11-29）：只在 memory.engine='db' 时生效；默认开，配置里写 false 可关。
+        // 只注入命中的情景摘要（≤3 条/380 字符），不注入正文；失败一律退回「不注入」。
+        scene: {
+          enabled: sceneCfg.enabled !== false,
+          maxScenes: Math.max(1, Math.min(5, Number(sceneCfg.maxScenes) || 3)),
+          maxChars: Math.max(120, Math.min(800, Number(sceneCfg.maxChars) || 380)),
+          ttlMs: Math.max(5000, Math.min(30 * 60_000, Number(sceneCfg.ttlMs) || 60000)),
         },
         profileInject: {
           enabled: profileCfg.enabled !== false,
@@ -14583,6 +14597,7 @@ function saveSocialV2State() {
         mode: 'narrative',
         engine: 'card',
         catalog: { enabled: true, titles: 8, maxChars: 600, ttlMs: 60000 },
+        scene: { enabled: true, maxScenes: 3, maxChars: 380, ttlMs: 60000 },
         profileInject: { enabled: true, maxChars: 120 },
         styleRef: { enabled: false, maxChars: 900, slices: 2, triggerOnly: true },
         vectorMemory: normalizeVectorMemoryConfig({}),
@@ -14701,6 +14716,32 @@ function saveSocialV2State() {
     return body + '［他跟你私聊的记忆］（和上面群里的话题分开看：这里是你们俩单独说过的话）' + '\n' + speakerText + '\n\n';
   }
 
+  /**
+   * 情景检索块：拿当前这条消息去这个人自己的情景包里打分（纯内存、同步）。
+   * 只在 memory.engine='db' 且 scene.enabled 时调用；没有命中就返回空串，不占 token。
+   * 群聊只取群主体的情景（私聊情景不跨群注入），这是隐私边界，不靠模型自觉。
+   */
+  function memorySceneBlockV2(key = '', lastMsg = null) {
+    const settings = readUnifiedMemorySettings();
+    if (!(settings.engine === 'db' && settings.scene?.enabled)) return '';
+    const ownerId = ownerIdForKey(key);
+    const snap = sceneSnapshot(ownerId);
+    if (!snap || !snap.ready) {
+      if (snap && snap.error) logThrottled('memory-scene-diag:' + ownerId, 5 * 60_000, '[记忆库] 情景未就绪 owner=' + ownerId + ' err=' + snap.error);
+      return '';
+    }
+    const query = String(lastMsg?.text || lastMsg?.plain || lastMsg?.tail || '').trim();
+    if (!query) return '';
+    const recall = sceneRecall(ownerId, query, {
+      limit: settings.scene.maxScenes,
+      maxChars: settings.scene.maxChars,
+    });
+    if (!recall.text) return '';
+    // 台账异步刷盘：这里只入队，不 await、不碰库；失败静默（不挡消息）。
+    try { logSceneRecall({ ownerId, conversationKey: key, hits: recall.hits, source: 'wake' }); } catch {}
+    return recall.text + '\n\n';
+  }
+
   /** 群里最近一个不是她的人在哪个会话里 —— 用来顺手带上「他跟我私聊」的记忆目录。 */
   function lastGroupSpeakerKey(key) {
     const st = social.states.get(key);
@@ -14735,6 +14776,10 @@ function saveSocialV2State() {
         warmFacts(ownerId, { audience: ownerAudience, log });
         if (speaker && speaker !== ownerId) warmFacts(speaker, { audience: 'self', log });
       }
+      // 情景包按 owner 取整包（≤60 条）缓存；打分在同步路径上用当前这条消息现算。
+      if (settings.engine === 'db' && settings.scene?.enabled) {
+        warmScenes(ownerId, { ttlMs: settings.scene.ttlMs, log });
+      }
       if (settings.profileInject?.enabled) {
         const speaker = memorySpeakerOwner(key, lastMsg);
         warmPersona(ownerId, { log });
@@ -14760,11 +14805,17 @@ function saveSocialV2State() {
       // 群聊还要等「当前说话人跟我的私聊目录」：memoryCatalogBlockV2 会拼第二段。
       if (speakerKey) jobs.push(ownerIdForKey(speakerKey));
       const limitMs = 1200;
+      const sceneWarm = settings.scene?.enabled
+        ? warmScenes(ownerId, { ttlMs: settings.scene.ttlMs, log })
+        : Promise.resolve(null);
       await Promise.race([
-        Promise.all(jobs.filter(Boolean).map((id) => awaitCatalog(id, {
-          titles: settings.catalog.titles, maxChars: settings.catalog.maxChars,
-          ttlMs: settings.catalog.ttlMs, ownerQQ: cfg.ownerQQ, selfId: selfUserId, log,
-        }))),
+        Promise.all([
+          ...jobs.filter(Boolean).map((id) => awaitCatalog(id, {
+            titles: settings.catalog.titles, maxChars: settings.catalog.maxChars,
+            ttlMs: settings.catalog.ttlMs, ownerQQ: cfg.ownerQQ, selfId: selfUserId, log,
+          })),
+          sceneWarm,
+        ]),
         new Promise((resolve) => { const t = setTimeout(resolve, limitMs); t.unref?.(); }),
       ]);
     } catch (error) {
@@ -16343,6 +16394,9 @@ function saveSocialV2State() {
     // 重要事实排在目录前面：生日/忌口这类被问到最多，且它不依赖切分是否跑出话题。
     const memoryFactBlock = memoryFactBlockV2(key, lastMsg);
     const memoryFactLine = memoryFactBlock ? memoryFactBlock : '';
+    // 情景检索排在事实之后、目录之前：它是「这件事以前怎么发展」的短提示，不该压过硬事实。
+    const memorySceneBlock = memoryDbEngine() ? memorySceneBlockV2(key, lastMsg) : '';
+    const memorySceneLine = memorySceneBlock ? memorySceneBlock : '';
     const dbCatalogOn = Boolean(memoryCatalogLine);
     // 旧记忆卡的总开关（2026-11-15 用户要求「完全剔除旧卡」）：
     // engine='db' 就是「新库接管」，此时**无论目录是否为空**都不再注入旧卡 ——
@@ -16382,7 +16436,7 @@ function saveSocialV2State() {
     const conversationLine = conversationIdentityLineV2(key);
     const groupPeopleLine = groupParticipantsLineV2(key, st);
     // 侧写放最前（设计 §7.2）：一句话定调「对方是谁、该怎么说话」，比长记忆卡更省也更有效。
-    const base = profileLineText + roleLine + identityLine + conversationLine + groupPeopleLine + provenanceLine + adminLine + styleRefLine + biliLine + townLine + memoryCardLine + memoryFactLine + memoryCatalogLine + memoryDetailLine + tokenLine + imageQuotaText + diagramLine + initialPromptLine + antiAiLine + proactiveLine + closureLine + stickerLine + stickerMatchLine + replyLine + replyPlanText + statusLine + wakeLine + memoryLine + participationLine + fishGuardLine + tokenGuardLine + preSleepLine;
+    const base = profileLineText + roleLine + identityLine + conversationLine + groupPeopleLine + provenanceLine + adminLine + styleRefLine + biliLine + townLine + memoryCardLine + memoryFactLine + memorySceneLine + memoryCatalogLine + memoryDetailLine + tokenLine + imageQuotaText + diagramLine + initialPromptLine + antiAiLine + proactiveLine + closureLine + stickerLine + stickerMatchLine + replyLine + replyPlanText + statusLine + wakeLine + memoryLine + participationLine + fishGuardLine + tokenGuardLine + preSleepLine;
     lastWakePromptMeta = {
       profile: profileLineText.length,
       role: roleLine.length,
@@ -16396,6 +16450,7 @@ function saveSocialV2State() {
       memory: memoryCardLine.length,
       catalog: memoryCatalogLine.length,
       fact: memoryFactLine.length,
+      scene: memorySceneLine.length,
       memoryDetail: memoryDetailLine.length,
       token: tokenLine.length,
       diagram: diagramLine.length,

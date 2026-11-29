@@ -28,6 +28,7 @@ const schema = fs.readFileSync(path.join(ROOT, 'src', 'memory-db-schema.sql'), '
 const file = path.join(memDir, 'memory.db');
 const db = new DatabaseSync(file);
 db.exec(schema);
+db.prepare("INSERT INTO meta(k,v) VALUES('schema_version','7')").run();
 const now = Date.now();
 const day = new Date(now).toISOString().slice(0, 10);
 for (const [code, name, desc, sort] of [
@@ -38,11 +39,20 @@ for (const [code, name, desc, sort] of [
   ['region_05', '未归类', '暂时推不出属于哪个区的旧记忆', 90],
 ]) db.prepare('INSERT INTO memory_region(code,name,description,sort,enabled,created_at) VALUES(?,?,?,?,1,?)').run(code, name, desc, sort, now);
 db.prepare('INSERT INTO memory_subject(id,region_id,kind,external_id,name,aliases,privacy,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
-  .run('su_test', 'region_01', 'user', 'owner:3025145051', '柳畔微风', '["主人"]', 'private', now, now);
+  .run('su_test', 'region_01', 'user', 'owner:1000000007', '示例账号', '["主人"]', 'private', now, now);
 db.prepare('INSERT INTO topic(id,owner_id,conversation_key,day_key,title,summary,tier,importance,facets,sentiment,msg_count,started_at,ended_at,created_at,scope,region_id,subject_id,title_source,dreamed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-  .run('tp_test', '3025145051', 'private:3025145051', day, '记忆页测试话题', '摘要', 'daily', 0, '[]', '', 2, now - 1000, now, now, 'direct', 'region_01', 'su_test', 'dream', now);
+  .run('tp_test', '1000000007', 'private:1000000007', day, '记忆页测试话题', '摘要', 'daily', 0, '[]', '', 2, now - 1000, now, now, 'direct', 'region_01', 'su_test', 'dream', now);
 db.prepare('INSERT INTO memory_page(id,region_id,subject_id,title,body,links,sources,privacy,version,created_at,updated_at,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
   .run('pg_test', 'region_01', 'su_test', '关于主人的记忆页', '她现在更愿意先看结论。', '["另一个页面"]', '[{"kind":"topic","id":"tp_test"}]', 'private', 2, now, now, 'dream');
+db.prepare('INSERT INTO memory_scene(id,region_id,subject_id,title,kind,cues,summary,pattern,response_hint,privacy,status,confidence,activation,importance,connectivity,source,forget_level,created_at,updated_at,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+  .run('sc_test', 'region_01', 'su_test', '情景测试', 'episode', '["记忆页","测试"]', '一次关于记忆页的经历。', '', '先给结论', 'private', 'active', 0.8, 1.2, 0.3, 1, 'manual', 0, now, now, 'manual');
+db.prepare('INSERT INTO memory_scene(id,region_id,subject_id,title,kind,cues,summary,pattern,response_hint,privacy,status,confidence,activation,importance,connectivity,source,forget_level,created_at,updated_at,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+  .run('sc_schema', 'region_01', 'su_test', '跨经历的模式', 'schema', '["先结论"]', '他焦虑时先要骨架。', '先问最担心什么', '', 'private', 'active', 0.7, 0.8, 0.5, 1, 'manual', 0, now, now, 'manual');
+db.prepare('INSERT INTO memory_topic_scene(topic_id,scene_id,role,weight,created_at) VALUES(?,?,?,?,?)').run('tp_test', 'sc_test', 'member', 1, now);
+db.prepare('INSERT INTO memory_scene_edge(id,from_scene_id,to_scene_id,kind,weight,evidence_topic_ids,note,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
+  .run('se_test', 'sc_test', 'sc_schema', 'part_of', 0.6, '["tp_test"]', '', now, now);
+db.prepare('INSERT INTO memory_scene_quote(scene_id,topic_id,seq,role,speaker,text,score,created_at) VALUES(?,?,?,?,?,?,?,?)')
+  .run('sc_test', 'tp_test', 2, 'user', '示例账号', '以后记忆页先给我看结论。', 8.5, now);
 db.close();
 
 const mod = await import(pathToFileURL(path.join(ROOT, '..', 'stellar-manager', 'lib', 'memory-db.js')).href);
@@ -61,9 +71,26 @@ ok(Array.isArray(ov.regions) && ov.regions.length === 5, '五个记忆区', Stri
 const r1 = ov.regions.find((r) => r.code === 'region_01');
 ok(r1 && r1.name === 'QQ聊天' && r1.topics === 1 && r1.subjects === 1 && r1.pages === 1, 'QQ 区实时统计', r1 ? JSON.stringify(r1) : 'missing');
 ok(ov.pages.length === 1 && ov.pages[0].title === '关于主人的记忆页', '主体页标题');
-ok(ov.pages[0].subjectName === '柳畔微风' && ov.pages[0].regionName === 'QQ聊天', '主体页带人和区');
+ok(ov.pages[0].subjectName === '示例账号' && ov.pages[0].regionName === 'QQ聊天', '主体页带人和区');
 ok(Array.isArray(ov.pages[0].links) && ov.pages[0].links[0] === '另一个页面', 'links JSON 已解析');
 ok(Array.isArray(ov.pages[0].sources) && ov.pages[0].sources[0].id === 'tp_test', 'sources JSON 已解析');
+ok(ov.stats.scenes === 2 && ov.stats.sceneEdges === 1, '概览带情景与关联计数', JSON.stringify({ scenes: ov.stats.scenes, edges: ov.stats.sceneEdges }));
+const sc = ov.scenes.find((x) => x.id === 'sc_test');
+ok(sc && sc.kind === 'episode' && Array.isArray(sc.cues) && sc.cues[0] === '记忆页', '情景卡片带类型与线索');
+ok(sc && sc.subjectName === '示例账号' && sc.regionName === 'QQ聊天' && sc.topicCount === 1 && sc.edgeCount === 1, '情景带人/区/话题/关联计数', sc ? JSON.stringify(sc) : 'missing');
+ok(ov.scenes.some((x) => x.kind === 'schema' && x.title === '跨经历的模式'), '规律类情景单独可见');
+ok(sc && sc.quotes.length === 1 && sc.quotes[0].text === '以后记忆页先给我看结论。' && sc.quotes[0].role === 'user', '情景卡片带原话快照', sc ? JSON.stringify(sc.quotes) : 'missing');
+ok(ov.stats.sceneQuotes === 1, '概览带原话计数', String(ov.stats.sceneQuotes));
+const saved = await mod.saveScene({ id: 'sc_test', patch: { summary: '改过的摘要。' } });
+ok(saved.ok === true, '面板可保存情景摘要', JSON.stringify(saved));
+const after = mod.buildMemoryDb().scenes.find((x) => x.title === '情景测试');
+ok(after && after.summary === '改过的摘要。' && after.updatedBy === 'manual', '保存后摘要与来源落库', after ? after.summary + '/' + after.updatedBy : 'missing');
+// 真库重启前还是 v6：面板不能撞 no such table，要先给人话。
+const raw = new DatabaseSync(file);
+raw.prepare("UPDATE meta SET v = '6' WHERE k = 'schema_version'").run();
+raw.close();
+const blocked = await mod.saveScene({ id: after.id, patch: { summary: '不该写进去' } });
+ok(blocked.ok === false && /重启/.test(String(blocked.message || '')), 'schema 6 时保存只提示重启', JSON.stringify(blocked));
 
 const inRegion = mod.listTopics({ region: 'region_01', limit: 10 });
 ok(inRegion.total === 1 && inRegion.items[0].regionName === 'QQ聊天', '按区过滤命中');
