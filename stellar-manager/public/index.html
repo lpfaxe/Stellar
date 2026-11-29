@@ -28,7 +28,6 @@
     <i class="her-dot" id="herDot"></i>
     <div class="her-text"><b id="herLabel">读取中…</b><small id="herSub">状态</small></div>
     <span class="her-now" id="herNow">正在读取…</span>
-    <span class="her-emotion" id="herEmotion"></span>
   </div>
   <div class="rail-tools">
     <button class="lt" id="ltDense" title="卡片收小一点，一屏放更多">紧凑</button>
@@ -98,17 +97,6 @@
     <p class="muted">面板跑在这台电脑上，DSH 重启只影响它自己；SnowLuma 与桥接由守护拉起。</p>
   </section>
 
-  <section class="card" id="approvalCard" data-tab="overview">
-    <h2>待办审批 <span class="hint" id="apprHint">非主人发东西要先过你这一关</span></h2>
-    <div id="apprList" class="appr-list"><span class="muted">读取中…</span></div>
-    <details class="fold">
-      <summary>最近处理过的</summary>
-      <div id="apprDone" class="appr-list"><span class="muted">还没有记录。</span></div>
-    </details>
-    <div class="row"><button id="apprRefresh" class="ghost">刷新</button><span class="msg" id="apprMsg"></span></div>
-    <p class="muted">只读动作（看空间、看视频、搜索）不打扰你；发说说、发动态、评论、点赞、画图这类才算。30 分钟没人处理就作废。</p>
-  </section>
-
   <section class="card" id="costCard" data-tab="overview">
     <h2>今天的花费 <span class="hint">按 DeepSeek 官方价目表折算</span></h2>
     <div class="cost-head">
@@ -136,36 +124,6 @@
   </section>
 
   <!-- ══ 她 ══ -->
-  <section class="card" id="herCard" data-tab="her">
-    <h2>她的状态 <span class="hint">在线 / 休眠 · 情绪 · 在惦记什么</span></h2>
-    <div class="her-state">
-      <div class="her-big"><i class="her-dot" id="herDot2"></i><b id="herState">—</b></div>
-      <div class="her-since" id="herSince">还没有状态记录</div>
-      <div class="her-mood" id="herMood">—</div>
-    </div>
-    <div class="her-grid">
-      <div class="mem-cell"><span class="k">最近在做什么</span><b id="herPurpose">—</b><span class="hint" id="herPurposeAt"></span></div>
-      <div class="mem-cell"><span class="k">今日醒来</span><b id="herWakes">—</b><span class="hint" id="herWakesHint"></span></div>
-      <div class="mem-cell"><span class="k">心里的惦记</span><b id="herPending">—</b><span class="hint">她想找你说的事</span></div>
-      <div class="mem-cell"><span class="k">会话状态</span><b id="herCounts">—</b><span class="hint">在线 / 待机 / 冷却 / 休眠</span></div>
-    </div>
-    <p class="muted" id="herNote"></p>
-    <div class="row"><button id="herRefresh" class="ghost">刷新</button><span class="msg" id="herMsg"></span></div>
-  </section>
-
-  <section class="card" id="typingCard" data-tab="her">
-    <h2>对方正在输入 <span class="hint">她等了几次 · 7 天滚动 · 只读</span></h2>
-    <div class="row wrap">
-      <span id="twSummary" class="pill">读取中…</span>
-      <button id="twRefresh" class="ghost small">刷新</button>
-    </div>
-    <div id="twDays" class="row wrap tw-days"></div>
-    <div id="twList" class="wi-log typing-log"><p class="muted">加载中…</p></div>
-    <p class="muted small" id="twFoot"></p>
-    <p class="muted small">她收到私聊先等 2 秒再回；这 2 秒里你要是还在打字，窗口就往后顺延（普通连发最多 15 秒、一直在打字最多 60 秒），
-      最后把这几条合成一次回复。这张表只记「谁在什么时候开始/停止输入」，不记聊天内容；
-      日志保留 7 天，桥接每 6 小时自己裁一次。</p>
-  </section>
   <section class="card" id="dailyCard" data-tab="her">
     <h2>她今天的任务清单 <span class="hint">看视频 / 刷动态 / 说说 / 三连 / 日报 / 搭话 / 记忆 / 主动找你</span></h2>
     <div id="dlRings" class="ring-rings"></div>
@@ -322,7 +280,7 @@
       <p class="muted small">「提醒谁」决定她到点把话发给哪个会话：选主人就发你私聊，选联系人就发他的私聊，选群就发群里。留着「让记这件事的人」就按原来那条的委托人。</p>
     </div>
     <div id="todoList" class="todo-list"><p class="muted">加载中…</p></div>
-    <p class="muted">她在 QQ 里听到「后天提醒我买东西」会记在这里；你也能替她加。到点调度器先叫醒她，她再用 QQ 提醒「提醒谁」里那个人。过期未提醒的会标红。</p>
+    <p class="muted">她在 QQ 里听到「后天提醒我买东西」会记在这里；你也能替她加。到点调度器先叫醒她，她再用 QQ 提醒「提醒谁」里那个人。过期未提醒的会标红；<b>已完成超过 7 天的会自动清掉</b>，没做完的、已取消的不会动。</p>
   </section>
 
   <!-- ══ 记忆 ══ -->
@@ -609,10 +567,9 @@
   </section>
 
   <section class="card" id="opsCard" data-tab="ops">
-    <h2>运行数据 <span class="hint">调度 · 记忆 · 词汇本 · 表情包</span></h2>
+    <h2>运行数据 <span class="hint">调度 · 词汇本 · 表情包 · 日志；记忆在「记忆」页</span></h2>
     <div class="tabs" id="opsTabs">
       <button data-ops="agent" class="active">调度</button>
-      <button data-ops="mem">记忆</button>
       <button data-ops="lex">词汇本</button>
       <button data-ops="stk">表情包</button>
       <button data-ops="log">日志</button>
@@ -625,12 +582,6 @@
         <option value="reports">日报</option>
         <option value="telemetry">上下文遥测</option>
         <option value="audit">操作审计</option>
-      </select>
-      <select id="opsTier" class="hide">
-        <option value="">全部层级</option>
-        <option value="L1">一级（长期）</option>
-        <option value="L2">二级（本周）</option>
-        <option value="L3">三级（当日）</option>
       </select>
       <input id="opsSearch" placeholder="搜索…" autocomplete="off">
       <button id="opsRefresh" class="ghost">刷新</button>
@@ -649,6 +600,11 @@
     <h2>她的能力 <span class="hint">每个开关都真的生效</span></h2>
     <p class="muted">关掉哪项，她就不再自动做那件事；已经记下的待办、发过的内容不会丢。改动下一轮生效，不用重启。</p>
     <div class="cap-groups" id="capGroups"><span class="muted">读取中…</span></div>
+    <div class="cap-static">
+      <b>手边常驻</b>
+      <span>函数图 / 曲线 / 思维导图</span><span>PDF 按章读、按图取</span><span>找图（实景 / 结构式 / 药盒）</span><span>文件柜</span><span>记忆目录 / 侧写 / 情景召回</span>
+      <i>这些是工具，不是开关；要用时她自己调。</i>
+    </div>
     <div class="row wrap">
       <button id="capSave" class="primary">保存能力开关</button>
       <button id="capRefresh" class="ghost">重新读取</button>
@@ -951,11 +907,9 @@
 <script src="/js/run-mode.js"></script>
 <script src="/js/task.js"></script>
 <script src="/js/power.js"></script>
-<script src="/js/approvals.js"></script>
 <script src="/js/capabilities.js"></script>
 <script src="/js/town.js"></script>
 <script src="/js/voice.js"></script>
-<script src="/js/typing.js"></script>
 <script src="/js/layout.js"></script>
 <script src="/js/clock.js"></script>
 <script src="/js/log.js"></script>

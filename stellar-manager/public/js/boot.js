@@ -12,14 +12,13 @@ loadStatus().then(loadCapabilities).then(loadLog).then(loadReports).then(loadTod
   .then(function () { return window.loadTown ? loadTown() : null; })
   .then(function () { return window.loadProfiles ? loadProfiles() : null; })
   .then(function () { return window.loadVoiceCard ? loadVoiceCard() : null; })
-  .then(function () { return window.loadTypingWatch ? loadTypingWatch() : null; })
   // 参考库已停用（2026-11-22）：不再拉 /api/style-refs，少一个开局请求。要恢复就把这行换回 loadStyleRefs()
   .then(function () { return null; })
   .then(function () { return window.loadTopics ? loadTopics(0) : null; })
   .then(function () { return window.loadFragments ? loadFragments() : null; })
   .then(loadContacts).then(loadOutbox).then(loadTask)
   .then(function () { return window.loadPower ? loadPower() : null; })
-  .then(loadOps).then(loadApprovals);
+  .then(loadOps);
 
 // 页面切到后台（锁屏、切 App、标签页藏起来）就别再打接口：手机省电、隧道省流量、
 // 面板也不用反复跑 PowerShell。回到前台时，超过一个周期没刷的立刻补一次。
@@ -35,7 +34,6 @@ function every(ms, fn) {
   return p;
 }
 
-every(15000, loadApprovals);
 every(60000, loadCost);
 every(15000, function () { loadStatus(); });
 every(60000, loadReports);

@@ -74,6 +74,7 @@ import { isOwnerOnlyFrame, canConsumePending, buildQuestionAnswers } from './que
 import { createOwnerAudit } from './owner-audit.js';
 import { createTokenLedger } from './token-ledger.js';
 import { listQuestions, markNotified as markQuestionNotified, answerQuestion } from './owner-questions.js';
+import { buildOwnerQuestionCard, interpretOwnerQuestionReply } from './owner-question-reply.js';
 import { capabilityEnabled } from './capabilities.js';
 import { addTurnCost, spentToday, quotaFlags, markQuotaFlag } from './user-spend.js';
 import {
@@ -4290,15 +4291,7 @@ function maybeApproveImageRequest(text, key) {
       for (const q of pending) {
         if (q.notifiedAt || questionNotified.has(q.id)) continue;
         const who = q.requester?.nickname || q.requester?.userId || q.key;
-        const group = q.requester?.groupName || q.requester?.groupId;
-        const text = [
-          '【有人想问你】#' + q.id,
-          '谁：' + who + (group ? '（' + group + '）' : ''),
-          '问：' + q.question,
-          q.context ? '原话：' + q.context : '',
-          '',
-          '回「回答 ' + q.id + ' 你的答案」就行，答案会送回那个会话。'
-        ].filter(Boolean).join('\n');
+        const text = buildOwnerQuestionCard(q);
         const ok = await sendOwnerText(text).catch((error) => {
           logThrottled('question-notify', 60_000, '[ask-owner] 通知主人失败：' + (error?.message ?? error));
           return false;
@@ -4316,16 +4309,54 @@ function maybeApproveImageRequest(text, key) {
   setInterval(() => { void notifyOwnerQuestions(); }, 15_000);
 
   /**
-   * 主人私聊里的「回答 <id> <答案>」。返回 true 表示这句话已被消费。
-   * 只认明确的前缀，普通聊天里带「回答」不会被误吞。
+   * 把主人的答案送回原会话，让她按主人的意思回复。
+   * 只负责送达，不负责改状态；调用方已经 answerQuestion。
+   */
+  async function deliverOwnerQuestionAnswer(row, kind = 'explicit') {
+    const who = row.requester?.nickname || row.requester?.userId || row.key;
+    const targetLabel = row.key.startsWith('group:')
+      ? '那个群（' + (row.requester?.groupName || row.key) + '）'
+      : who;
+    await deliverPrompt(row.key, [
+      '【主人回答了你替对方问的事】',
+      '对象：' + who + '（' + row.key + '）',
+      '你问主人的：' + row.question,
+      row.context ? '对方原话：' + row.context : '',
+      '主人回答：' + row.answer,
+      kind === 'implicit' ? '（主人直接回了一句，没有加「回答」前缀；这就是答案。）' : '',
+      '',
+      '现在按主人的意思回复' + targetLabel + '：用 qq_send_message 发到 ' + row.key + '。',
+      '别把主人的原话原封不动复述成「主人说…」，用你自己的话说；主人不让你答的，就直说这事得主人点头。'
+    ].filter(Boolean).join('\n'));
+  }
+
+  /**
+   * 主人私聊里的回答。返回 true 表示这句话已被消费。
+   * 先认「回答 <id> <答案>」；只有一条在等主人、且已经通知过时，
+   * 直接回一句也当成答案（见 owner-question-reply.js）。
+   * 普通聊天、反问、操作口令不吞；误说了别的事可以回「不是回答」。
    */
   async function maybeHandleOwnerQuestionReply(text, key) {
     const t = String(text || '').trim();
     if (!t || t.length > 600) return false;
-    const m = t.match(/^回答\s*#?((?:q)[a-z0-9]{3,})\s+([\s\S]+)$/i);
-    if (!m) return false;
-    const id = m[1];
-    const answer = m[2].trim();
+    let pending = [];
+    try {
+      pending = listQuestions({ status: 'pending', limit: 20 });
+    } catch (error) {
+      logThrottled('question-scan', 120_000, '[ask-owner] 读取待答问题失败：' + (error?.message ?? error));
+    }
+    const hit = interpretOwnerQuestionReply(t, pending);
+    if (!hit) return false;
+    if (hit.kind === 'not-answer') {
+      void sendOwnerText('好，这条还挂着：#' + hit.question.id + '。想回答就回「回答 ' + hit.question.id + ' 你的答案」，或者直接说一句答案。');
+      return true;
+    }
+    const id = hit.kind === 'explicit' ? hit.id : hit.question.id;
+    const answer = hit.answer;
+    if (!id) {
+      void sendOwnerText('格式：回答 <id> <答案>（id 在提问卡片上，q 开头）');
+      return true;
+    }
     if (!answer) {
       void sendOwnerText('答案不能为空：回「回答 ' + id + ' 你的答案」');
       return true;
@@ -4339,21 +4370,9 @@ function maybeApproveImageRequest(text, key) {
     }
     const who = row.requester?.nickname || row.requester?.userId || row.key;
     void sendOwnerText('已把你的回答转给 ' + who + '（#' + row.id + '）。');
-    log('[ask-owner] 主人回答了 #' + row.id + '，唤回 ' + row.key + ' 让她回复');
-    const targetLabel = row.key.startsWith('group:')
-      ? '那个群（' + (row.requester?.groupName || row.key) + '）'
-      : who;
+    log('[ask-owner] 主人' + (hit.kind === 'implicit' ? '直接' : '用「回答」') + '回答了 #' + row.id + '，唤回 ' + row.key + ' 让她回复');
     try {
-      await deliverPrompt(row.key, [
-        '【主人回答了你替对方问的事】',
-        '对象：' + who + '（' + row.key + '）',
-        '你问主人的：' + row.question,
-        row.context ? '对方原话：' + row.context : '',
-        '主人回答：' + row.answer,
-        '',
-        '现在按主人的意思回复' + targetLabel + '：用 qq_send_message 发到 ' + row.key + '。',
-        '别把主人的原话原封不动复述成「主人说…」，用你自己的话说；主人不让你答的，就直说这事得主人点头。'
-      ].filter(Boolean).join('\n'));
+      await deliverOwnerQuestionAnswer(row, hit.kind);
     } catch (error) {
       logThrottled('question-deliver', 60_000, '[ask-owner] 唤回原会话失败：' + (error?.message ?? error));
       void sendOwnerText('答案已记下，但唤回 ' + who + ' 失败：' + (error?.message ?? error).slice(0, 100) + '。可以稍后让她自己回。');

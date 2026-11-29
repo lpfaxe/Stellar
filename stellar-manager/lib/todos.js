@@ -4,6 +4,29 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { TODOS_FILE } from './paths.js'
 
+// 已完成 7 天后自动清掉；没做完/已取消的永远不动（2026-11-29 主人要求）。
+const DONE_KEEP_MS = 7 * 24 * 3600 * 1000
+
+function doneAtOf(row) {
+  const direct = Math.max(0, Number(row.doneAt) || 0)
+  if (direct) return direct
+  // 旧记录没有 doneAt：退回提醒时间 / 创建时间；两者都没有就保留，宁可不清也别误删。
+  return Math.max(0, Number(row.dueAt) || 0) || Math.max(0, Number(row.createdAt) || 0)
+}
+
+function pruneDone(items, now = Date.now()) {
+  const kept = []
+  let changed = false
+  for (const it of items) {
+    if (it && it.status === 'done') {
+      const at = doneAtOf(it)
+      if (at > 0 && now - at > DONE_KEEP_MS) { changed = true; continue }
+    }
+    kept.push(it)
+  }
+  return { items: kept, changed }
+}
+
 function norm(row) {
   if (!row || typeof row !== 'object') return null
   const id = String(row.id || '').trim()
@@ -25,17 +48,19 @@ function norm(row) {
     } : {},
     remindedAt: Math.max(0, Number(row.remindedAt) || 0),
     reminderCount: Math.max(0, Number(row.reminderCount) || 0),
+    doneAt: Math.max(0, Number(row.doneAt) || 0),
     note: String(row.note || '')
   }
 }
 
 export function readTodos() {
-  let items = []
-  try {
-    const raw = JSON.parse(fs.readFileSync(TODOS_FILE, 'utf8').replace(/^\uFEFF/, ''))
-    items = Array.isArray(raw) ? raw : (Array.isArray(raw?.items) ? raw.items : [])
-  } catch { items = [] }
-  items = items.map(norm).filter(Boolean)
+  let items = readRawItems()
+  const pruned = pruneDone(items)
+  if (pruned.changed) {
+    // 清理失败不能影响展示；文件留着，下次读再试。
+    try { writeRawItems(pruned.items) } catch {}
+  }
+  items = pruned.items.map(norm).filter(Boolean)
   const now = Date.now()
   const pending = items.filter((it) => it.status === 'pending')
   const done = items.filter((it) => it.status === 'done').sort((a, b) => (b.dueAt || 0) - (a.dueAt || 0)).slice(0, 20)

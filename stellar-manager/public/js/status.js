@@ -288,10 +288,23 @@ function renderActivity(s) {
   box.textContent = '';
   var recent = a.recent || [];
   if (!recent.length) { box.appendChild(document.createTextNode('还没有动作记录。')); }
+  // 同一件事连做几次时，6 个一模一样的「回消息 · 示例好友」只会占地方；
+  // 合并成一条并标次数，保留最近一次的时间（2026-11-29）。
+  var groups = [];
   recent.forEach(function (r) {
+    var text = r.label + (r.targetName ? ' · ' + r.targetName : '');
+    var last = groups[groups.length - 1];
+    if (last && last.text === text) {
+      last.count += 1;
+      if (r.ago) last.ago = r.ago;
+    } else {
+      groups.push({ text: text, ago: r.ago, count: 1 });
+    }
+  });
+  groups.forEach(function (g) {
     var row = document.createElement('span');
     row.className = 'now-chip';
-    row.textContent = r.label + (r.targetName ? ' · ' + r.targetName : '') + ' · ' + r.ago;
+    row.textContent = g.text + (g.count > 1 ? ' ×' + g.count : '') + (g.ago ? ' · ' + g.ago : '');
     box.appendChild(row);
   });
   if (el('nowMsg')) { el('nowMsg').textContent = ''; el('nowMsg').className = 'msg'; }

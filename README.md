@@ -295,14 +295,14 @@ node scripts/verify-dsh-020-adaptation.mjs      # 对本机 DSH 版本逐项复�
 
 你说「后天提醒我买东西」，她记下来，到点提醒**你**；说「提醒阿橙带伞」，就提醒阿橙（`targetKey` / `targetName`）。
 面板「她的事项」可以替她加一条、指定提醒谁、删掉旧的；到点由调度器叫她起来发消息，发完自动收尾。
+已经 `done` 的待办满 7 天会自动清掉，不用手工翻旧账。
 
 ### 3.7 两个控制台
 
 **① 完整面板（推荐）** —— 双击仓库根目录的 **`启动控制台.bat`**，浏览器打开 `http://127.0.0.1:3300/`。
 
-七个页面：**概览 / 她今天 / 通讯录 / 记忆 / 鱼缸小镇 / 运行日志 / 设置**，共 38 张卡。
-概览有运行状态、快捷操作（自检 / 启动 SnowLuma / 重连 DSH / 重启 DSH / 紧急停止）、运行模式切换、花费看板、
-待办审批；「她今天」有每日任务打卡、B站 与空间动态、视频清单、日报、待办、图片池；
+七个页面：**概览 / 她今天 / 通讯录 / 记忆 / 鱼缸小镇 / 运行日志 / 设置**，共 35 张卡。
+概览有运行状态、快捷操作（自检 / 启动 SnowLuma / 重连 DSH / 重启 DSH / 紧急停止）、运行模式切换、花费看板；「她今天」有每日任务打卡、B站 与空间动态、视频清单、日报、待办、图片池；
 「通讯录」管白名单与人物侧写；「记忆」看话题 / 情景 / 事实 / 见闻区 / 侧写；「设置」是每日任务、能力开关、白名单、远程访问。
 
 **第一次打开是空的，这是正常的** —— 它读的是 `~/.dsh/stellar/` 和仓库里的 `config.json`，你还没跑过就没有内容：
@@ -358,7 +358,7 @@ DSH 启动后会自动查一次，有更新时打开概览会弹窗，可勾「�
 | **图片** | 网图池（每天清空、最多 30 张、可单删全删）、B站 封面池、每日截图留存 | 面板「她今天」 |
 | **额度** | 每日 token 额度（QQ / B站 / 好友爱看 / 小镇 / 其他 / 总额，80% 提醒、100% 停）、消费看板、按价目折算成本 | [TOKEN_USAGE_CONSOLE.md](docs/guides/operations/TOKEN_USAGE_CONSOLE.md) |
 | **工具面** | **86 个 MCP 工具**（`src/mcp-snowluma-safe.js` 73 个：36 个 `qq_*` + 37 个 `stellar_*`；`src/town-tools.js` 10 个 `stellar_town_*`；宿主级 1 个 + 联网搜索 2 个 —— 合计 47 个 `stellar_*`）、三个 MCP server、两代 preset、fail-closed 工具守卫 | [AGENT-TOOLS-AND-PRESETS.md](docs/guides/subsystems/AGENT-TOOLS-AND-PRESETS.md) |
-| **界面** | 设置页 7 个标签、完整面板 7 个页面 / 38 张卡、桥接自带单页控制台 | [UI-AND-CONSOLE.md](docs/guides/subsystems/UI-AND-CONSOLE.md) |
+| **界面** | 设置页 7 个标签、完整面板 7 个页面 / 35 张卡、桥接自带单页控制台 | [UI-AND-CONSOLE.md](docs/guides/subsystems/UI-AND-CONSOLE.md) |
 
 ---
 
@@ -406,7 +406,7 @@ DSH 启动后会自动查一次，有更新时打开概览会弹窗，可勾「�
 | 2 | [DATA-AND-CONFIG.md](docs/guides/operations/DATA-AND-CONFIG.md) | 137 | 三份配置的每个键、状态文件全表、备份与回滚 |
 | 3 | [BOUNDARIES.md](docs/guides/operations/BOUNDARIES.md) | 135 | 能做到什么、做不到什么、坏了怎么恢复 |
 | 4 | [MEMORY.md](docs/guides/features/MEMORY.md) | 169 | 记忆怎么切、怎么存、怎么注入、隐私三级 |
-| 5 | [UI-AND-CONSOLE.md](docs/guides/subsystems/UI-AND-CONSOLE.md) | 110 | 设置页 7 页签与面板 7 页签 / 38 张卡 |
+| 5 | [UI-AND-CONSOLE.md](docs/guides/subsystems/UI-AND-CONSOLE.md) | 110 | 设置页 7 页签与面板 7 页签 / 35 张卡 |
 | 6 | [SUBSYSTEM-BILI.md](docs/guides/subsystems/SUBSYSTEM-BILI.md) | 311 | B站 61 条命令、空间功能、鱼群与弹幕 |
 | 7 | [AGENT-TOOLS-AND-PRESETS.md](docs/guides/subsystems/AGENT-TOOLS-AND-PRESETS.md) | 245 | 86 个工具、守卫、两代 preset |
 | 8 | [CHARACTER_PERSONA.md](docs/guides/features/CHARACTER_PERSONA.md) | 136 | 角色包怎么放、人格卡怎么起作用 |

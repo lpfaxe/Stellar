@@ -1,4 +1,4 @@
-/* // 运行数据：调度 / 记忆分层 / 词汇本 / 表情包 / 日志（只读分页） */
+/* // 运行数据：调度 / 词汇本 / 表情包 / 日志（只读分页）。记忆去「记忆」页看，这里不再放旧分层。 */
 
 ['windows', 'videoTarget', 'maxWakes', 'skipChance', 'minGap', 'frames'].forEach(function (id) {
   el(id).addEventListener('input', function () { dirty.clock = true; });
@@ -11,9 +11,9 @@
   node.addEventListener('input', function () { dirty.clock = true; });
 });
 
-// ── 运行数据（P1）：调度 / 记忆分层 / 词汇本 / 表情包 / 日志 ───────────────
-var OPS_LIMIT = { agent: 20, mem: 20, lex: 20, stk: 24, log: 50 };
-var OPS_EMPTY = { agent: '还没有调度记录（桥接启动后会写 state/agent-state.json）', mem: '没有匹配的记忆', lex: '词汇本还是空的', stk: '表情包库还是空的', log: '没有匹配的日志' };
+// ── 运行数据：调度 / 词汇本 / 表情包 / 日志 ───────────────────────────────
+var OPS_LIMIT = { agent: 20, lex: 20, stk: 24, log: 50 };
+var OPS_EMPTY = { agent: '还没有调度记录（桥接启动后会写 state/agent-state.json）', lex: '词汇本还是空的', stk: '表情包库还是空的', log: '没有匹配的日志' };
 
 function opsRow(title, sub, badge, onClick) {
   var row = document.createElement('div');
@@ -68,11 +68,6 @@ function renderOps(data) {
   }
   if (!items.length) { box.appendChild(opsRow(OPS_EMPTY[tab] || '没有数据', '')); return; }
   items.forEach(function (item) {
-    if (tab === 'mem') {
-      var sub = '#' + item.id + ' · ' + (item.kind || 'memory') + ' · 重要度 ' + item.importance + ' · ' + String(item.createdAt || '').slice(0, 16).replace('T', ' ') + (item.sensitive ? ' · 敏感' : '');
-      box.appendChild(opsRow(item.summary || '(无摘要)', sub, item.tier, function () { openMemoryItem(item.id); }));
-      return;
-    }
     if (tab === 'lex') {
       box.appendChild(opsRow(item.word, '= ' + (item.meaning || '（还没写释义）') + ' · ' + (item.status || item.source || '') + ' · 用过 ' + item.count + ' 次'));
       return;
@@ -85,43 +80,11 @@ function renderOps(data) {
   });
 }
 
-function openMemoryItem(id) {
-  var box = opsListBox();
-  box.textContent = '加载中…';
-  api('/api/memory/item?id=' + encodeURIComponent(id))
-    .then(function (r) {
-      box.textContent = '';
-      var back = document.createElement('button');
-      back.className = 'ghost';
-      back.textContent = '← 返回列表';
-      back.onclick = loadOps;
-      box.appendChild(back);
-      var pre = document.createElement('pre');
-      pre.className = 'out';
-      pre.textContent = JSON.stringify(r.item, null, 2);
-      box.appendChild(pre);
-      var del = document.createElement('button');
-      del.className = 'danger';
-      del.textContent = '删除这条记忆';
-      del.onclick = function () {
-        if (!confirm('删除这条记忆？会先归档原文再移出记忆卡。')) return;
-        if (!confirm('再确认一次：真的删？')) return;
-        del.disabled = true;
-        api('/api/memory/forget', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: id, confirm: true }) })
-          .then(function (res) { setMsg(el('opsMsg'), res.message || '已排队', true); return loadOps(); })
-          .catch(function (e) { setMsg(el('opsMsg'), '删除失败：' + e.message, false); del.disabled = false; });
-      };
-      box.appendChild(del);
-    })
-    .catch(function (e) { box.textContent = '读取失败：' + e.message; });
-}
-
 function opsUrl() {
   var o = state.ops;
   var q = '&limit=' + OPS_LIMIT[o.tab] + '&offset=' + o.offset;
   if (o.q) q += '&q=' + encodeURIComponent(o.q);
   if (o.tab === 'agent') return '/api/agent';
-  if (o.tab === 'mem') return '/api/memory/tiers?tier=' + encodeURIComponent(o.tier || '') + q;
   if (o.tab === 'lex') return '/api/lexicon?' + q.slice(1);
   if (o.tab === 'stk') return '/api/stickers?' + q.slice(1);
   return '/api/logs/jsonl?name=' + encodeURIComponent(o.logName) + q;
@@ -151,7 +114,6 @@ document.querySelectorAll('#opsTabs button[data-ops]').forEach(function (btn) {
     state.ops.tab = btn.dataset.ops;
     state.ops.offset = 0;
     el('opsLogName').classList.toggle('hide', state.ops.tab !== 'log');
-    el('opsTier').classList.toggle('hide', state.ops.tab !== 'mem');
     loadOps();
   };
 });
@@ -160,4 +122,3 @@ el('opsPrev').onclick = function () { state.ops.offset = Math.max(0, state.ops.o
 el('opsNext').onclick = function () { state.ops.offset += OPS_LIMIT[state.ops.tab]; loadOps(); };
 el('opsSearch').addEventListener('input', function () { state.ops.q = this.value.trim(); state.ops.offset = 0; clearTimeout(state.ops.timer); state.ops.timer = setTimeout(loadOps, 300); });
 el('opsLogName').onchange = function () { state.ops.logName = this.value; state.ops.offset = 0; loadOps(); };
-el('opsTier').onchange = function () { state.ops.tier = this.value; state.ops.offset = 0; loadOps(); };

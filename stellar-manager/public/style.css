@@ -551,15 +551,15 @@ button.mem-group.all { border-style:dashed; }
 @media (min-width:1100px) {
   main { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-flow:row dense; align-items:start; }
   main > .card { margin-bottom:0; grid-column:auto; }
-  #nowCard, #costCard, #outboxCard { grid-column:1 / -1; }
+  #nowCard, #quickCard, #costCard, #outboxCard { grid-column:1 / -1; }
   /* 桌面阅读顺序：概览 → 计费 → 她 → 记忆 → 运行 → 设置，长列表最后 */
   /* 桌面阅读顺序：概览 → 计费 → 她 → 记忆 → 运行 → 设置，长列表最后。
      动态卡与未发布视频卡正文都很长，各自通栏。 */
   /* order 只接受整数：以前写的 8.5 / 6.5 / 11.5 / 16.5 是无效值，
      整条声明会被浏览器丢掉，那些卡就退回 DOM 顺序（2026-11-13 修）。 */
-  #nowCard { order:1; } #quickCard { order:2; } #approvalCard { order:3; } #costCard { order:4; }
-  #herCard { order:5; } #dailyCard { order:6; } #dynCard { order:7; } #qzpCard { order:8; }
-  #webimgCard { order:9; } #bvCard { order:10; } #qzoneCard { order:11; } #reportCard { order:12; }
+  #nowCard { order:1; } #quickCard { order:2; } #costCard { order:3; }
+  #dailyCard { order:4; } #dynCard { order:5; } #qzpCard { order:6; }
+  #filesCard { order:8; } #webimgCard { order:9; } #bvCard { order:10; } #qzoneCard { order:11; } #reportCard { order:12; }
   #todoCard { order:13; } #peopleCard { order:14; } #memDbCard { order:15; } #topicCard { order:16; }
   #fragCard { order:17; } #bioCard { order:18; } #taskCard { order:19; } #logCard { order:20; }
   #opsCard { order:21; } #toggleCard { order:22; } #planCard { order:23; } #contactsCard { order:24; }
@@ -635,6 +635,12 @@ label.switch.cap-row input { margin-top:1px; }
 .cap-name { font-size:13px; color:var(--text); font-weight:600; }
 .cap-desc { color:var(--muted); font-size:13px; line-height:1.5; }
 .cap-effect { color:#74819a; font-size:12px; line-height:1.45; }
+.cap-static { display:flex; flex-wrap:wrap; align-items:center; gap:7px 8px; margin-top:14px; padding:12px 13px;
+  border:1px dashed var(--line); border-radius:var(--radius); background:transparent; }
+.cap-static b { font-size:12px; font-weight:500; color:var(--muted); margin-right:2px; }
+.cap-static span { padding:3px 9px; border:1px solid var(--line-soft); border-radius:var(--radius-pill);
+  background:var(--card-2); color:var(--text-2); font-size:12px; line-height:1.5; }
+.cap-static i { flex-basis:100%; color:var(--faint); font-style:normal; font-size:11.5px; }
 
 /* 桌面：能力卡通栏；中等屏两组、宽屏四组，避免长短不一空一大片 */
 @media (min-width:1100px){
@@ -833,7 +839,7 @@ label.switch.cap-row input { margin-top:1px; }
 
 /* ── 桌面：她 / 花费这两张通栏 ─────────────────────────────────────────── */
 @media (min-width:861px) {
-  #herCard, #costCard { grid-column:1 / -1; }
+  #costCard { grid-column:1 / -1; }
 }
 
 /* ── 底部标签栏（只在手机出现） ───────────────────────────────────────── */
@@ -1088,7 +1094,6 @@ section.card.is-mini { min-height:0; }
 .wi-log-by { flex:0 0 auto; color:var(--muted); }
 .wi-log-at { flex:0 0 auto; color:var(--muted); font-variant-numeric:tabular-nums; }
 /* 「对方正在输入」观测（2026-11-25）：标签用绿色系区分「打字中」，停手那条保持灰。 */
-.typing-log { max-height: 320px; overflow: auto; }
 .wi-log-tag.typ { color:#86efac; }
 .tw-days { gap:6px; margin:6px 0 2px; }
 
@@ -1188,10 +1193,8 @@ section.card.is-mini { min-height:0; }
   /* 默认每张卡占满一行；下面按 id 分配 */
   main > section.card { grid-column:1 / -1; }
   #nowCard { grid-column:span 12; }
-  #quickCard { grid-column:span 8; }
-  #approvalCard { grid-column:span 4; }
+  #quickCard { grid-column:span 12; }
   #costCard { grid-column:span 12; }
-  #herCard { grid-column:span 12; }
   #dailyCard { grid-column:span 6; }
   #dynCard { grid-column:span 6; }
   #qzoneCard { grid-column:span 4; }

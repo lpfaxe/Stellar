@@ -19,13 +19,42 @@ function cleanText(value, max = 300) {
   return String(value ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
+// 已完成 7 天后自动清掉；没做完/已取消的永远不动（2026-11-29 主人要求）。
+const DONE_KEEP_MS = 7 * 24 * 3600 * 1000;
+
+function doneAtOf(row) {
+  const direct = Math.max(0, Number(row.doneAt) || 0);
+  if (direct) return direct;
+  // 旧记录没有 doneAt：退回提醒时间 / 创建时间；两者都没有就保留，宁可不清也别误删。
+  return Math.max(0, Number(row.dueAt) || 0) || Math.max(0, Number(row.createdAt) || 0);
+}
+
+function pruneDone(items, now = Date.now()) {
+  const kept = [];
+  let changed = false;
+  for (const it of items) {
+    if (it && it.status === 'done') {
+      const at = doneAtOf(it);
+      if (at > 0 && now - at > DONE_KEEP_MS) { changed = true; continue; }
+    }
+    kept.push(it);
+  }
+  return { items: kept, changed };
+}
+
 function readRaw() {
+  let items = [];
   try {
     const data = JSON.parse(fs.readFileSync(TODOS_FILE, 'utf8').replace(/^\uFEFF/, ''));
-    if (Array.isArray(data)) return data;
-    if (data && Array.isArray(data.items)) return data.items;
+    if (Array.isArray(data)) items = data;
+    else if (data && Array.isArray(data.items)) items = data.items;
   } catch {}
-  return [];
+  const pruned = pruneDone(items);
+  if (pruned.changed) {
+    // 清理失败不能影响读取；文件留着，下次读再试。
+    try { writeRaw(pruned.items); } catch {}
+  }
+  return pruned.items;
 }
 
 function writeRaw(items) {
