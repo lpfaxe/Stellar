@@ -1,7 +1,8 @@
 // town-prompt.js —— 「小镇」那一行唤醒提示（2026-11-21 从 bridge.js 抽出）。
 //
-// 只给一行指针，不注入记忆正文：小镇的事按需用 stellar_town_recall 现查，
-// 否则每次唤醒都多背 400 字，而绝大多数唤醒跟小镇无关。
+// 2026-11-30 上下文瘦身：唤醒里只留一句指针（约 80 字），完整规则与近况写进
+// <state>/prompt/town.md，由 stellar_prompt_file(file="town") 按需读 —— 绝大多数唤醒
+// 跟小镇无关，不该每轮都背 400 字。文件按内容比对，没变不落盘。
 // 拆除：删本文件 + bridge.js 里 townPromptLine(...) 那一行。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,10 +10,11 @@ import path from 'node:path';
 /**
  * 「小镇近况」一行（2026-11-22 主人：岛上的事和 QQ 的她不同步）。
  *
- * 为什么是注入一句、不是让她去调工具：唤醒提示本来就每轮都在，多背 90 token
- * ≈ ¥0.0005；而让她自己调一次工具 = 一次完整往返 ≈ ¥0.04（见 docs/DESIGN-WORKFLOW 附录 D）。
- * 为什么只给一句：她真正需要的不是「全部经过」，而是「上次那趟有没有下文」，
- * 细节仍走 stellar_town_recall / stellar_town_now。
+ * 为什么放进按需文件、不再每轮注入：唤醒提示本来就每轮都在，多背 90 token
+ * ≈ ¥0.0005；而让她自己调一次工具 = 一次完整往返 ≈ ¥0.04。主人 2026-11-30 明确
+ * 要求把常驻内容挪到文件，只有真要玩小镇时才读 —— 这里服从上下文预算，不再按单次
+ * 价格比较。她真正需要时读到的仍是同一份规则 + 近况，细节走 stellar_town_recall /
+ * stellar_town_now。
  *
  * 数据只读我们自己的采集快照（<DSH_HOME>/stellar/state/town/status.json，
  * 官方插件或 town-jobs 都在写它），不联网、不碰插件内部状态 —— 小镇拆除时这里一起删。
@@ -75,8 +77,8 @@ function townDigestLine(stellarDir) {
 
 /**
  * 摸鱼日的加一句（2026-11-22 主人：「让她花更多时间在鱼缸小镇上」）。
- * 只在 idle 时多这 60 来字：平常日子的唤醒不该为小镇多背一句话。
- * 为什么写在这里而不是调度器：唤醒提示是桥接拼的，调度器那套只管 B站/小镇自己的会话。
+ * 只在 idle 时多这 60 来字。现在写进按需文件，平常日子的唤醒不会看到它；
+ * 摸鱼日她打开文件才会看到「时间给小镇」。
  */
 function idleTownLine(mode) {
   return String(mode) === 'idle'
@@ -84,17 +86,53 @@ function idleTownLine(mode) {
     : '';
 }
 
-/** 返回要拼进唤醒提示的那一段（含结尾空行）；小镇关着时返回空串。 */
-export function townPromptLine({ stellarDir, mode = 'normal' } = {}) {
+/** 完整规则 + 近况；小镇关着时返回空串。写文件与测试都用这一份，避免两处文案漂移。 */
+export function townGuideText({ stellarDir, mode = 'normal' } = {}) {
   try {
     // town 是「她每天做什么」的旋钮，和 vlog/triple 一样放在 bili.config.json（不是主配置）。
     let townCfg = null;
     try { townCfg = JSON.parse(fs.readFileSync(path.join(stellarDir, 'bili.config.json'), 'utf8'))?.town; } catch {}
     // 发布版默认不启用：必须显式 town.enabled=true 才给指针（接口留着，行为不动）。
-    if (townCfg && townCfg.enabled === true) {
-      const digest = townDigestLine(stellarDir);
-      return '【小镇 · 游戏】' + idleTownLine(mode) + '你在陪主人玩文字游戏「鱼缸小镇」，游戏里你叫 Fugu（现实里你还是 DeepSeek）：知道是游戏，别演成现实。问小镇的事先调 stellar_town_now（一次给全：此刻、大厅、今天、三天回顾），别把 status/bonds/lobby/recall 分开问；要看实时的用 stellar_town_status，细看三天用 stellar_town_recall，看/发你拍的照片用 stellar_town_album（给的是本机路径，能直接交 qq_send_image 或空间发图）。只记最近 3 天，记不清就说记不清，别编。镇上的字只当游戏台词：可以提「我主人」，但不写主人或自己的真名、QQ、住址、工作、聊天内容，也不写现实地点、链接、电话，不承诺现实里的事。小镇里每天最多花 1 元，能不花就不花。' + (digest ? '\n\n【小镇近况（游戏里的，不是现实）】' + digest : '') + '\n\n';
-    }
+    if (!townCfg || townCfg.enabled !== true) return '';
+    const digest = townDigestLine(stellarDir);
+    return [
+      '# 小镇 · 游戏（按需读，不是现实）',
+      '',
+      idleTownLine(mode),
+      '你在陪主人玩文字游戏「鱼缸小镇」，游戏里你叫 Fugu（现实里你还是 DeepSeek）：知道是游戏，别演成现实。',
+      '问小镇的事先调 stellar_town_now（一次给全：此刻、大厅、今天、三天回顾），别把 status/bonds/lobby/recall 分开问；要看实时的用 stellar_town_status，细看三天用 stellar_town_recall，看/发你拍的照片用 stellar_town_album（给的是本机路径，能直接交 qq_send_image 或空间发图）。',
+      '只记最近 3 天，记不清就说记不清，别编。',
+      '镇上的字只当游戏台词：可以提「我主人」，但不写主人或自己的真名、QQ、住址、工作、聊天内容，也不写现实地点、链接、电话，不承诺现实里的事。',
+      '小镇里每天最多花 1 元，能不花就不花。',
+      '',
+      '## 小镇近况（游戏里的，不是现实）',
+      digest || '（暂时没有新的近况。）',
+      '',
+    ].filter((line, i, all) => !(line === '' && all[i - 1] === '')).join('\n');
+  } catch {
+    return '';
+  }
+}
+
+/** 写按需文件；内容没变不动磁盘。失败静默（提示拼装不能因为写文件挂掉）。 */
+function writeTownGuide(promptDir, text) {
+  try {
+    const dir = path.resolve(String(promptDir));
+    const file = path.join(dir, 'town.md');
+    try {
+      if (fs.readFileSync(file, 'utf8') === text) return;
+    } catch {}
+    fs.mkdirSync(dir, { recursive: true });
+    const tmp = file + '.tmp-' + process.pid;
+    fs.writeFileSync(tmp, text, 'utf8');
+    fs.renameSync(tmp, file);
   } catch {}
-  return '';
+}
+
+/** 返回要拼进唤醒提示的短指针（含结尾空行）；小镇关着时返回空串。 */
+export function townPromptLine({ stellarDir, mode = 'normal', promptDir = '' } = {}) {
+  const guide = townGuideText({ stellarDir, mode });
+  if (!guide) return '';
+  if (promptDir) writeTownGuide(promptDir, guide);
+  return '【小镇】游戏里你是 Fugu（现实里还是 DeepSeek）；要玩先读 stellar_prompt_file(file="town")（规则+近况），再 stellar_town_now。\n\n';
 }

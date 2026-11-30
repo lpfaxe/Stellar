@@ -127,12 +127,16 @@ async function tick(log, cfg, asker) {
     const worker = await loadWorker();
     const useModel = Boolean(asker && asker.available && asker.available()) && modelEnabled(cfg);
     const wantReview = takeRequest('memory-review-request.json');
+    const wantDream = takeRequest('memory-dream-request.json');
     const wantProfile = takeRequest('memory-profile-request.json');
     const sched = scheduleOf(cfg);
     const res = await worker.runTick({
       log,
       ask: useModel ? asker.ask : null,
-      force: wantReview || undefined,
+      // 复核和做梦共用 runTick，但面板要能「只做梦」。两个都显式传布尔值，
+      // 不能一个留 undefined —— worker 会拿旧的 force 兜底，复核请求就会顺手把做梦也拉起来。
+      forceReview: Boolean(wantReview),
+      forceDream: Boolean(wantDream),
       window: sched.window,
     });
     const topics = res?.split?.topics?.length || 0;

@@ -26,9 +26,11 @@ assert.equal(normalizeHistoryConfig({ enabled: false }).enabled, false, '显式�
 assert.equal(normalizeHistoryConfig({ enabled: 'false' }).enabled, true, '非布尔值不能把默认开误关');
 assert.deepEqual(
   normalizeHistoryConfig({ limit: -3, maxAgeMinutes: 999999, wake: 'no', includePrivate: 0 }),
-  { enabled: true, limit: 1, maxAgeMinutes: 10080, wake: true, includePrivate: true },
+  { enabled: true, limit: 1, maxAgeMinutes: 10080, wake: true, includePrivate: true, idleMinutes: 30 },
   '坏值必须收敛且不改变布尔默认',
 );
+assert.equal(normalizeHistoryConfig({ idleMinutes: 0 }).idleMinutes, 0, '0 表示关闭在线空闲补漏');
+assert.equal(normalizeHistoryConfig({ idleMinutes: 9999 }).idleMinutes, 1440, '空闲间隔封顶一天');
 
 // 水位：取最近入站时间，并留 5 秒容差防止把停机前最后几秒误判成旧消息。
 const watermarkState = {
@@ -84,7 +86,7 @@ assert.match(buildHistoryCatchupLine({ incoming: 2, self: 1 }), /1 条你自己�
 assert.equal(buildHistoryCatchupLine({ incoming: 0, self: 0 }), '');
 
 // ── 桥接接线（夹具网关）────────────────────────────────────────────────────
-const SELF_ID = '1000000010';
+const SELF_ID = '3760717363';
 const GROUP = 'group:456';
 const toSeconds = (ms) => Math.floor(ms / 1000);
 const fixture = (messageId, atMs, userId, text, card = '') => ({

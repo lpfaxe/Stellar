@@ -66,6 +66,8 @@ function runStatus(args = []) {
 
 // 时间都压在「今天」里，但别越过零点：刚过 0 点时退回今天 00:00:01。
 const startOfToday = new Date(new Date(nowMs).setHours(0, 0, 0, 0)).getTime()
+// 刚过零点时 now-40min 已经是昨天，会被 status 正确地排除；夹具必须压回今天。
+const todayAgo = (ms) => new Date(Math.max(startOfToday + 1000, nowMs - ms)).toISOString()
 const freeAtMs = Math.max(startOfToday + 1000, nowMs - 30 * 1000)
 const at = (n) => new Date(freeAtMs + n).toISOString()
 const soft = at(-3000)   // 分享（不算自主发言）
@@ -86,23 +88,23 @@ fs.writeFileSync(path.join(temp, 'stellar', 'bili.config.json'), JSON.stringify(
 
 // 观看历史：今天 2 条（1 条深看）+ 昨天 1 条（不该算进今天）
 fs.writeFileSync(path.join(BILI_DIR, 'watch-history.jsonl'), [
-  { at: nowIso(-40 * 60 * 1000), bvid: 'BV1Aa411c7Xd', title: '测试视频一', up: '测试UP', mode: 'full' },
-  { at: nowIso(-10 * 60 * 1000), bvid: 'BV1Bb411c7Xd', title: '测试视频二', up: '测试UP', mode: 'meta' },
+  { at: todayAgo(40 * 60 * 1000), bvid: 'BV1Aa411c7Xd', title: '测试视频一', up: '测试UP', mode: 'full' },
+  { at: todayAgo(10 * 60 * 1000), bvid: 'BV1Bb411c7Xd', title: '测试视频二', up: '测试UP', mode: 'meta' },
   { at: yesterdayIso, bvid: 'BV1Cc411c7Xd', title: '昨天的视频', up: '测试UP', mode: 'meta' },
 ].map((x) => JSON.stringify(x)).join('\n') + '\n')
 
 // 评分：今天两条，最高 18（排序由 lib 负责，这里故意逆序写）
 writeJson('scores.json', {
   [today]: [
-    { bv: 'BV1Bb411c7Xd', score: 11, reason: '一般', title: '测试视频二', at: nowIso(-5 * 60 * 1000) },
-    { bv: 'BV1Aa411c7Xd', score: 18, reason: '很好', title: '测试视频一', at: nowIso(-6 * 60 * 1000) },
+    { bv: 'BV1Bb411c7Xd', score: 11, reason: '一般', title: '测试视频二', at: todayAgo(5 * 60 * 1000) },
+    { bv: 'BV1Aa411c7Xd', score: 18, reason: '很好', title: '测试视频一', at: todayAgo(6 * 60 * 1000) },
   ],
 })
 
 // 收藏：今天 1 条 + 昨天 1 条
 writeJson('favorites.json', {
   items: [
-    { at: nowIso(-3 * 60 * 1000), bv: 'BV1Aa411c7Xd', title: '测试视频一', reason: '收藏', kind: 'video' },
+    { at: todayAgo(3 * 60 * 1000), bv: 'BV1Aa411c7Xd', title: '测试视频一', reason: '收藏', kind: 'video' },
     { at: yesterdayIso, bv: 'BV1Cc411c7Xd', title: '昨天的视频', reason: '收藏', kind: 'video' },
   ],
 })

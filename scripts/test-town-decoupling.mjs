@@ -41,7 +41,8 @@ const limits = {
   // 发布版比开发树多一行注释「拆除：删 town-prompt.js + 这一行」；
   // 2026-11-22 两边互通再加 3 行（import / 注释 / 开关判断），所以上限 13。
   'src/bridge.js': 13,
-  'src/mcp-snowluma-safe.js': 10,
+  // 2026-11-30 小镇规则改成按需文件：mcp 多 7 行（枚举/映射/缺失提示）。
+  'src/mcp-snowluma-safe.js': 17,
   'plugins/stellar/lib/scheduler.js': 12,
   // 2026-11-22 摸鱼日改去小镇：run-mode.js 的 idle 注释多一行（上限跟着 +1）
   'plugins/stellar/lib/run-mode.js': 4,

@@ -19,6 +19,7 @@
 //   R15 /api/send/* 失败路径的 st/now 越界（与 R2 同型，残留在这条旧发送工具真正走的端点）
 //   R16 reserved2 消息落库不得丢 kind/emojiId/summary/subType（表情 CDN 兜底与标签全靠它）
 //   R17 wait 先看积压：已到达消息立即返回；群聊按条数/字符有界批量并折叠
+//   R18 qq_get_prompt 必须列出精确绘图 MCP：enabledTools 少三项会让模型以为没工具
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -476,6 +477,38 @@ await test('R16 appendSocialV2Message 保留 kind/emojiId/summary/subType', asyn
     assert.ok(dirty.length <= 60, `摘要必须限长（实得 ${dirty.length}）`);
     // 兜底地址仍然能从落库后的字段推出来（这是 fetchOneBotImage 的实际输入）。
     assert.match(String(h.emojiCdnCandidates(stored.media[0].emojiId)[0] ?? ''), /gxh\.vip\.qq\.com/, '落库字段应足以推出 CDN 兜底地址');
+  } finally { await h.close(); }
+});
+
+// ── R18. qq_get_prompt 必须列出精确绘图 MCP ────────────────────────────────
+// 2026-11-26 她明明有 mcp__diagram__plot_function，却读 qq_get_prompt 的
+// enabledTools（只有 QQ 工具）后判断「没有画图工具」，转头去调已下线的
+// diagram_apply。这个接口是模型确认「我有什么工具」的权威入口，三个名字
+// 必须在这里出现，否则 schema 里有也等于没有。
+await test('R18 qq_get_prompt 的 enabledTools 必须含三个绘图工具', async () => {
+  const h = await bridgeHarness();
+  try {
+    h.setMode('reserved2');
+    const st = h.getSocialV2State('private:123');
+    // 每轮唤醒只留一句工具箱指针（2026-11-30 上下文瘦身）：具体工具名与禁用入口
+    // 放进 stellar_toolbox 按需读，但 enabledTools 这个权威入口必须照旧列全。
+    const wake = h.buildWakePromptV2('private:123', 'test', '', 'session-r18');
+    assert.match(wake, /stellar_toolbox/, '唤醒提示词必须指向工具箱');
+    assert.match(wake, /绘图/, '唤醒提示词要说明工具箱里有什么');
+    await withServer(h, async (port) => {
+      const res = await call(port, '/api/socialV2/prompt?key=private%3A123&mode=full', { token: st.agentToken });
+      assert.equal(res.status, 200, `prompt 应可读，实际 ${res.status} ${res.body}`);
+      const list = res.json?.enabledTools ?? [];
+      for (const name of ['mcp__diagram__plot_function', 'mcp__diagram__plot_curve', 'mcp__diagram__draw_mindmap']) {
+        assert.ok(list.includes(name), `enabledTools 缺 ${name}：${list.join(', ')}`);
+      }
+      // 2026-11-30：工具箱 / 记事本 / 提示词附件也是模型侧 MCP，enabledTools 必须列全。
+      for (const name of ['mcp__snowluma__stellar_prompt_file', 'mcp__snowluma__stellar_toolbox', 'mcp__snowluma__stellar_notepad']) {
+        assert.ok(list.includes(name), `enabledTools 缺 ${name}：${list.join(', ')}`);
+      }
+      assert.deepEqual(res.json?.drawing?.tools, ['mcp__diagram__plot_function', 'mcp__diagram__plot_curve', 'mcp__diagram__draw_mindmap']);
+      assert.match(String(res.json?.drawing?.hint ?? ''), /不要用 image_generate 或 diagram_apply/);
+    });
   } finally { await h.close(); }
 });
 

@@ -116,3 +116,36 @@ test('读侧预热后同步取到情景块（唤醒路径不 await）', async ()
   assert.match(block, /无机化学期中复习/);
   assert.equal(read.sceneRecallBlock(OWNER, '今晚吃什么'), '');
 });
+
+// P2 轻量关联检索：没有显式边的两条经历，只要标题/线索有足够稀有的词重合，
+// 也能被带成「相近的」；但只重合一个泛词不算，宁可不给。
+test('没有显式边时按标题/线索补一跳隐式近邻', () => {
+  const tTrip = topic('杭州西湖出差行程');
+  const scTrip = upsertScene({
+    regionId: 'region_01', subjectId: sub.id, title: '杭州西湖出差行程', kind: 'episode',
+    cues: ['杭州', '西湖', '出差', '报销'],
+    summary: '去杭州开会，顺路走西湖。', updatedBy: 'manual', db,
+  });
+  const scClaim = upsertScene({
+    regionId: 'region_01', subjectId: sub.id, title: '出差报销和发票', kind: 'episode',
+    cues: ['出差', '报销', '发票'],
+    summary: '他出差回来要贴发票报销。', updatedBy: 'manual', db,
+  });
+  assert.notEqual(scTrip.id, scClaim.id);
+  const pack = listScenesForOwner({ ownerId: OWNER, db });
+  const r = rankScenesForQuery('西湖怎么走', pack);
+  assert.equal(r.hits[0].title, '杭州西湖出差行程');
+  const rel = r.related.find((x) => x.title === '出差报销和发票');
+  assert.ok(rel, '应带出共享出差/报销的报销情景');
+  assert.equal(rel.via.kind, 'implicit');
+  assert.ok(rel.via.shared.includes('报销') || rel.via.shared.includes('出差'));
+  assert.ok(rel.score > 0 && rel.score < r.hits[0].score, '关联分必须低于直接命中');
+});
+
+test('只重合一个泛词不硬凑近邻', () => {
+  const pack = listScenesForOwner({ ownerId: OWNER, db });
+  const r = rankScenesForQuery('文档写完了吗', pack);
+  // 没有命中本身就不该有任何 related；即使有命中，也不能拉出只沾一个词的情景。
+  assert.equal(r.hits.length, 0);
+  assert.equal(r.related.length, 0);
+});

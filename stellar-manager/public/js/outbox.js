@@ -60,7 +60,53 @@ function renderOutboxTargets() {
   });
 }
 
+function obPendingLine(e) {
+  var row = document.createElement('div');
+  row.className = 'ob-item ob-pending-item';
+  var top = document.createElement('div');
+  top.className = 'ob-top';
+  var who = document.createElement('b');
+  who.textContent = (e.kind === 'group' ? '群 ' : '私聊 ') + (e.target || '?');
+  top.appendChild(who);
+  var when = document.createElement('span');
+  when.className = 'muted';
+  var next = e.nextTryAt ? (' · 下次 ' + obWhen(e.nextTryAt)) : '';
+  when.textContent = '第 ' + (e.tries || 0) + ' 次' + next;
+  top.appendChild(when);
+  row.appendChild(top);
+  var body = document.createElement('div');
+  body.className = 'ob-text';
+  body.textContent = e.text || '';
+  row.appendChild(body);
+  if (e.lastError) {
+    var err = document.createElement('div');
+    err.className = 'muted small';
+    err.textContent = '上次：' + e.lastError;
+    row.appendChild(err);
+  }
+  return row;
+}
+
+function renderPending(p) {
+  var list = el('obPendingList');
+  if (!list) return;
+  list.textContent = '';
+  var items = (p && p.items) || [];
+  var meta = el('obPendingMeta');
+  if (meta) {
+    meta.textContent = items.length
+      ? (p.count + ' 条卡住' + (p.due ? ' · ' + p.due + ' 条已到点' : '') + (p.nextAt ? ' · 下次 ' + obWhen(p.nextAt) : ''))
+      : '队列空';
+  }
+  if (!items.length) {
+    list.appendChild(document.createTextNode('没有卡住的消息。连不上 QQ 时发的会暂存在这里，恢复后自动补发。'));
+    return;
+  }
+  items.forEach(function (e) { list.appendChild(obPendingLine(e)); });
+}
+
 function renderOutbox(d) {
+  renderPending(d.pending);
   OB.items = d.items || [];
   OB.total = d.total || 0;
   if (Array.isArray(d.targets)) { OB.targets = d.targets; renderOutboxTargets(); }
@@ -121,6 +167,19 @@ function loadOutbox(reset) {
     if (el('obMsg')) setMsg(el('obMsg'), e.message, false);
   });
 }
+
+if (el('obFlush')) el('obFlush').onclick = function () {
+  var btn = this;
+  btn.disabled = true;
+  if (el('obPendingMsg')) setMsg(el('obPendingMsg'), '补发中…', true);
+  api('/api/outbox/flush', { method: 'POST', body: {} }).then(function (d) {
+    if (el('obPendingMsg')) setMsg(el('obPendingMsg'), '成功 ' + (d.sent || 0) + ' 条，剩 ' + (d.left || 0) + ' 条', true);
+    renderPending(d.pending);
+    loadOutbox(true);
+  }).catch(function (e) {
+    if (el('obPendingMsg')) setMsg(el('obPendingMsg'), '补发失败：' + e.message, false);
+  }).finally(function () { btn.disabled = false; });
+};
 
 if (el('obRefresh')) el('obRefresh').onclick = function () {
   OB.target = obResolveTarget(el('obTarget').value);

@@ -91,6 +91,26 @@ function readJobs(db) {
   })
 }
 
+/** 做梦运维（P2）：还有多少原文等着做梦、上次做成什么样。
+ *
+ * 只统计最近三天的 daily 话题（worker 的窗口是 3 天）；更老的未做梦条目
+ * 单独算在 undreamed 里，避免面板显示「积压 0」却漏了历史。
+ */
+function readDreamState(db, jobs) {
+  const since = dayOf(Date.now() - 3 * 24 * 60 * 60 * 1000)
+  const backlog = countOf(db, "SELECT COUNT(*) FROM topic WHERE tier = 'daily' AND dreamed_at = 0 AND day_key >= ?", since)
+  const undreamed = countOf(db, "SELECT COUNT(*) FROM topic WHERE tier = 'daily' AND dreamed_at = 0")
+  const totalDaily = countOf(db, "SELECT COUNT(*) FROM topic WHERE tier = 'daily'")
+  const last = (jobs || []).filter(function (j) { return j.name === 'dream' })[0] || null
+  return {
+    backlog,
+    undreamed,
+    totalDaily,
+    since,
+    last: last ? { day: last.day, state: last.state, lastRunAt: last.lastRunAt, lastError: last.lastError, stats: last.stats } : null,
+  }
+}
+
 /** 记忆区（2026-11-27 新记忆架构）：区域页不存正文，这里只实时统计。旧库没有这些表时返回空数组。 */
 function readRegions(db) {
   const rows = safe(function () {
@@ -255,8 +275,9 @@ export function buildMemoryDb() {
   const base = {
     ok: true,
     info,
-    stats: { cache: 0, cacheNew: 0, topics: 0, important: 0, fragments: 0, profiles: 0, styleSlices: 0 },
+    stats: { cache: 0, cacheNew: 0, topics: 0, important: 0, fragments: 0, profiles: 0, styleSlices: 0, dreamBacklog: 0 },
     jobs: [],
+    dream: { backlog: 0, undreamed: 0, totalDaily: 0, since: dayOf(Date.now() - 3 * 24 * 60 * 60 * 1000), last: null },
     queued: pendingRequests(),
     owners: [],
     regions: [],
@@ -292,10 +313,18 @@ export function buildMemoryDb() {
       scenesActive: countOf(db, "SELECT COUNT(*) FROM memory_scene WHERE status = 'active'"),
       sceneEdges: countOf(db, 'SELECT COUNT(*) FROM memory_scene_edge'),
       sceneQuotes: countOf(db, 'SELECT COUNT(*) FROM memory_scene_quote'),
+      retrievals: countOf(db, 'SELECT COUNT(*) FROM memory_retrieval_log'),
+      retrievalsUsed: countOf(db, 'SELECT COUNT(*) FROM memory_retrieval_log WHERE used = 1'),
+      retrievalCredit: Number(safe(function () {
+        return db.prepare('SELECT COALESCE(SUM(credit), 0) AS s FROM memory_retrieval_log').get()?.s
+      }, 0)) || 0,
     }
     base.jobs = readJobs(db)
+    base.dream = readDreamState(db, base.jobs)
+    base.stats.dreamBacklog = base.dream.backlog
     base.regions = readRegions(db)
     base.pages = readPages(db, 24)
+    base.retrievals = readRetrievals(db, 30)
     base.scenes = readScenes(db, 30)
     const index = peopleIndex()
     const rows = safe(function () {
@@ -546,6 +575,98 @@ export function forgetMemory({ type, id } = {}) {
   }
 }
 
+/** 她最近用到了哪些情景：唤醒时写入 memory_retrieval_log，面板只读。 */
+export function readRetrievals(opts = {}) {
+  const info = memoryDbInfo()
+  const limit = Math.max(1, Math.min(MAX_LIMIT, Number(opts.limit) || 30))
+  const offset = Math.max(0, Number(opts.offset) || 0)
+  if (!info.exists) return { ok: true, total: 0, used: 0, credit: 0, offset, limit, items: [] }
+  let db = null
+  try {
+    db = openRead(info.file)
+    const total = countOf(db, 'SELECT COUNT(*) FROM memory_retrieval_log')
+    const used = countOf(db, 'SELECT COUNT(*) FROM memory_retrieval_log WHERE used = 1')
+    const credit = Number(safe(function () {
+      return db.prepare('SELECT COALESCE(SUM(credit), 0) AS s FROM memory_retrieval_log').get()?.s
+    }, 0)) || 0
+    const rows = safe(function () {
+      return db.prepare(
+        'SELECT r.id, r.scene_id, r.conversation_key, r.owner_id, r.day_key, r.rank, r.score, r.source, ' +
+        'COALESCE(r.used, 0) AS used, COALESCE(r.credit, 0) AS credit, r.at, ' +
+        'COALESCE(s.title, \'\') AS title, COALESCE(s.status, \'\') AS status, ' +
+        'COALESCE(s.activation, 0) AS activation ' +
+        'FROM memory_retrieval_log r LEFT JOIN memory_scene s ON s.id = r.scene_id ' +
+        'ORDER BY r.at DESC, r.id DESC LIMIT ? OFFSET ?'
+      ).all(limit, offset)
+    }, []) || []
+    const index = peopleIndex()
+    const items = rows.map(function (r) {
+      const owner = ownerView(index, r.owner_id)
+      return {
+        id: Number(r.id) || 0,
+        sceneId: String(r.scene_id || ''),
+        title: String(r.title || '（情景已删）'),
+        sceneStatus: String(r.status || ''),
+        activation: Number(r.activation) || 0,
+        key: String(r.conversation_key || ''),
+        ownerId: String(r.owner_id || ''),
+        ownerLabel: owner.label,
+        day: String(r.day_key || ''),
+        rank: Number(r.rank) || 0,
+        score: Number(r.score) || 0,
+        source: String(r.source || ''),
+        used: Number(r.used) === 1,
+        credit: Number(r.credit) || 0,
+        at: Number(r.at) || 0
+      }
+    })
+    return { ok: true, total, used, credit, offset, limit, items }
+  } catch (e) {
+    return { ok: false, message: '读召回台账失败：' + String(e && e.message || e), total: 0, used: 0, credit: 0, offset, limit, items: [] }
+  } finally {
+    if (db) safe(function () { db.close() }, null)
+  }
+}
+
+/** 人工确认「这次她真的用上了」：只改这条台账与对应情景的激活度。 */
+export function feedbackRetrieval({ id, used } = {}) {
+  const rowId = Number(id)
+  if (!Number.isInteger(rowId) || rowId <= 0) return { ok: false, message: '缺少台账 id' }
+  if (typeof used !== 'boolean') return { ok: false, message: 'used 必须是 true/false' }
+  const info = memoryDbInfo()
+  if (!info.exists) return { ok: false, message: '库还是空的' }
+  let db = null
+  try {
+    db = openWrite(info.file)
+    const row = db.prepare('SELECT * FROM memory_retrieval_log WHERE id = ?').get(rowId)
+    if (!row) return { ok: false, message: '找不到这条召回记录' }
+    const sceneId = String(row.scene_id || '')
+    const oldCredit = Number(row.credit) || 0
+    const nextCredit = used ? 0.04 : 0
+    const delta = nextCredit - oldCredit
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      db.prepare('UPDATE memory_retrieval_log SET used = ?, credit = ? WHERE id = ?').run(used ? 1 : 0, nextCredit, rowId)
+      if (sceneId && delta !== 0) {
+        const scene = db.prepare('SELECT activation FROM memory_scene WHERE id = ?').get(sceneId)
+        if (scene) {
+          const next = Math.max(0, Math.min(3, (Number(scene.activation) || 0) + delta))
+          db.prepare('UPDATE memory_scene SET activation = ?, last_hit_at = ? WHERE id = ?').run(next, Date.now(), sceneId)
+        }
+      }
+      db.exec('COMMIT')
+    } catch (e) {
+      try { db.exec('ROLLBACK') } catch {}
+      throw e
+    }
+    return { ok: true, id: rowId, used, credit: nextCredit, delta, sceneId }
+  } catch (e) {
+    return { ok: false, message: '写召回反馈失败：' + String(e && e.message || e) }
+  } finally {
+    if (db) safe(function () { db.close() }, null)
+  }
+}
+
 /** 手动编辑一条情景：判定/改名搬引用全在 stellar/src/memory-db.js 的 updateSceneManual，面板只传 patch。 */
 export async function saveScene({ id, patch } = {}) {
   const sceneId = String(id || '').trim()
@@ -585,6 +706,10 @@ export async function saveScene({ id, patch } = {}) {
 export async function runMemoryJob({ job } = {}) {
   const name = String(job || 'split').trim()
   const info = memoryDbInfo();
+  if (name === 'dream') {
+    const queued = requestMemoryJob({ job: 'dream' })
+    return { ...queued, job: 'dream', note: '只跑做梦，不跟着复核；成功后会写记忆页并标 dreamed_at' }
+  }
   if (name === 'review' || name === 'window') {
     const queued = requestMemoryJob({ job: 'review' })
     return { ...queued, job: 'review', note: '复核会先晋升重要的，再删前天的日常条目' }
@@ -594,7 +719,7 @@ export async function runMemoryJob({ job } = {}) {
     return { ...queued, job: 'profile' }
   }
   if (name !== 'split') {
-    return { ok: false, message: 'job 只能是 split / review / profile' }
+    return { ok: false, message: 'job 只能是 split / dream / review / profile' }
   }
   const workerFile = path.join(REPO, 'src', 'memory-worker.js');
   if (!fs.existsSync(workerFile)) return { ok: false, message: '找不到 memory-worker.js：' + workerFile };
@@ -741,13 +866,14 @@ export function setStyleRefEnabled({ id, source, enabled } = {}) {
  */
 const REQUEST_NAMES = {
   review: 'memory-review-request.json',
+  dream: 'memory-dream-request.json',
   profile: 'memory-profile-request.json',
 }
 
 export function requestMemoryJob({ job } = {}) {
   const key = String(job || '').trim()
   const name = REQUEST_NAMES[key]
-  if (!name) return { ok: false, code: 'UNKNOWN_JOB', message: '只有 review / profile 需要排队（split、window 能立即跑）' }
+  if (!name) return { ok: false, code: 'UNKNOWN_JOB', message: '只有 dream / review / profile 需要排队（split、window 能立即跑）' }
   const dir = path.join(SURF, 'state')
   const file = path.join(dir, name)
   try {

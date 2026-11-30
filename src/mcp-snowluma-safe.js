@@ -29,12 +29,21 @@ import { serializeModelData } from './qq-model-view.js';
 import { EMOTION_LABELS } from './sticker-semantics.js';
 import { cabinetDir, saveToCabinet, humanBytes, listCabinetNames, CABINET_MAX_BYTES } from './file-cabinet.js';
 import { panelLinkText, panelPort } from './panel-link.js';
+import { toolboxText } from './toolbox.js';
+import { listNotes, getNote, searchNotes, saveNote, updateNote, deleteNote, formatNoteLine } from './notepad.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 // 提示词附件（stickers.md / snapshot-<key>.md）最近一次读到的指纹：key|name → { stamp, hits }。
 // 2026-11-21（省 token）：同一份没变就只回一句「没变」，不再把整段正文重复塞进上下文。
 const promptFileCache = new Map();
+// 提示词附件：固定文件名与缺失提示。小镇也走这里，免得处理器里到处写分支。
+const PROMPT_ATTACHMENT_FILES = { stickers: 'stickers.md', town: 'town.md' };
+const PROMPT_ATTACHMENT_MISSING = {
+  stickers: '还没有表情清单（你一个收藏表情都没有，或桥接刚重启还没生成）。用 qq_list_stickers 看线上有哪些，或先 qq_collect_sticker 收一张。',
+  town: '小镇还没开（或桥接刚重启还没生成规则文件）。去看看 bili.config.json 的 town.enabled，或直接 stellar_town_now 现查。'
+};
+const PROMPT_ATTACHMENT_MISSING_DEFAULT = '这一轮还没有快照文件（可能是没开快照注入，或桥接刚重启还没写过）。需要消息就直接 qq_get_context_snapshot / qq_get_unread_messages 现查。';
 
 function loadConfig() {
   try {
@@ -3558,6 +3567,7 @@ server.tool(
 server.tool(
   'stellar_memory_fact',
   '重要事实（生日/纪念日/忌口/过敏/联系方式/约定这类，只给主人写）：不按话题分类，按人对号存，唤醒时自动注入。'
+  + '只存一句话能说完的东西（≤120 字）；请假模板、办事流程、整段设定这种长内容用 stellar_notepad，别塞这里。'
   + 'action=list 看某人的事实（默认当前对话对象）；search 按关键词搜；'
   + 'write 新增或覆盖一条（同一个人 + 同一个 label 会覆盖，权重取更高）；update 改一条；delete 删一条。'
   + 'privacy：normal=群里也能用 / private=只在跟本人说话时提 / secret=只本人私聊与面板。',
@@ -3568,7 +3578,7 @@ server.tool(
     ownerId: z.string().optional().describe('谁的事实：数字QQ / group:<群号>；不填就是当前会话的对方'),
     kind: z.string().optional().describe('write：birthday/anniversary/like/dislike/allergy/contact/address/nickname/promise/identity/note'),
     label: z.string().optional().describe('write：这一条的标题，如「生日」「不吃」「手机号」（同人同 label 覆盖）'),
-    text: z.string().optional().describe('write/update：内容，如「6月29日」「香菜」'),
+    text: z.string().optional().describe('write/update：内容，如「6月29日」「香菜」（一句话，≤120 字；长模板用 stellar_notepad）'),
     privacy: z.string().optional().describe('normal / private / secret（默认按 kind 给：生日 contact 地址偏私密）'),
     weight: z.number().optional().describe('1~5，越大越优先注入（生日/过敏 5，喜好 3）'),
     id: z.number().optional().describe('update/delete：事实 #id（list 里有）'),
@@ -3610,6 +3620,9 @@ server.tool(
         const owner = memoryOwnerOrDefault(key, ownerId);
         if (!owner) return { content: [{ type: 'text', text: 'ownerId 格式不对（要数字QQ、group:<群号> 或 owner:xxx）' }], isError: true };
         if (!String(text ?? '').trim()) return { content: [{ type: 'text', text: 'write 要给 text（内容）' }], isError: true };
+        if (String(text).trim().length > mod.MAX_FACT_IN_PROMPT) {
+          return { content: [{ type: 'text', text: '这条太长（' + String(text).trim().length + ' 字，上限 ' + mod.MAX_FACT_IN_PROMPT + '）：重要事实只放一句话。模板/流程/整段设定请用 stellar_notepad action=save title=… text=…，它不占唤醒，主人问起再读。' }], isError: true };
+        }
         const res = mod.upsertFact({
           ownerId: owner,
           kind: kind || 'note',
@@ -3631,6 +3644,9 @@ server.tool(
         if (act === 'delete') {
           mod.deleteFact(fid);
           return { content: [{ type: 'text', text: '已删除：' + mod.formatFactLine(before) }] };
+        }
+        if (text !== undefined && String(text).trim().length > mod.MAX_FACT_IN_PROMPT) {
+          return { content: [{ type: 'text', text: '改后的内容太长（' + String(text).trim().length + ' 字，上限 ' + mod.MAX_FACT_IN_PROMPT + '）：长模板请用 stellar_notepad。' }], isError: true };
         }
         const res = mod.updateFact(fid, { kind, label, text, privacy, weight });
         if (!res?.ok) {
@@ -5146,19 +5162,127 @@ server.tool(
   }
 );
 
+// ── 工具箱：冷门工具的用法按需取（2026-11-30 上下文瘦身）─────────────────
+// 唤醒里只留一句指针，这里给全文；只读文档，不碰主人数据，所以不要求身份。
+server.tool(
+  'stellar_toolbox',
+  '查冷门工具的用法（只读，不执行动作）。绘图/文件柜/记忆库/记事本/PDF/小镇/找图/B站/QQ空间的工具名、什么时候用、关键约束都在这里；唤醒提示只留一句指针，需要时现查，别凭印象猜参数。topic 省略或 list 返回目录。',
+  {
+    topic: z.string().optional().describe('drawing / files / memory / notepad / pdf / town / image / bili / qzone；省略返回目录')
+  },
+  async ({ topic }) => {
+    try {
+      return { content: [{ type: 'text', text: toolboxText(topic) }] };
+    } catch (error) {
+      return { content: [{ type: 'text', text: '读工具箱失败：' + (error?.message ?? error) }], isError: true };
+    }
+  }
+);
+
+// ── 记事本：主人让长期记的长内容（模板/流程/设定），默认不进唤醒 ─────────
+// 和「重要事实」分开：事实短、按隐私级注入；记事本长、只在问起时 read。
+server.tool(
+  'stellar_notepad',
+  '主人的记事本（只给主人用，key=private:<主人QQ>）。专记主人让你长期留着的长内容：请假模板、办事流程、设定、整段原文。和「重要事实」不同——事实短、会注入唤醒；记事本默认一个字节都不进提示，主人问起「之前让你记的…」时先 list/search，再 read 正文。list 只回标题和字数；save 要 title+text；update/delete 按 id。',
+  {
+    key: z.string().describe('当前会话 key，必须形如 private:<主人QQ>'),
+    token: z.string().optional().describe('会话令牌（唤醒提示/调度提示里【会话令牌】那一行的值原样传入）'),
+    action: z.enum(['list', 'search', 'read', 'save', 'update', 'delete']).describe('list=列标题 / search=按词搜 / read=读正文 / save=新建 / update=改 / delete=删'),
+    id: z.string().optional().describe('read/update/delete 时的记事 id（形如 n-20261130-101500-abcd）'),
+    title: z.string().optional().describe('save/update 的标题（最多 80 字，写清楚是什么）'),
+    text: z.string().optional().describe('save/update 的正文（长内容放这里，最多 200000 字符）'),
+    tags: z.union([z.string(), z.array(z.string())]).optional().describe('可选标签，逗号分隔或数组；方便以后 search'),
+    query: z.string().optional().describe('action=search 的关键词（标题、标签、正文都搜）'),
+    limit: z.number().int().min(1).max(200).optional().describe('list/search 最多几条，默认 list 50 / search 10'),
+    maxChars: z.number().int().min(200).max(200000).optional().describe('action=read 最多回多少字符，默认 20000')
+  },
+  async ({ key, token, action, id, title, text, tags, query, limit, maxChars }) => {
+    try {
+      const denied = await ownerOnlyError(key, token);
+      if (denied) return { content: [{ type: 'text', text: denied }], isError: true };
+      const root = path.join(dshHome(), 'stellar');
+      const act = String(action ?? 'list').trim().toLowerCase();
+      const fmtTime = (ms) => {
+        const n = Number(ms) || 0;
+        if (!n) return '—';
+        try { return new Date(n).toLocaleString('zh-CN', { hour12: false }); } catch { return '—'; }
+      };
+      if (act === 'list') {
+        const res = listNotes({ root, limit });
+        if (!res.notes.length) {
+          return { content: [{ type: 'text', text: '记事本还是空的。主人让你记模板/流程这种长内容时，用 stellar_notepad action=save title=… text=… 存进来。' }] };
+        }
+        return {
+          content: [{
+            type: 'text',
+            text: '记事本共 ' + res.total + ' 条（按更新时间倒序，最多列 ' + res.notes.length + ' 条）：\n' +
+              res.notes.map((n) => formatNoteLine(n) + '｜' + fmtTime(n.updatedAt)).join('\n') +
+              '\n\n要看正文：action=read id=<上面的 id>；找某件事：action=search query=…'
+          }]
+        };
+      }
+      if (act === 'search') {
+        const res = searchNotes({ root, query, limit: limit || 10 });
+        if (!res.notes.length) {
+          return { content: [{ type: 'text', text: '记事本里没搜到「' + String(query ?? '').trim() + '」。可以 action=list 看全部标题；确实没记过就如实说没记，别编。' }] };
+        }
+        return {
+          content: [{
+            type: 'text',
+            text: '搜到 ' + res.total + ' 条（最多列 ' + res.notes.length + ' 条）：\n' +
+              res.notes.map((n) => formatNoteLine(n) + '\n  ' + String(n.snippet || '')).join('\n') +
+              '\n\n要看全文：action=read id=<id>。'
+          }]
+        };
+      }
+      if (act === 'read') {
+        if (!String(id ?? '').trim()) return { content: [{ type: 'text', text: 'action=read 要给 id（先 list/search 拿 id）' }], isError: true };
+        const res = getNote({ root, id, maxChars });
+        if (!res.ok) return { content: [{ type: 'text', text: res.message }], isError: true };
+        const head = '# ' + res.note.title + (res.note.tags.length ? '（' + res.note.tags.join(' / ') + '）' : '') + '\n' +
+          'id ' + res.note.id + '｜' + res.chars + ' 字｜更新 ' + fmtTime(res.note.updatedAt) + '\n\n';
+        return { content: [{ type: 'text', text: head + res.body + (res.truncated ? '\n\n…（已截断，全文 ' + res.chars + ' 字符；要全部就分段读或提高 maxChars）' : '') }] };
+      }
+      if (act === 'save') {
+        const res = saveNote({ root, title, text, tags });
+        if (!res.ok) return { content: [{ type: 'text', text: '没存成：' + res.message }], isError: true };
+        return { content: [{ type: 'text', text: '已记进记事本：' + formatNoteLine(res.note) + '\n以后主人问起这件事，先 action=list/search 再 read，别凭印象复述。' }] };
+      }
+      if (act === 'update') {
+        if (!String(id ?? '').trim()) return { content: [{ type: 'text', text: 'action=update 要给 id（先 list/search 拿 id）' }], isError: true };
+        if (title === undefined && text === undefined && tags === undefined) {
+          return { content: [{ type: 'text', text: 'action=update 至少要改一样：title / text / tags' }], isError: true };
+        }
+        const res = updateNote({ root, id, title, text, tags });
+        if (!res.ok) return { content: [{ type: 'text', text: '没改成：' + res.message }], isError: true };
+        return { content: [{ type: 'text', text: '已更新：' + formatNoteLine(res.note) }] };
+      }
+      if (act === 'delete') {
+        if (!String(id ?? '').trim()) return { content: [{ type: 'text', text: 'action=delete 要给 id（先 list/search 拿 id）' }], isError: true };
+        const res = deleteNote({ root, id });
+        if (!res.ok) return { content: [{ type: 'text', text: '没删成：' + res.message }], isError: true };
+        return { content: [{ type: 'text', text: '已删掉：' + formatNoteLine(res.note) }] };
+      }
+      return { content: [{ type: 'text', text: '不认识的 action：' + act + '（只能 list/search/read/save/update/delete）' }], isError: true };
+    } catch (error) {
+      return { content: [{ type: 'text', text: '记事本操作失败：' + (error?.message ?? error) }], isError: true };
+    }
+  }
+);
+
 server.tool(
   'stellar_prompt_file',
-  '读桥接发给你的提示词附件（只读、只能读你自己那两个）。file="stickers" 是你的收藏表情完整清单（编号/情绪/内容），要发表情前先读；file="snapshot" 是本次唤醒的消息快照正文（谁说了什么、seq、时间），唤醒提示里让你先读它再说话。返回纯文本，长文件会截断提示。',
+  '读桥接发给你的提示词附件（只读）。file="stickers" 是你的收藏表情完整清单（编号/情绪/内容），要发表情前先读；file="snapshot" 是本次唤醒的消息快照正文（谁说了什么、seq、时间）；file="town" 是小镇的完整规则与近况（只在真要玩小镇时读，唤醒提示里只留了一句指针）。返回纯文本，长文件会截断提示。',
   {
     key: z.string().describe('当前会话 key，形如 private:<QQ> 或 group:<群号>'),
     token: z.string().optional().describe('会话令牌（唤醒提示【会话令牌】那一行的值原样传入）；群聊里也必须传，否则不知道这份快照是谁的'),
-    file: z.enum(['stickers', 'snapshot']).describe('stickers = 表情完整清单；snapshot = 本次唤醒的消息快照'),
+    file: z.enum(['stickers', 'snapshot', 'town']).describe('stickers = 表情完整清单；snapshot = 本次唤醒的消息快照；town = 小镇完整规则与近况'),
     again: z.boolean().optional().describe('同一份附件没变、你也要重看全文时传 true。默认同一份没变就只回一句「没变」，不再把整份正文塞进上下文')
   },
   async ({ key, token, file, again }) => {
     const wanted = String(file ?? '').trim();
-    if (wanted !== 'stickers' && wanted !== 'snapshot') {
-      return { content: [{ type: 'text', text: 'file 只能是 stickers 或 snapshot。' }], isError: true };
+    if (!['stickers', 'snapshot', 'town'].includes(wanted)) {
+      return { content: [{ type: 'text', text: 'file 只能是 stickers、snapshot 或 town。' }], isError: true };
     }
     // 只认令牌换来的身份，绝不按调用方给的 key 猜——否则谁都能读别人的快照。
     const ident = await resolveAgentIdentity(token);
@@ -5169,9 +5293,8 @@ server.tool(
       return { content: [{ type: 'text', text: 'key 和令牌对不上（令牌属于 ' + ident.key + '），不读。' }], isError: true };
     }
     const dir = path.join(ROOT, 'state', 'prompt');
-    const name = wanted === 'stickers'
-      ? 'stickers.md'
-      : 'snapshot-' + String(ident.key).replace(/[^A-Za-z0-9:_-]/g, '_').replace(/:/g, '-') + '.md';
+    const name = PROMPT_ATTACHMENT_FILES[wanted]
+      || ('snapshot-' + String(ident.key).replace(/[^A-Za-z0-9:_-]/g, '_').replace(/:/g, '-') + '.md');
     const target = path.join(dir, name);
     const base = path.resolve(dir) + path.sep;
     if (!path.resolve(target).startsWith(base)) {
@@ -5187,9 +5310,7 @@ server.tool(
         return {
           content: [{
             type: 'text',
-            text: (wanted === 'stickers'
-              ? '还没有表情清单（你一个收藏表情都没有，或桥接刚重启还没生成）。用 qq_list_stickers 看线上有哪些，或先 qq_collect_sticker 收一张。'
-              : '这一轮还没有快照文件（可能是没开快照注入，或桥接刚重启还没写过）。需要消息就直接 qq_get_context_snapshot / qq_get_unread_messages 现查。')
+            text: PROMPT_ATTACHMENT_MISSING[wanted] || PROMPT_ATTACHMENT_MISSING_DEFAULT
           }],
           isError: true
         };

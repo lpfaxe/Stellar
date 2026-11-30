@@ -77,8 +77,8 @@ const tests = [
   // 情景层（2026-11-29，schema v6）：episode 与 schema 分开、话题多对多、带类型边、
   // manual 锁、activation 小幅抬、遗忘阶梯不真删。别把「一次经历」当成「一类模式」。
   'test-memory-scenes.mjs',
-  // 情景检索注入（P1，2026-11-29）：按当前消息在本人情景包里同步打分、沿边扩展一跳、
-  // 没有命中返回空串；群聊不跨主体拿私聊情景。唤醒路径不许临时 await 查库。
+  // 情景检索注入（P1，2026-11-29；P2 补隐式近邻）：按当前消息在本人情景包里同步打分、
+  // 先沿显式边、再用线索词重合补一跳；没有命中返回空串；群聊不跨主体拿私聊情景。
   'test-memory-scenes-recall.mjs',
   // 情景的做梦聚类 + 遗忘维护（P2，2026-11-29）：跨主体必须拒、manual 锁不能被模型改、
   // 遗忘只看「最后一次活动」（含检索台账），重要的封顶 2 级，墓碑不真删。
@@ -88,6 +88,12 @@ const tests = [
   // 控制台记忆工作区（2026-11-27 重组）：概览必须带 regions/pages，按区过滤不能串。
   // 以前面板只读统计，看不见记忆区/主体页；前端重做后这两个字段就是契约。
   'test-panel-memory.mjs',
+  // 备份/恢复（P0，2026-11-30）：一致快照、逻辑恢复、schema 不一致拒绝、备份名不穿目录。
+  'test-panel-backup.mjs',
+  // 诊断三件套（P1）：唤醒上下文只统计 wake、记事本只读、工具健康把守卫和真实失败分开。
+  'test-panel-diagnostics.mjs',
+  // 更新检查（P2，2026-11-30）：只读 GitHub Release，6 小时缓存，联网失败保留旧结果。
+  'test-update-check.mjs',
   'test-voice-style.mjs',
   'test-voice-style-bili.mjs',
   'test-group-link-guard.mjs',
@@ -251,6 +257,9 @@ const tests = [
   'test-token-economy.mjs', 'test-qq-model-view.mjs', 'test-qq-preset-contract.mjs',
   // 表情清单/消息快照改存独立文件 + 话题新鲜度（2026-11-16 主人要求）。
   'test-prompt-files.mjs',
+  // 唤醒上下文瘦身（2026-11-30）：工具用法按需查、长内容进记事本，都不占常驻提示。
+  'test-toolbox.mjs',
+  'test-notepad.mjs',
   'test-reply-wait.mjs', 'test-reply-and-finish-send.mjs', 'test-preset-prompt.mjs', 'test-role-card.mjs',
   // QQ 发送字段名（2026-11-22）：qq_reply_and_finish 单条路径发了 message（单数），桥接只读
   // messages ⇒ 50 次「key 和 messages 不能为空」，模型只能拆两步发。上面那条钉子把两种工具、

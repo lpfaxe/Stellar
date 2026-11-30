@@ -16,6 +16,7 @@ export const DEFAULT_HISTORY_CATCHUP = Object.freeze({
   maxAgeMinutes: 720,
   wake: true,
   includePrivate: true,
+  idleMinutes: 30,
 });
 
 function clampInt(value, fallback, min, max) {
@@ -41,6 +42,9 @@ export function normalizeHistoryConfig(raw) {
     maxAgeMinutes: clampInt(source.maxAgeMinutes, DEFAULT_HISTORY_CATCHUP.maxAgeMinutes, 1, 10080),
     wake: boolOr(source.wake, DEFAULT_HISTORY_CATCHUP.wake),
     includePrivate: boolOr(source.includePrivate, DEFAULT_HISTORY_CATCHUP.includePrivate),
+    // 在线空闲补漏：账号一直在线时也每隔这么久查一次历史，兜住实时 Hook 漏帧；
+    // 0 = 关闭（只保留上线/连接/手动触发）。上限一天，避免把 maxAge 拉爆。
+    idleMinutes: clampInt(source.idleMinutes, DEFAULT_HISTORY_CATCHUP.idleMinutes, 0, 1440),
   };
 }
 

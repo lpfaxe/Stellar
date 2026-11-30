@@ -6469,6 +6469,28 @@ function maybeApproveImageRequest(text, key) {
           sendJson({ ok: true });
           return;
         }
+        // 控制台：待发队列与补漏状态。只走本机回环 + x-console-token，
+        // 不把消息正文暴露给 MCP / 模型。
+        if (req.method === 'GET' && url.pathname === '/api/console/outbox') {
+          sendJson({ ok: true, stats: outbox.stats(), entries: outbox.snapshot() });
+          return;
+        }
+        if (req.method === 'POST' && url.pathname === '/api/console/outbox/flush') {
+          const result = await outbox.flush('console');
+          sendJson({ ok: true, ...result, stats: outbox.stats(), entries: outbox.snapshot() });
+          return;
+        }
+        if (req.method === 'GET' && url.pathname === '/api/console/history') {
+          sendJson({
+            ok: true,
+            config: historyCatchUpConfig(),
+            checkedAt: Number(socialV2?.lastHistoryCheckedAt) || 0,
+            lastCatchup: socialV2?.lastHistoryCatchup || null,
+            accountOnline: snowlumaHealth.accountOnline === true,
+            running: Boolean(historyCatchUpRunning),
+          });
+          return;
+        }
         // ── 后台控制端引导：向指定会话的 DSH agent 投递提醒 ──────────────────
         if (req.method === 'POST' && url.pathname === '/api/console/notify-ai') {
           const body = await readBody();
@@ -6921,6 +6943,13 @@ function maybeApproveImageRequest(text, key) {
           // 不补进来的话 qq_get_prompt 会让模型以为没有绘图工具（2026-11-26 她因此误调已下线的 diagram_apply）。
           const DIAGRAM_TOOLS = ['mcp__diagram__plot_function', 'mcp__diagram__plot_curve', 'mcp__diagram__draw_mindmap'];
           enabledTools.push(...DIAGRAM_TOOLS);
+          // 2026-11-30：工具箱/记事本/提示词附件也在模型侧 MCP 里，不在 toolMap；
+          // 不补进来她会以为没这些工具（和 11-26 绘图那次同一个坑）。
+          enabledTools.push(
+            'mcp__snowluma__stellar_prompt_file',
+            'mcp__snowluma__stellar_toolbox',
+            'mcp__snowluma__stellar_notepad'
+          );
           sendJson({
             ok: true,
             key,
@@ -10131,7 +10160,7 @@ function maybeApproveImageRequest(text, key) {
 
   function isConnectionSendError(error) {
     const message = String(error?.message ?? error ?? '');
-    return /ECONNREFUSED|ECONNRESET|EPIPE|ETIMEDOUT|ENOTFOUND|EHOSTUNREACH|fetch failed|socket hang up|network|WebSocket closed|closed before opening|timed? ?out|\b5\d\d\b|1006/i.test(message);
+    return /ECONNREFUSED|ECONNRESET|EPIPE|ETIMEDOUT|ENOTFOUND|EHOSTUNREACH|fetch failed|socket hang up|network|WebSocket closed|closed before opening|timed? ?out|timeout|超时|AbortError|TimeoutError|\b5\d\d\b|1006/i.test(message);
   }
 
   async function onebotSend(kind, id, message, replyToMessageId, atUserId = null, { fromOutbox = false } = {}) {
@@ -10226,6 +10255,12 @@ function maybeApproveImageRequest(text, key) {
     log,
   });
   void outbox.flush('startup').catch((error) => log(`[outbox] 启动补发异常：${error?.message ?? error}`));
+  // 账号一直在线时没有「上线边沿」，靠定时器按各自 nextTryAt 退避补发；30 秒扫一次，
+  // 到点的才真正发，未到点的保留顺序（outbox.flush 内部按目标保序）。
+  const outboxRetryTimer = setInterval(() => {
+    void outbox.flush('timer').catch((error) => log(`[outbox] 定时补发异常：${error?.message ?? error}`));
+  }, 30_000);
+  if (outboxRetryTimer.unref) outboxRetryTimer.unref();
 
   // 直接发任意 OneBot 消息段（卡片/分享卡用）。文本发送仍走 sendToQQ，
   // 这样限速、审计和会话守卫不被绕过。
@@ -16359,9 +16394,9 @@ function saveSocialV2State() {
       }));
     } catch {}
     const imageQuotaText = imageQuotaLine();
-    // 2026-11-26：她读 qq_get_prompt 的 enabledTools 没看到绘图工具，就以为没有；
-    // 每轮唤醒直接点名一次，不依赖她主动去查（schema 里已有这三个工具）。
-    const diagramLine = '【绘图】精确函数图用 mcp__diagram__plot_function，参数/极坐标曲线用 mcp__diagram__plot_curve，思维导图用 mcp__diagram__draw_mindmap；生成后用 qq_send_image 发。不要用 image_generate 或 diagram_apply。\n\n';
+    // 2026-11-30 上下文瘦身：绘图/文件/记忆/记事本/PDF/小镇这些冷门工具的用法不再常驻，
+    // 全部收进 stellar_toolbox，只留一句指针；工具名仍在 schema 里，她要用时现查。
+    const toolboxLine = '【工具】绘图/文件/记忆/记事本/PDF/小镇的用法在 stellar_toolbox，需要时现查，别凭印象猜参数。\n\n';
     const wc = st.wakeConfig || {};
     const wcTr = wc.triggers || {};
     const wcMode = wc.mode === 'active' ? '活跃' : '潜水';
@@ -16399,7 +16434,7 @@ function saveSocialV2State() {
     // 读失败就当正常模式 —— 少一句提示比挂掉一次唤醒好。
     let townMode = 'normal';
     try { townMode = currentRunMode({ config: readConfigObject(path.join(ROOT, 'config.json')) }).mode; } catch {}
-    const townLine = townPromptLine({ stellarDir: STELLAR_DIR, mode: townMode });
+    const townLine = townPromptLine({ stellarDir: STELLAR_DIR, mode: townMode, promptDir: PROMPT_DIR });
     // 记忆方式二选一：narrative 注入预渲染记忆卡；vector 注入按当前消息检索到的旧事。
     // 两套存储都在后台继续写，这里只决定读哪一份（2026-11-02 用户要求）。
     // 叙事侧必须带 key：dev 的按会话记忆隔离靠 memoryCardPromptBlock(key)。
@@ -16455,7 +16490,7 @@ function saveSocialV2State() {
     const conversationLine = conversationIdentityLineV2(key);
     const groupPeopleLine = groupParticipantsLineV2(key, st);
     // 侧写放最前（设计 §7.2）：一句话定调「对方是谁、该怎么说话」，比长记忆卡更省也更有效。
-    const base = profileLineText + roleLine + identityLine + conversationLine + groupPeopleLine + provenanceLine + adminLine + styleRefLine + biliLine + townLine + memoryCardLine + memoryFactLine + memorySceneLine + memoryCatalogLine + memoryDetailLine + tokenLine + imageQuotaText + diagramLine + initialPromptLine + antiAiLine + proactiveLine + closureLine + stickerLine + stickerMatchLine + replyLine + replyPlanText + statusLine + wakeLine + memoryLine + participationLine + fishGuardLine + tokenGuardLine + preSleepLine;
+    const base = profileLineText + roleLine + identityLine + conversationLine + groupPeopleLine + provenanceLine + adminLine + styleRefLine + biliLine + townLine + memoryCardLine + memoryFactLine + memorySceneLine + memoryCatalogLine + memoryDetailLine + tokenLine + imageQuotaText + toolboxLine + initialPromptLine + antiAiLine + proactiveLine + closureLine + stickerLine + stickerMatchLine + replyLine + replyPlanText + statusLine + wakeLine + memoryLine + participationLine + fishGuardLine + tokenGuardLine + preSleepLine;
     lastWakePromptMeta = {
       profile: profileLineText.length,
       role: roleLine.length,
@@ -16472,7 +16507,7 @@ function saveSocialV2State() {
       scene: memorySceneLine.length,
       memoryDetail: memoryDetailLine.length,
       token: tokenLine.length,
-      diagram: diagramLine.length,
+      toolbox: toolboxLine.length,
       initialPrompt: initialPromptLine.length,
       antiAi: antiAiLine.length,
       voiceSource: voiceStyle.source,
@@ -17172,6 +17207,8 @@ function saveSocialV2State() {
   const historyApiUnsupported = new Set();
   let historyCatchUpRunning = null;
   let historyCatchUpStartedAt = 0;
+  // 在线空闲补漏的基准：进程启动时先记一份，避免刚 connect 补完又被定时器重复补。
+  let historyIdleLastAt = Date.now();
 
   function historyCatchUpConfig() {
     return normalizeHistoryConfig(cfg.socialV2?.history);
@@ -17420,6 +17457,27 @@ function saveSocialV2State() {
     })().finally(() => { historyCatchUpRunning = null; });
     return historyCatchUpRunning;
   }
+
+  // 账号一直在线时，实时 Hook 仍可能漏帧（2026-11-27 事故）；空闲补漏每 60 秒看一次，
+  // 到 idleMinutes 才真正查历史。只补「已 bootstrap 的白名单会话」，不绕过 privacy。
+  const historyIdleTimer = setInterval(() => {
+    try {
+      const conf = historyCatchUpConfig();
+      if (!conf.enabled || !conf.idleMinutes) return;
+      if (currentMode !== 'reserved2' || cfg.socialV2?.enabled === false || socialV2.paused) return;
+      if (snowlumaHealth.accountOnline !== true) return;
+      if (Date.now() - historyIdleLastAt < conf.idleMinutes * 60_000) return;
+      historyIdleLastAt = Date.now();
+      void runHistoryCatchUp('idle').then((result) => {
+        if (result?.incoming > 0) {
+          log(`[history] 空闲补漏：${result.incoming} 条错过消息已并入未读（${result.targets ?? 0} 个会话）`);
+        }
+      }).catch((error) => log(`[history] 空闲补漏异常：${error?.message ?? error}`));
+    } catch (error) {
+      log(`[history] 空闲补漏调度异常：${error?.message ?? error}`);
+    }
+  }, 60_000);
+  if (historyIdleTimer.unref) historyIdleTimer.unref();
 
   function setupSleepTimerV2(key) {
     if (cfg.socialV2?.enabled === false) return;

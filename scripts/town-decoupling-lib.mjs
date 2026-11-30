@@ -36,7 +36,7 @@ export const CORE_TOWN_ALLOW = {
     '(town?.cost ?? 0)',
     '(town?.tokens ?? 0)',
     '整段在 src/town-prompt.js',
-    'townPromptLine({ stellarDir: STELLAR_DIR, mode: townMode })',
+    'townPromptLine({ stellarDir: STELLAR_DIR, mode: townMode, promptDir: PROMPT_DIR })',
     // 2026-11-22 摸鱼日多给一句「时间给小镇」：整段仍在 town-prompt.js，这里只是把模式传进去
     '摸鱼日多给一句「时间给小镇」',
     "let townMode = 'normal'",
@@ -63,7 +63,30 @@ export const CORE_TOWN_ALLOW = {
     '整块在 src/town-tools.js 里',
     'scripts/town-remove.mjs 会列全',
     'registerTownTools(server, { dshHome, z, ownerOnlyError })',
-    'group / town'
+    'group / town',
+    // 2026-11-30 小镇规则改成按需文件：attachment 工具多一个 town 枚举
+    'drawing / files / memory / notepad / pdf / town',
+    'file="town" 是',
+    "z.enum(['stickers', 'snapshot', 'town'])",
+    "wanted !== 'town'",
+    "wanted === 'town'",
+    "'town.md'",
+    'town.enabled',
+    "if (!['stickers', 'snapshot', 'town'].includes(wanted))",
+    'file 只能是 stickers、snapshot 或 town。'
+  ],
+  'src/toolbox.js': [
+    "town: '鱼缸小镇：规则与近况文件、此刻/大厅/回顾/相册'",
+    'town: [',
+    'stellar_prompt_file(file="town")',
+    'stellar_town_now',
+    'fishbowl_town_go'
+  ],
+  'scripts/test-prompt-files.mjs': [
+    'town', 'town.md', 'townSrc', 'townGuideText', 'writeTownGuide'
+  ],
+  'scripts/test-toolbox.mjs': [
+    'town: /stellar_prompt_file'
   ],
   'plugins/stellar/lib/scheduler.js': [
     "import { createTownJobs } from './town-jobs.js'",
@@ -102,7 +125,8 @@ export const CORE_TOWN_ALLOW = {
     'townPlanDay',
     'town-prompt.js',
     '{ town: { enabled: false } }',
-    'town: { enabled: true }'
+    'town: { enabled: true }',
+    'townGuideText'
   ],
   'plugins/stellar/tools/lib/config.mjs': ['fishbowl-town/settings.json', 'town: { enabled:', '把 actions 改成 true'],
   // 素材包（2026-11-25）：日报/说说要读小镇存档与相册。读取逻辑在 src/town-kit.js（独占文件），

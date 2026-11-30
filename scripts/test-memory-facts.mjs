@@ -110,6 +110,20 @@ test('formatFactsForModel：owner 给三级，其他人只给 normal', () => {
   assert.equal(formatFactsForModel([], { audience: 'owner' }), '');
 });
 
+test('formatFactsForModel：超过 120 字的长内容不进唤醒，工具列表仍能看见', () => {
+  const longText = '请假模板：' + '离宣城或晚上外宿都要先 QQ 联系辅导员报备。'.repeat(8);
+  assert.ok(longText.length > 120);
+  const rows = [
+    { kind: 'birthday', kindLabel: '生日', text: '生日是1月1日', privacy: 'normal' },
+    { kind: 'note', kindLabel: '记事', text: longText, privacy: 'normal' },
+  ];
+  const model = formatFactsForModel(rows, { audience: 'owner' });
+  assert.match(model, /生日是1月1日/);
+  assert.doesNotMatch(model, /请假模板/);
+  const line = formatFactLine({ id: 9, kind: 'note', kindLabel: '记事', text: longText, privacy: 'normal', weight: 3 });
+  assert.match(line, /请假模板/);
+});
+
 test('formatFactLine 带 id / 隐私级 / 权重', () => {
   const row = listFacts({ ownerId: OWNER, db })[0];
   const line = formatFactLine(row);

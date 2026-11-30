@@ -27,16 +27,21 @@ import { clearNamedTunnel, ensureTunnel, resumeTunnel, setNamedTunnel, startTunn
 import { restartDsh, resumeRestartPolling, reconcileRestartState } from './lib/dsh.js'
 import { noteRemoteWrite, remoteWriteDecision } from './lib/remote-restart.js'
 import { ensureContacts, loadAllowPrivate, loadContacts, saveContacts, setContactAllow, syncContacts } from './lib/contacts.js'
-import { readChatAudit, readOutbox, seedOutboxFromToolCalls } from './lib/outbox.js'
+import { readChatAudit, readOutbox, readPendingOutbox, seedOutboxFromToolCalls } from './lib/outbox.js'
 import { contactIndex, nameForKey, relationFor } from './lib/people.js'
-import { readTaskState, sendOwnerCommand, setPaused, wakeOwner } from './lib/task.js'
+import { flushBridgeOutbox, readTaskState, sendOwnerCommand, setPaused, wakeOwner } from './lib/task.js'
 import { readRunMode, saveRunMode } from './lib/run-mode.js'
 import { powerStatus, savePowerPlan, sleepNow } from './lib/power-plan.js'
 import { buildWebImages, clearWebImages, deleteWebImage, webImageFile } from './lib/web-images.js'
 import { deleteFile as deleteCabinetFile, filePath as cabinetFilePath, listFiles as listCabinetFiles, saveFile as saveCabinetFile, saveStream as saveCabinetStream } from './lib/files.js'
 import { readVoicePanel, restoreVoicePanel, saveVoicePanel } from './lib/voice-style.js'
 import { readTypingWatch, typingHeadline } from './lib/typing-watch.js'
-import { buildMemoryDb, clearZoneNotes, deleteFact, deleteZoneNote, forgetMemory, listFacts, listFragments, listProfiles, listStyleRefs, listTopics, listZoneNotes, readTopicDetail, requestMemoryJob, runMemoryJob, saveFact, saveProfile, saveScene, setMemoryTier, setStyleRefEnabled } from './lib/memory-db.js'
+import { buildMemoryDb, clearZoneNotes, deleteFact, deleteZoneNote, feedbackRetrieval, forgetMemory, listFacts, listFragments, listProfiles, listStyleRefs, listTopics, listZoneNotes, readRetrievals, readTopicDetail, requestMemoryJob, runMemoryJob, saveFact, saveProfile, saveScene, setMemoryTier, setStyleRefEnabled } from './lib/memory-db.js'
+import { backupInfo, createBackup, listBackups, restoreBackup } from './lib/backup.js'
+import { buildContextBudget } from './lib/context-budget.js'
+import { listNotes, readNote } from './lib/notepad.js'
+import { buildToolHealth } from './lib/tool-health.js'
+import { checkForUpdate } from './lib/update-check.js'
 import { MANIFEST, servePublic } from './lib/static.js'
 import { logEvent, metricsSnapshot, recordRequest } from './lib/metrics.js'
 
@@ -566,8 +571,20 @@ const server = http.createServer(async (req, res) => {
         ...data,
         items: data.items.map(decorate),
         targets: data.targets.map(decorate),
+        pending: readPendingOutbox(),
         audit: readChatAudit({ limit: 30 })
       })
+    }
+    if (url.pathname === '/api/outbox/flush' && req.method === 'POST') {
+      if (!requireWrite(req, res)) return
+      try {
+        const r = await flushBridgeOutbox()
+        appendAudit('outbox-flush', { by: clientIp(req), sent: r.sent, left: r.left })
+        logLine(`outbox flush: sent=${r.sent} left=${r.left}`)
+        return sendJson(res, 200, { ...r, pending: readPendingOutbox() })
+      } catch (e) {
+        return sendJson(res, 502, { ok: false, message: String(e && e.message || e) })
+      }
     }
 
     // ── 状态控制：强制休眠 / 立即唤醒 / 主人快捷指令 ────────────────────────
@@ -712,6 +729,91 @@ const server = http.createServer(async (req, res) => {
       const scope = requestScope(req)
       return sendJson(res, 200, { ...buildMemoryDb(), canWrite: scope !== 'public' })
     }
+    if (url.pathname === '/api/memory-db/retrievals' && req.method === 'GET') {
+      return sendJson(res, 200, readRetrievals({
+        limit: numParam(url, 'limit', 1, 200, 30),
+        offset: numParam(url, 'offset', 0, 100000, 0),
+      }))
+    }
+    if (url.pathname === '/api/memory-db/retrieval-feedback' && req.method === 'POST') {
+      if (!requireWrite(req, res)) return
+      try {
+        const body = await readBody(req)
+        const r = feedbackRetrieval({ id: body.id, used: body.used === true })
+        if (r.ok) {
+          appendAudit('memory-retrieval-feedback', { id: r.id, used: r.used, by: clientIp(req) })
+          logLine('memory retrieval feedback #' + r.id + ' used=' + r.used)
+        }
+        return sendJson(res, r.ok ? 200 : 400, r)
+      } catch (e) {
+        return sendJson(res, 400, { ok: false, message: String(e && e.message || e) })
+      }
+    }
+    // ── 诊断：唤醒上下文预算 / 记事本只读 / 工具健康（P1）────────────────
+    if (url.pathname === '/api/context-budget' && req.method === 'GET') {
+      return sendJson(res, 200, buildContextBudget({ limit: numParam(url, 'limit', 5, 500, 120) }))
+    }
+    if (url.pathname === '/api/notepad' && req.method === 'GET') {
+      return sendJson(res, 200, listNotes())
+    }
+    if (url.pathname === '/api/notepad/note' && req.method === 'GET') {
+      return sendJson(res, 200, readNote(url.searchParams.get('id') || ''))
+    }
+    if (url.pathname === '/api/tool-health' && req.method === 'GET') {
+      return sendJson(res, 200, buildToolHealth({ days: numParam(url, 'days', 1, 30, 7), limit: numParam(url, 'limit', 5, 200, 60) }))
+    }
+    // ── 更新检查（P2，2026-11-30）：只读 GitHub Release，缓存 6 小时；不自动更新 ──
+    if (url.pathname === '/api/update-check' && req.method === 'GET') {
+      const scope = requestScope(req)
+      const force = url.searchParams.get('force') === '1' && scope !== 'public'
+      if (force && !requireWrite(req, res)) return
+      try {
+        const r = await checkForUpdate({ force })
+        return sendJson(res, 200, { ...r, canWrite: scope !== 'public' })
+      } catch (e) {
+        return sendJson(res, 200, { ok: false, current: '', latest: null, outdated: false, error: String(e && e.message || e), canWrite: scope !== 'public' })
+      }
+    }
+
+    // ── 备份 / 恢复（P0，2026-11-30）────────────────────────────────────
+    // 备份是 memory.db 的 VACUUM INTO + notepad 目录复制；恢复是逻辑恢复（不换文件），
+    // 因为桥接可能还开着库。恢复必须带 confirm=<备份名>，避免误点。
+    if (url.pathname === '/api/backup' && req.method === 'GET') {
+      const scope = requestScope(req)
+      return sendJson(res, 200, { ...backupInfo(), ...listBackups(), canWrite: scope !== 'public' })
+    }
+    if (url.pathname === '/api/backup/create' && req.method === 'POST') {
+      if (!requireWrite(req, res)) return
+      const body = await readBody(req)
+      try {
+        const r = createBackup({ by: 'panel:' + clientIp(req), keep: 20 })
+        if (!r.ok) return sendJson(res, 400, r)
+        appendAudit('backup-create', { name: r.name, bytes: r.bytes, by: clientIp(req) })
+        logLine('backup create ' + r.name + ' (' + r.bytes + ' B)')
+        return sendJson(res, 200, { ...r, ...listBackups() })
+      } catch (e) {
+        return sendJson(res, 500, { ok: false, message: String(e && e.message || e) })
+      }
+    }
+    if (url.pathname === '/api/backup/restore' && req.method === 'POST') {
+      if (!requireWrite(req, res)) return
+      const body = await readBody(req)
+      const name = String(body.name || '').trim()
+      if (!name) return sendJson(res, 400, { ok: false, message: '缺少备份名' })
+      if (String(body.confirm || '') !== name) {
+        return sendJson(res, 400, { ok: false, message: '要恢复得先确认：confirm 必须等于备份名' })
+      }
+      try {
+        const r = restoreBackup({ name, by: 'panel:' + clientIp(req) })
+        if (!r.ok) return sendJson(res, 400, r)
+        appendAudit('backup-restore', { name, by: clientIp(req) })
+        logLine('backup restore ' + name)
+        return sendJson(res, 200, r)
+      } catch (e) {
+        return sendJson(res, 500, { ok: false, message: String(e && e.message || e) })
+      }
+    }
+
     if (url.pathname === '/api/memory-db/topics') return sendJson(res, 200, listTopics({
       owner: url.searchParams.get('owner') || '',
       tier: url.searchParams.get('tier') || '',

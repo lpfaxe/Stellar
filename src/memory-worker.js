@@ -688,12 +688,17 @@ export function dreamDue({ now = Date.now(), db: conn, window: win } = {}) {
   const d = new Date(now);
   const hour = Number.isFinite(Number(win && win.hour)) ? Number(win.hour) : WINDOW_HOUR;
   const minute = Number.isFinite(Number(win && win.minute)) ? Number(win.minute) : WINDOW_MINUTE;
+  const today = ymd(now);
+  const prev = jobState('dream', { db });
+  // 已经做过就先说 done-today，再说时辰：凌晨手工/强制跑过一轮时，
+  // 回 too-early 会让人误以为还能再做一次（2026-11-30 审计在 00:20 抓到）。
+  if (prev && String(prev.state) === 'done' && String(prev.day_key || '') === today) {
+    return { due: false, reason: 'done-today', today };
+  }
   if (d.getHours() < hour) return { due: false, reason: 'too-early' };
   if (d.getHours() === hour && d.getMinutes() < minute) return { due: false, reason: 'too-early' };
   const backlog = dreamBacklog({ db, days: windowDays(win) });
   if (!backlog) return { due: false, reason: 'no-backlog' };
-  const today = ymd(now);
-  const prev = jobState('dream', { db });
   // 每天只做一次：06:30 之后当天的梦做完就停，白天新产生的话题留到明天（仍在 3 天窗口内）。
   // 失败/未完成不留这个门禁：20 分钟后重试，避免模型临时不可用就整天不再整理。
   if (prev && String(prev.state) === 'done' && String(prev.day_key || '') === today) {
@@ -908,11 +913,15 @@ export function runTick(opts = {}) {
   };
   let window = null;
   let review = null;
+  // 面板的「立即做梦」只该做梦，不能顺手把前天的复核也跑掉；反过来「复核前天」也不该
+  // 强制改写记忆页。force 保留为两者的总开关（旧的脚本/测试仍然这么传）。
+  const forceDream = opts.forceDream === undefined ? opts.force : opts.forceDream;
+  const forceReview = opts.forceReview === undefined ? opts.force : opts.forceReview;
   if (hasAsk) {
     // 先做梦、再复核：复核的 prune 依赖 dreamed_at 标记。做梦失败时复核仍可晋升，但 prune 会被
     // dreamBacklog 拦住（原文留着，下一轮再试）。情景维护放在最后（纯代码，不依赖模型）。
-    return Promise.resolve(runDream(opts))
-      .then((dream) => Promise.resolve(runReview(opts)).then((res) => ({ split, window: null, dream, review: res })))
+    return Promise.resolve(runDream({ ...opts, force: forceDream }))
+      .then((dream) => Promise.resolve(runReview({ ...opts, force: forceReview })).then((res) => ({ split, window: null, dream, review: res })))
       .then(withMaint)
       .catch((error) => withMaint({ split, window: null, dream: null, review: { ok: false, error: error && error.message ? error.message : String(error) } }));
   }

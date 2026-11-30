@@ -4,7 +4,7 @@
  * 历史回填：首次为空时从 stellar/state/tool-calls.jsonl 的 qq_send_message/qq_send_image 调用生成。 */
 import fs from 'node:fs'
 import path from 'node:path'
-import { OUTBOUND_FILE, REPO, CHAT_AUDIT } from './paths.js'
+import { OUTBOUND_FILE, OUTBOX_FILE, REPO, CHAT_AUDIT } from './paths.js'
 import { readJson, appendAudit } from './util.js'
 
 const TOOL_CALLS = path.join(REPO, 'state', 'tool-calls.jsonl')
@@ -78,6 +78,39 @@ function summariseTargets(items) {
     map.set(t, cur)
   }
   return [...map.values()].sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt))).slice(0, 40)
+}
+
+/** 桥接待发队列：连接失败后暂存、按退避补发。只读，不替桥接改状态。 */
+export function readPendingOutbox() {
+  let rows = []
+  try {
+    const raw = fs.readFileSync(OUTBOX_FILE, 'utf8')
+    const parsed = JSON.parse(raw)
+    if (Array.isArray(parsed)) rows = parsed
+  } catch {}
+  const now = Date.now()
+  const items = rows
+    .filter((e) => e && e.kind && e.id)
+    .map((e) => ({
+      hash: String(e.hash || ''),
+      kind: e.kind === 'group' ? 'group' : 'private',
+      target: String(e.id || ''),
+      text: String(e.text || '').slice(0, 500),
+      at: Number(e.at) || 0,
+      tries: Number(e.tries) || 0,
+      nextTryAt: Number(e.nextTryAt) || 0,
+      lastError: String(e.lastError || '').slice(0, 200)
+    }))
+    .sort((a, b) => (a.nextTryAt || a.at) - (b.nextTryAt || b.at))
+  const nextAt = items.reduce((min, e) => (e.nextTryAt && (!min || e.nextTryAt < min) ? e.nextTryAt : min), 0)
+  return {
+    ok: true,
+    count: items.length,
+    due: items.filter((e) => !e.nextTryAt || e.nextTryAt <= now).length,
+    nextAt,
+    items: items.slice(0, 100),
+    at: new Date().toISOString()
+  }
 }
 
 export function appendOutbox(entry) {

@@ -6,6 +6,11 @@ loadStatus().then(loadCapabilities).then(loadLog).then(loadReports).then(loadTod
   .then(function () { return window.loadBiliVideos ? loadBiliVideos() : null; })
   .then(function () { return window.loadWebImages ? loadWebImages() : null; })
   .then(function () { return window.loadFiles ? loadFiles() : null; })
+  .then(function () { return window.loadBackup ? loadBackup() : null; })
+  .then(function () { return window.loadBudget ? loadBudget() : null; })
+  .then(function () { return window.loadNotepad ? loadNotepad() : null; })
+  .then(function () { return window.loadToolHealth ? loadToolHealth() : null; })
+  .then(function () { return window.loadUpdateCheck ? loadUpdateCheck() : null; })
   .then(function () { return window.loadDailyTasks ? loadDailyTasks() : null; })
   .then(loadCost)
   .then(function () { return window.loadMemoryDb ? loadMemoryDb() : null; })
@@ -42,7 +47,12 @@ every(60000, loadDynamics);
 every(60000, function () { if (window.loadQzonePublic) loadQzonePublic(); });
 every(60000, function () { if (window.loadBiliVideos) loadBiliVideos(); });
 every(60000, function () { if (window.loadWebImages) loadWebImages(); });
-every(60000, function () { if (window.loadFiles) loadFiles(); });
+every(60000, function () { if (window.loadFiles) loadFiles(); })
+every(120000, function () { if (window.loadBackup) loadBackup(); })
+every(60000, function () { if (window.loadBudget) loadBudget(); })
+every(120000, function () { if (window.loadNotepad) loadNotepad(); })
+every(120000, function () { if (window.loadToolHealth) loadToolHealth(); });
+every(6 * 60 * 60 * 1000, function () { if (window.loadUpdateCheck) loadUpdateCheck(); });
 every(60000, function () { if (window.loadDailyTasks) loadDailyTasks(); });
 every(20000, function () { if (window.loadMemoryDb) loadMemoryDb(); });
 every(20000, loadLog);

@@ -56,6 +56,7 @@ export const MEMORY_REQUEST = path.join(SURF, 'state', 'memory-request.json')
 // 通讯录（对象侧写）、发件箱（她发出去的消息）与查岗审计
 export const FRIENDS_FILE = path.join(SURF, 'state', 'friends.json')
 export const OUTBOUND_FILE = path.join(SURF, 'state', 'outbound-messages.jsonl')
+export const OUTBOX_FILE = path.join(REPO, 'state', 'outbox.json')
 export const CHAT_AUDIT = path.join(SURF, 'state', 'chat-history-audit.jsonl')
 // 桥接 control console（本机回环 + x-console-token）
 export const BRIDGE_CONSOLE = 'http://127.0.0.1:3100'

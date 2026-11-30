@@ -1322,14 +1322,22 @@ export function factStats({ ownerId = '', db: conn } = {}) {
  *  · 'self'（她在群里/跟别人提这个人）：只给 normal；
  *  · 群聊里提到当前说话人时也走 'self'。
  */
+/**
+ * 能进唤醒提示的事实长度上限：超过它就不是「一句话事实」，而是模板/流程/整段设定，
+ * 该去记事本（stellar_notepad）按需读（2026-11-30 上下文瘦身）。
+ * MCP 写入端也用这个数拦，避免写进去却在唤醒里静默消失。
+ */
+export const MAX_FACT_IN_PROMPT = 120;
+
 export function formatFactsForModel(facts, { audience = 'self', maxChars = 360, who = '' } = {}) {
   const list = Array.isArray(facts) ? facts : [];
+  // 工具端 list 仍用 formatFactLine，能看到全部，不受这个上限影响。
   if (!list.length) return '';
   // 三种视角：owner=正在跟本人说话（三级全给）；self=群聊里只给可公开用的；
   // other=主人在问别人（别人的 private/secret 一律不进上下文，要看细节去面板）。
   // 为什么 other 比 owner 严：私事只对本人说，主人跨人问也一样 —— 否则「A 的生日」会被念出来。
   const allow = audience === 'owner' ? ['normal', 'private', 'secret'] : ['normal'];
-  const shown = list.filter((f) => allow.includes(f.privacy));
+  const shown = list.filter((f) => allow.includes(f.privacy) && String(f.text || '').length <= MAX_FACT_IN_PROMPT);
   if (!shown.length) return '';
   const head = who ? '［重要事实·' + who + '］' : '［重要事实］';
   const lines = [];
@@ -2110,11 +2118,20 @@ export function rankScenesForQuery(query, payload = {}, { limit = 3, related = 2
   // 稀有词比「今天/那个」值钱：先在这个人的情景集里算 df，再给每个查询词一个 IDF 权重。
   // 不查库、不读全局语料，所以同一条消息的耗时只跟情景数（≤120）有关。
   const docs = [];
+  const implicitTokens = new Map();
   for (const scene of scenes) {
     const fields = [scene.title, ...(Array.isArray(scene.cues) ? scene.cues : []), scene.summary, scene.pattern, scene.response_hint]
       .concat((scene.topic_titles || []).map((x) => x.title));
     const ss = sceneTokenSet(fields.join(' '));
-    if (ss.size) docs.push({ scene, ss });
+    // 隐式近邻只看线索/话题标题，没有线索才退回标题：摘要和模式里全是「他/聊天/今天」这类共用词，
+    // 标题又是没有空格的长串，按二元组切会切出「差报/销和」这种跨词噪声，把真正的重合稀释掉。
+    const coreText = [...(Array.isArray(scene.cues) ? scene.cues : []), ...(scene.topic_titles || []).map((x) => x.title)].join(' ');
+    const coreCues = sceneTokenSet(coreText);
+    const core = coreCues.size ? coreCues : sceneTokenSet(scene.title);
+    if (ss.size) {
+      docs.push({ scene, ss });
+      implicitTokens.set(String(scene.id), core);
+    }
   }
   const df = new Map();
   for (const tok of qs) {
@@ -2162,6 +2179,7 @@ export function rankScenesForQuery(query, payload = {}, { limit = 3, related = 2
   const hitIds = new Set(hits.map((h) => String(h.id)));
   const relatedOut = [];
   const seen = new Set(hitIds);
+  const maxRelated = Math.max(0, Number(related) || 0);
   for (const e of edges) {
     let src = null;
     let other = null;
@@ -2174,7 +2192,60 @@ export function rankScenesForQuery(query, payload = {}, { limit = 3, related = 2
     if (!target) continue;
     seen.add(other);
     relatedOut.push({ ...target, score: Math.round(src.score * 0.55 * (Number(e.weight) || 0.5) * 1000) / 1000, via: { sceneId: src.id, title: src.title, kind: e.kind, weight: Number(e.weight) || 0 } });
-    if (relatedOut.length >= Math.max(0, Number(related) || 0)) break;
+    if (relatedOut.length >= maxRelated) break;
+  }
+  // 轻量关联检索（P2）：没有显式边（或边不够）时，用标题/线索的词重合补一跳近邻。
+  // 只做纯内存的加权 Jaccard，不查库、不调模型；阈值偏高，宁可少给也不硬凑。
+  if (relatedOut.length < maxRelated) {
+    const sceneById = new Map(scenes.map((s) => [String(s.id), s]));
+    const df = new Map();
+    for (const toks of implicitTokens.values()) for (const tok of toks) df.set(tok, (df.get(tok) || 0) + 1);
+    const idf = (tok) => Math.log((docs.length + 1) / ((df.get(tok) || 0) + 1)) + 0.15;
+    const weightOf = (toks) => {
+      let sum = 0;
+      for (const tok of toks) sum += idf(tok);
+      return sum;
+    };
+    const scoredRelated = [];
+    for (const hit of hits) {
+      const a = implicitTokens.get(String(hit.id));
+      if (!a || !a.size) continue;
+      const aw = weightOf(a);
+      for (const target of scenes) {
+        const id = String(target.id);
+        if (seen.has(id) || hitIds.has(id)) continue;
+        const b = implicitTokens.get(id);
+        if (!b || !b.size) continue;
+        let sharedW = 0;
+        let sharedN = 0;
+        const shared = [];
+        for (const tok of a) {
+          if (!b.has(tok)) continue;
+          sharedN += 1;
+          sharedW += idf(tok);
+          if (shared.length < 3) shared.push(tok);
+        }
+        if (!sharedN) continue;
+        const bw = weightOf(b);
+        const sim = sharedW / Math.max(0.001, aw + bw - sharedW);
+        // 两个短标题只重合一个泛词（化学、考试）不算近邻；要么至少两个词，要么一个很稀有的词。
+        if (sim < 0.18 || !(sharedN >= 2 || sharedW >= 2.4)) continue;
+        scoredRelated.push({ target, src: hit, sim: Math.round(sim * 1000) / 1000, shared });
+      }
+    }
+    scoredRelated.sort((x, y) => y.sim - x.sim || Number(y.src.score || 0) - Number(x.src.score || 0));
+    for (const one of scoredRelated) {
+      const id = String(one.target.id);
+      if (seen.has(id)) continue;
+      if (!sceneById.has(id)) continue;
+      seen.add(id);
+      relatedOut.push({
+        ...one.target,
+        score: Math.round(one.src.score * 0.45 * one.sim * 1000) / 1000,
+        via: { sceneId: one.src.id, title: one.src.title, kind: 'implicit', weight: one.sim, shared: one.shared },
+      });
+      if (relatedOut.length >= maxRelated) break;
+    }
   }
   return { hits, related: relatedOut };
 }

@@ -80,11 +80,26 @@ test('MCP 侧只认令牌换来的身份，读不到别人的快照', () => {
   assert.match(seg, /startsWith\(base\)/, '要有前缀越界校验');
 });
 
-test('预设里声明了唯一的例外工具，并指向两个文件', () => {
-  assert.match(presetSource, /唯一的例外是 stellar_prompt_file/);
+test('预设里声明了模型侧三个例外工具，并指向附件文件', () => {
+  assert.match(presetSource, /模型侧只有三类明确例外/);
+  assert.match(presetSource, /stellar_prompt_file（只读提示词附件/);
+  assert.match(presetSource, /stellar_toolbox/);
+  assert.match(presetSource, /stellar_notepad/);
   assert.match(presetSource, /stellar_prompt_file\(file="snapshot"\)/);
   assert.match(presetSource, /stellar_prompt_file\(file="stickers"\)/);
   assert.match(presetSource, /先读它/);
+});
+
+test('小镇规则也走按需文件，不在唤醒里背整段', () => {
+  const i = mcpSource.indexOf("'stellar_prompt_file'");
+  const seg = mcpSource.slice(i, i + 4200);
+  assert.match(seg, /z\.enum\(\['stickers', 'snapshot', 'town'\]\)/, 'file 枚举要含 town');
+  assert.match(mcpSource, /PROMPT_ATTACHMENT_FILES = \{ stickers: 'stickers\.md', town: 'town\.md' \}/, 'town 映射到 town.md');
+  const bridge = bridgeSource;
+  assert.match(bridge, /promptDir: PROMPT_DIR/, '桥接要把 promptDir 传给小镇提示');
+  const townSrc = read('src/town-prompt.js');
+  assert.match(townSrc, /export function townGuideText/, '要有完整规则/近况的纯函数');
+  assert.match(townSrc, /writeTownGuide/, '传入 promptDir 时要落盘');
 });
 
 test('话题只留最新的：45 分钟算旧、6 小时不再当进行中、最多 5 条', () => {

@@ -436,6 +436,10 @@ body.is-stopped .appbar { border-bottom-color:#5e232b; box-shadow:0 1px 0 #7f2a3
 .ob-text { white-space:pre-wrap; word-break:break-word; line-height:1.55; }
 .ob-img { font-size:11px; margin-top:3px; word-break:break-all; }
 .ob-foot { padding:8px 11px; font-size:12px; }
+.ob-pending { margin-top:12px; padding:10px 11px 2px; border:1px solid var(--line); border-radius:12px; background:rgba(124,147,255,.045); }
+.ob-pending h3 { margin:0; font-size:14px; }
+.ob-pending .outbox-list { margin-top:8px; background:var(--card); }
+.ob-pending-item { border-left:2px solid var(--warn); }
 
 .mem-list { display:flex; flex-direction:column; gap:1px; margin-top:9px; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
 .mem-row { display:flex; gap:9px; align-items:center; padding:8px 10px; border-bottom:1px solid var(--line); }
@@ -1457,6 +1461,10 @@ button.ghost.on { border-color:var(--accent); color:var(--accent-ink); }
 .mdb-scene-quotes-head { font-size:11px; color:var(--faint); letter-spacing:.04em; }
 .mdb-scene-quote { margin:0; padding:7px 10px; background:var(--card); border-left:2px solid var(--accent); border-radius:0 7px 7px 0; font-size:12px; line-height:1.65; color:var(--text-2); white-space:pre-wrap; word-break:break-word; }
 .mdb-scene-quote span { display:inline-block; margin-right:6px; color:var(--faint); font-size:11px; }
+.mdb-retr { border-left:2px solid var(--line); }
+.mdb-retr.on { border-left-color: var(--ok); }
+.mdb-retr-meta { display:flex; flex-wrap:wrap; gap:6px 14px; margin:7px 0; font-size:12px; color:var(--muted); }
+.mdb-retr-foot { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .mdb-scene-foot { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .mdb-scene-form { margin-bottom:12px; border-color:var(--accent); }
 .mdb-scene-form label { display:flex; flex-direction:column; gap:4px; font-size:11px; color:var(--faint); }
@@ -2104,3 +2112,86 @@ button.act.danger:hover {
 .mdb-region-nums, .mdb-scene-meters b, .memdb-topic-meta,
 .memdb-page-meta, .mdb-scene-foot .muted { font-variant-numeric:tabular-nums; }
 .mdb-scene-foot .muted { font-family:var(--mono); font-size:10.5px; letter-spacing:0; }
+
+
+
+/* 备份与恢复：一份一份列出来，时间/大小/是否含记事本一眼能看到 */
+.backup-list { display:flex; flex-direction:column; gap:8px; margin-top:10px; }
+.backup-item {
+  display:flex; align-items:center; gap:12px; justify-content:space-between;
+  padding:10px 12px; border:1px solid var(--line); border-radius:10px;
+  background:rgba(255,255,255,.015);
+}
+.backup-main { min-width:0; }
+.backup-main b { display:block; font-size:12.5px; letter-spacing:.01em; font-variant-numeric:tabular-nums; }
+.backup-meta { color:var(--muted); font-size:11.5px; margin-top:3px; font-variant-numeric:tabular-nums; }
+.backup-item .danger { flex:none; }
+#backupMeta { font-size:11.5px; margin-top:8px; word-break:break-all; }
+@media (max-width:680px) {
+  .backup-item { align-items:flex-start; }
+  .backup-item .danger { padding:5px 12px; }
+}
+
+
+/* 诊断三卡：上下文预算 / 记事本 / 工具健康（P1） */
+.budget-stats, .health-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-top:10px; }
+.budget-stat, .health-stat {
+  padding:10px 12px; border:1px solid var(--line); border-radius:10px;
+  background:rgba(255,255,255,.015); min-width:0;
+}
+.budget-label, .health-label { display:block; color:var(--muted); font-size:11px; }
+.budget-stat b, .health-stat b { display:block; font-size:17px; margin-top:3px; font-variant-numeric:tabular-nums; letter-spacing:-.01em; }
+.budget-sub, .health-sub { display:block; color:var(--muted); font-size:11px; margin-top:2px; }
+.budget-layers { display:flex; flex-direction:column; gap:6px; margin-top:12px; }
+.budget-layer { display:grid; grid-template-columns:88px minmax(0,1fr) 54px; align-items:center; gap:8px; }
+.budget-layer-name { color:var(--muted); font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.budget-bar { display:block; height:7px; border-radius:99px; background:linear-gradient(90deg, rgba(124,147,255,.85), rgba(156,123,255,.7)); min-width:2px; }
+.budget-layer b { text-align:right; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
+.budget-recent { font-size:11px; margin-top:10px; line-height:1.6; }
+.notepad-list { display:flex; flex-direction:column; gap:6px; margin-top:10px; }
+.notepad-item {
+  display:block; width:100%; text-align:left; cursor:pointer;
+  border:1px solid var(--line); border-radius:10px; background:rgba(255,255,255,.015);
+  padding:9px 11px; color:var(--fg); font:inherit;
+}
+.notepad-item:hover { border-color:var(--accent); background:rgba(124,147,255,.06); }
+.notepad-title { display:block; font-size:12.5px; font-weight:600; }
+.notepad-meta { display:block; color:var(--muted); font-size:11px; margin-top:3px; font-variant-numeric:tabular-nums; }
+.notepad-body { margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
+.notepad-body h3 { margin:0 0 3px; font-size:13px; }
+.notepad-text { margin:8px 0 0; white-space:pre-wrap; word-break:break-word; font-size:12px; line-height:1.75; color:var(--fg); background:rgba(0,0,0,.18); border:1px solid var(--line); border-radius:8px; padding:10px 12px; max-height:360px; overflow:auto; }
+.health-table { margin-top:12px; display:flex; flex-direction:column; gap:4px; }
+.health-row { display:grid; grid-template-columns:minmax(0,2.2fr) 48px 58px 46px; gap:8px; align-items:center; padding:6px 2px; font-size:11.5px; border-bottom:1px solid rgba(255,255,255,.04); }
+.health-head { color:var(--muted); font-size:10.5px; border-bottom-color:var(--line); }
+.health-row > span:nth-child(n+2) { text-align:right; font-variant-numeric:tabular-nums; }
+.health-tool { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:var(--mono); font-size:10.5px; }
+.health-error { grid-column:1 / -1; color:var(--bad); font-size:10.5px; line-height:1.5; padding:2px 0 5px; word-break:break-word; }
+.health-errors { margin-top:12px; display:flex; flex-direction:column; gap:8px; }
+.health-err-row { border:1px solid var(--line); border-radius:9px; padding:8px 10px; background:rgba(232,125,125,.035); }
+.health-err-row p { margin:4px 0 0; color:var(--muted); font-size:10.5px; line-height:1.6; word-break:break-word; }
+
+/* 做梦运维（P2，2026-11-30） */
+.memdb-dream { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; padding:7px 10px; border:1px solid var(--line-soft); border-radius:8px; background:rgba(124,147,255,.045); }
+.memdb-dream b { font-size:12px; font-weight:500; color:var(--text-2); }
+.memdb-dream .msg { flex-basis:100%; }
+
+/* 版本 / 更新检查（P2，2026-11-30） */
+.update-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:14px 0 12px; }
+.update-cell { border:1px solid var(--line-soft); border-radius:10px; background:var(--card-2); padding:12px 14px; display:flex; flex-direction:column; gap:3px; }
+.update-cell span { color:var(--muted); font-size:11px; }
+.update-cell b { font-size:22px; font-weight:600; letter-spacing:.02em; font-variant-numeric:tabular-nums; }
+.update-cell small { color:var(--faint); font-size:10.5px; }
+.update-status { margin:0 0 12px; line-height:1.6; }
+.update-status.ok { color:var(--ok); }
+.update-status.hot { color:var(--warn); }
+.update-status.bad { color:var(--bad); }
+.button-link { display:inline-flex; align-items:center; justify-content:center; min-height:34px; padding:0 13px; border:1px solid var(--line); border-radius:9px; color:var(--text-2); text-decoration:none; font-size:12.5px; background:transparent; }
+.button-link:hover { color:var(--text); border-color:var(--accent-line); background:var(--accent-soft); }
+.update-notes { margin:7px 0 0; max-height:280px; overflow:auto; white-space:pre-wrap; word-break:break-word; font:11.5px/1.7 var(--mono, monospace); color:var(--text-2); background:rgba(0,0,0,.18); border:1px solid var(--line-soft); border-radius:8px; padding:10px 12px; }
+@media (max-width:680px) {
+  .update-grid { grid-template-columns:1fr; }
+  .budget-stats, .health-stats { grid-template-columns:1fr 1fr; }
+  .budget-stats > :first-child, .health-stats > :first-child { grid-column:1 / -1; }
+  .budget-layer { grid-template-columns:74px minmax(0,1fr) 46px; }
+  .health-row { grid-template-columns:minmax(0,1.8fr) 40px 48px 38px; }
+}

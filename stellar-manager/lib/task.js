@@ -66,6 +66,12 @@ export async function wakeOwner() {
   return { ok: true, key: data.key || ('private:' + owner), reason: data.reason || '' }
 }
 
+/** 立即补发桥接出站队列（面板「待发消息 → 立即补发」）。 */
+export async function flushBridgeOutbox() {
+  const data = await bridgeApi('/api/console/outbox/flush', { method: 'POST', body: {} })
+  return { ok: true, sent: Number(data.sent) || 0, retried: Number(data.retried) || 0, dropped: Number(data.dropped) || 0, left: Number(data.left) || 0, stats: data.stats || null }
+}
+
 /** 以主人身份注入一句话（不出现在主人手机上，直接进入她的会话）。 */
 export async function sendOwnerCommand(text) {
   const t = String(text || '').trim()

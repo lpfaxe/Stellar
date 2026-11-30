@@ -75,16 +75,33 @@ function mdbRenderMeta(d) {
       (j.lastError ? '<span class="msg bad">' + mdbEsc(String(j.lastError).slice(0, 80)) + '</span>' : '') + '</div>';
   }).join('');
   var queued = (d.queued || []).map(function (q) {
+    var label = q.job === 'profile' ? '侧写生成' : (q.job === 'dream' ? '做梦' : '前天复核');
     return '<div class="memdb-job"><span class="memdb-state"></span><b>' +
-      mdbEsc(q.job === 'profile' ? '侧写生成' : '前天复核') + ' 已排队</b>' +
+      mdbEsc(label) + ' 已排队</b>' +
       '<span class="muted small">' + mdbClock(q.at) + ' · 她那边每 10 分钟检查一次</span></div>';
   }).join('');
+  var dream = d.dream;
+  var dreamBox = '';
+  if (dream) {
+    var dl = dream.last;
+    var bits = [];
+    bits.push('最近三天还有 ' + (dream.backlog || 0) + ' 条原文等着做梦');
+    if ((dream.undreamed || 0) > (dream.backlog || 0)) bits.push('更早的未整理 ' + (dream.undreamed || 0) + ' 条');
+    if (dl) {
+      bits.push('上次 ' + mdbClock(dl.lastRunAt) + ' · ' + (dl.state || '—'));
+      if (dl.stats && dl.stats.topics) bits.push('整理 ' + dl.stats.topics + ' 个话题 / ' + (dl.stats.pages || 0) + ' 页');
+    } else {
+      bits.push('还没跑过');
+    }
+    dreamBox = '<div class="memdb-dream"><b>做梦</b><span class="muted small">' + mdbEsc(bits.join(' · ')) + '</span>' +
+      (dl && dl.state === 'failed' && dl.lastError ? '<span class="msg bad">' + mdbEsc(String(dl.lastError).slice(0, 80)) + '</span>' : '') + '</div>';
+  }
   var trash = (d.trash || []).length
     ? '<div class="memdb-trash"><b>忘记的备份</b><span class="muted small">' + (d.trash || []).length + ' 份 · 最近 ' + mdbEsc((d.trash[0] || {}).name || '') + ' · ' + mdbSize((d.trash[0] || {}).bytes) + '</span></div>'
     : '';
   box.innerHTML =
     '<div class="memdb-meta-row"><span class="muted small">' + mdbEsc(info.name || info.role || '') + ' · ' + mdbSize(info.bytes) + '</span>' +
-    '<span class="muted small">更新于 ' + mdbClock(info.mtime) + '</span></div>' +
+    '<span class="muted small">更新于 ' + mdbClock(info.mtime) + '</span></div>' + dreamBox +
     '<div class="memdb-jobs">' + (queued + jobs || '<div class="muted small">后台作业还没跑过。</div>') + '</div>' + trash;
 }
 
@@ -197,6 +214,34 @@ function mdbRenderScenes(d) {
       (quotes ? '<div class="mdb-scene-quotes"><div class="mdb-scene-quotes-head">她记得的原话</div>' + quotes + '</div>' : '') +
       '<div class="mdb-scene-foot">' + (MEMDB.canWrite ? '<button class="ghost small scene-edit" data-id="' + mdbEsc(s.id) + '">编辑</button>' : '') +
       '<span class="muted small">' + mdbEsc(s.id) + '</span></div></article>';
+  }).join('');
+}
+
+function mdbRenderRetrievals(d) {
+  var box = el('mdbRetrievals');
+  if (!box) return;
+  var r = (d && d.retrievals) || {};
+  var items = r.items || [];
+  if (el('mdbRetrStats')) {
+    el('mdbRetrStats').textContent = (r.total || 0) + ' 条 · 用上 ' + (r.used || 0) + ' · 总分 ' + mdbNum(r.credit, 2);
+  }
+  if (!items.length) {
+    box.innerHTML = '<div class="empty">还没有召回记录。她每次被唤醒、翻到情景时才会写台账；没有记录不代表记忆没生效，只代表还没翻到情景。</div>';
+    return;
+  }
+  box.innerHTML = items.map(function (it) {
+    var used = it.used ? '<span class="pill on">用上了</span>' : '<span class="pill">未确认</span>';
+    var action = MEMDB.canWrite
+      ? '<button class="ghost small retr-mark" data-id="' + it.id + '" data-used="' + (it.used ? '0' : '1') + '">' + (it.used ? '撤销' : '标记用上') + '</button>'
+      : '';
+    return '<article class="memdb-page mdb-retr' + (it.used ? ' on' : '') + '">' +
+      '<div class="memdb-page-head"><b>' + mdbEsc(it.title || '（没标题）') + '</b>' + used +
+      '<span class="muted small">' + mdbEsc(it.source || '') + ' · ' + mdbClock(it.at) + '</span></div>' +
+      '<div class="mdb-retr-meta"><span>第 ' + (it.rank || 0) + ' 位</span><span>分 ' + mdbNum(it.score, 2) + '</span>' +
+      '<span>激活 ' + mdbNum(it.activation, 2) + '</span>' +
+      (it.ownerLabel ? '<span>' + mdbEsc(it.ownerLabel) + '</span>' : '') + '</div>' +
+      '<div class="mdb-retr-foot"><span class="muted small">' + mdbEsc(it.sceneId || '') + '</span>' + action + '</div>' +
+      '</article>';
   }).join('');
 }
 
@@ -341,11 +386,14 @@ function loadMemoryDb() {
     mdbFillRegionSelect(d);
     mdbRenderPages(d);
     mdbRenderScenes(d);
+    mdbRenderRetrievals(d);
     mdbRenderZones(d);
     var b = el('mdbSplit');
     if (b) b.disabled = !MEMDB.canWrite;
     var b2 = el('mdbReview');
     if (b2) b2.disabled = !MEMDB.canWrite;
+    var bd = el('mdbDream');
+    if (bd) bd.disabled = !MEMDB.canWrite;
     var b3 = el('pfGenerate');
     if (b3) b3.disabled = !MEMDB.canWrite;
     var note = el('mdbNote');
@@ -600,6 +648,27 @@ if (el('mdbTabs')) el('mdbTabs').addEventListener('click', function (ev) {
   var btn = ev.target.closest('.mdb-tab');
   if (btn) mdbSetPane(btn.getAttribute('data-pane'));
 });
+if (el('mdbRetrievals')) el('mdbRetrievals').addEventListener('click', function (ev) {
+  var btn = ev.target.closest('.retr-mark');
+  if (!btn) return;
+  btn.disabled = true;
+  api('/api/memory-db/retrieval-feedback', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: Number(btn.getAttribute('data-id')), used: btn.getAttribute('data-used') === '1' })
+  }).then(function (r) {
+    if (r && r.ok) {
+      mdbMsg('mdbRetrMsg', r.used ? '记下了：这次算用上' : '已撤销', true);
+      loadMemoryDb();
+    } else {
+      mdbMsg('mdbRetrMsg', (r && r.message) || '没改成', false);
+      btn.disabled = false;
+    }
+  }).catch(function (e) {
+    mdbMsg('mdbRetrMsg', '改失败：' + e.message, false);
+    btn.disabled = false;
+  });
+});
 if (el('mdbRegions')) el('mdbRegions').addEventListener('click', function (ev) {
   var card = ev.target.closest('.mdb-region');
   if (!card) return;
@@ -629,6 +698,19 @@ if (el('mdbReview')) el('mdbReview').onclick = function () {
     .then(function (d) {
       if (!d.ok) throw new Error(d.message || '排队失败');
       mdbMsg('mdbMsg', '已排队：她那边每 10 分钟检查一次，跑完这一行会显示上次结果', true);
+      loadMemoryDb();
+    })
+    .catch(function (e) { mdbMsg('mdbMsg', '排队失败：' + e.message, false); })
+    .finally(function () { b.disabled = !MEMDB.canWrite; });
+};
+if (el('mdbDream')) el('mdbDream').onclick = function () {
+  var b = el('mdbDream');
+  b.disabled = true;
+  mdbMsg('mdbMsg', '排队中…');
+  api('/api/memory-db/run', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ job: 'dream' }) })
+    .then(function (d) {
+      if (!d.ok) throw new Error(d.message || '排队失败');
+      mdbMsg('mdbMsg', '已排队：她那边每 10 分钟检查一次，只跑做梦，不跟着复核', true);
       loadMemoryDb();
     })
     .catch(function (e) { mdbMsg('mdbMsg', '排队失败：' + e.message, false); })

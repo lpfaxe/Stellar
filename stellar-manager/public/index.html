@@ -294,6 +294,7 @@
         <button id="mdbRefresh" class="ghost small">刷新</button>
         <button id="mdbSplit" class="ghost small">立即切分</button>
         <button id="mdbReview" class="ghost small" title="把前天的条目交给模型判一遍：值得的升成重要，其余清掉">复核前天</button>
+        <button id="mdbDream" class="ghost small" title="只跑做梦：读最近三天还没整理的原话，改写记忆页 / 标题 / 零碎">立即做梦</button>
         <span class="msg" id="mdbMsg"></span>
       </div>
     </div>
@@ -305,6 +306,7 @@
       <button class="mdb-tab" data-pane="topics" role="tab" aria-selected="false">话题</button>
       <button class="mdb-tab" data-pane="pages" role="tab" aria-selected="false">记忆页</button>
       <button class="mdb-tab" data-pane="scenes" role="tab" aria-selected="false">情景</button>
+      <button class="mdb-tab" data-pane="retrievals" role="tab" aria-selected="false">召回</button>
       <button class="mdb-tab" data-pane="frags" role="tab" aria-selected="false">零碎</button>
       <button class="mdb-tab" data-pane="facts" role="tab" aria-selected="false">事实</button>
       <button class="mdb-tab" data-pane="zones" role="tab" aria-selected="false">见闻</button>
@@ -415,6 +417,14 @@
           </div>
         </div>
         <div id="mdbScenes" class="memdb-list"><span class="muted">读取中…</span></div>
+      </div>
+
+      <div class="mdb-pane" id="mdbPane-retrievals" role="tabpanel" hidden>
+        <div class="mdb-section-head">
+          <div><b>召回台账</b><span>唤醒时她翻到过哪些情景；用没用上由你确认，正反馈会小幅提高激活度</span></div>
+          <div class="mdb-actions"><span id="mdbRetrStats" class="pill">—</span><span class="msg" id="mdbRetrMsg"></span></div>
+        </div>
+        <div id="mdbRetrievals" class="memdb-list"><span class="muted">读取中…</span></div>
       </div>
 
       <div class="mdb-pane" id="mdbPane-frags" role="tabpanel" hidden>
@@ -566,6 +576,53 @@
     <p class="muted cookie-guard" id="cookieGuardLine"></p>
   </section>
 
+  <section class="card" id="backupCard" data-tab="ops">
+    <h2>备份与恢复 <span class="hint">记忆库 + 记事本</span></h2>
+    <p class="muted">备份是某个时刻的完整快照：记忆库（VACUUM INTO，含原话、话题、记忆页、情景、召回台账）和记事本目录。恢复会覆盖当前这两样，记事本旧目录会先改名留底；恢复后桥接不用重启，下一轮读到的就是备份里的内容。</p>
+    <div class="row wrap">
+      <button id="backupNow" class="primary">现在备份</button>
+      <button id="backupRefresh" class="ghost">刷新</button>
+      <span class="msg" id="backupMsg"></span>
+    </div>
+    <div id="backupMeta" class="muted">读取中…</div>
+    <div id="backupList" class="backup-list">加载中…</div>
+  </section>
+
+  <section class="card" id="budgetCard" data-tab="ops">
+    <h2>唤醒上下文 <span class="hint">每次醒来带了多少字</span></h2>
+    <p class="muted">桥接每次唤醒她都会记一条：基础提示、角色、记忆目录、消息快照各占多少。这里只看不量，不改提示词。</p>
+    <div class="row wrap">
+      <button id="budgetRefresh" class="ghost">刷新</button>
+      <span class="msg" id="budgetMsg"></span>
+    </div>
+    <div id="budgetStats" class="budget-stats"><span class="muted">读取中…</span></div>
+    <div id="budgetLayers" class="budget-layers"></div>
+    <div id="budgetRecent" class="muted budget-recent"></div>
+  </section>
+
+  <section class="card" id="notepadCard" data-tab="ops">
+    <h2>记事本 <span class="hint">只读 · 她写的东西</span></h2>
+    <p class="muted">她主动记下的模板、清单、待办草稿。控制台只列和读，不在这里改，避免和她的工具各写一套。</p>
+    <div class="row wrap">
+      <button id="notepadRefresh" class="ghost">刷新</button>
+      <span class="msg" id="notepadMsg"></span>
+    </div>
+    <div id="notepadList" class="notepad-list"><span class="muted">读取中…</span></div>
+    <div id="notepadBody" class="notepad-body" hidden></div>
+  </section>
+
+  <section class="card" id="toolHealthCard" data-tab="ops">
+    <h2>工具健康 <span class="hint">最近 7 天调用与失败</span></h2>
+    <p class="muted">只统计真实的失败；白名单拒绝、等待观察、重复收尾这类工具自己的守卫单独算，不混进「坏了」。</p>
+    <div class="row wrap">
+      <button id="healthRefresh" class="ghost">刷新</button>
+      <span class="msg" id="healthMsg"></span>
+    </div>
+    <div id="healthStats" class="health-stats"><span class="muted">读取中…</span></div>
+    <div id="healthTools" class="health-table"></div>
+    <div id="healthErrors" class="health-errors"></div>
+  </section>
+
   <section class="card" id="opsCard" data-tab="ops">
     <h2>运行数据 <span class="hint">调度 · 词汇本 · 表情包 · 日志；记忆在「记忆」页</span></h2>
     <div class="tabs" id="opsTabs">
@@ -686,6 +743,14 @@
       <datalist id="obTargets"></datalist>
       <button id="obRefresh" class="ghost">刷新</button>
       <span class="msg" id="obMsg"></span>
+    </div>
+    <div class="ob-pending">
+      <div class="row wrap">
+        <h3>待补发 <span class="hint" id="obPendingMeta">读队列…</span></h3>
+        <button id="obFlush" class="ghost">立刻补发</button>
+        <span class="msg" id="obPendingMsg"></span>
+      </div>
+      <div id="obPendingList" class="outbox-list"><span class="muted">读取中…</span></div>
     </div>
     <div id="obList" class="outbox-list"><span class="muted">读取中…</span></div>
     <div class="row pager">
@@ -816,6 +881,24 @@
       <span class="msg" id="voiceMsg"></span>
     </div>
   </section>
+  <section class="card" id="updateCard" data-tab="settings">
+    <h2>版本 <span class="hint">只检查，不自动更新</span></h2>
+    <p class="muted">从 GitHub 上这个项目的 Release 读最新版本，结果缓存 6 小时。看到新版本也不会自己下载；要更新还是按发布页的步骤来。</p>
+    <div class="update-grid">
+      <div class="update-cell"><span>当前版本</span><b id="updateCurrent">—</b><small id="updateSource"></small></div>
+      <div class="update-cell"><span>最新版本</span><b id="updateLatest">—</b><small id="updateChecked"></small></div>
+    </div>
+    <p id="updateStatus" class="muted">读取中…</p>
+    <div class="row wrap">
+      <button id="updateCheck" class="ghost">检查更新</button>
+      <a id="updateOpen" class="button-link" href="https://github.com/lpfaxe/Stellar/releases" target="_blank" rel="noopener">打开 Release 页</a>
+      <span class="msg" id="updateMsg"></span>
+    </div>
+    <details class="fold" id="updateNotesWrap" hidden>
+      <summary>这次更新了什么</summary>
+      <pre class="update-notes" id="updateNotes"></pre>
+    </details>
+  </section>
   <!-- 2026-11-22 主人要求关闭：参考库（style_slice）不再注入，面板这块隐藏（DOM 留着方便回滚） -->
   <section class="card" id="styleCard" data-tab="settings" hidden>
     <h2>参考库 <span class="hint">已停用</span></h2>
@@ -915,6 +998,11 @@
 <script src="/js/log.js"></script>
 <script src="/js/ops.js"></script>
 <script src="/js/files.js"></script>
+<script src="/js/backup.js"></script>
+<script src="/js/budget.js"></script>
+<script src="/js/notepad.js"></script>
+<script src="/js/tool-health.js"></script>
+<script src="/js/update-check.js"></script>
 <script src="/js/boot.js"></script>
 </body>
 </html>

@@ -7,9 +7,7 @@
 //   2) config() 的模式叠加**只覆盖有值的键** —— 写成 {videoTargetPerDay: undefined}
 //      会把用户配置里的值抹掉（PITFALLS #314）；
 //   3) 摸鱼日的小镇次数 ≥ 4、唤醒提示多一句「时间给小镇」，平常日没有这句。
-// 真跑配置读取用的是沙箱 DSH_HOME（不碰真实的 bili.config.json / run-mode.json）。
-// 发布版差异：小镇默认关（必须显式打开才给提示），所以第 4 段自己造两个临时目录，
-// 一个开着、一个关着，不依赖仓库根有没有 bili.config.json。
+// 真跑配置读取用的是沙箱 DSH_HOME（不碰主人真实的 bili.config.json / run-mode.json）。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -84,13 +82,18 @@ ok(!/runModeNow\(\) === 'idle' \? 1 : want/.test(townJobs), '不再把 idle 压�
 
 // ── 4. 唤醒提示：摸鱼日多一句 ────────────────────────────────────────────
 const tp = await load(path.join(root, 'src', 'town-prompt.js'));
+// 发布版默认关：这里自己造一个显式打开的小镇目录，不依赖仓库根有没有配置。
 const onDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stellar-idle-on-'));
 fs.writeFileSync(path.join(onDir, 'bili.config.json'), JSON.stringify({ town: { enabled: true } }), 'utf8');
 const idleLine = tp.townPromptLine({ stellarDir: onDir, mode: 'idle' });
 const normalLine = tp.townPromptLine({ stellarDir: onDir, mode: 'normal' });
-ok(idleLine.includes('摸鱼日'), 'idle 的唤醒提示带「摸鱼日」');
+ok(idleLine.includes('【小镇】') && !idleLine.includes('摸鱼日'), 'idle 的唤醒指针不带整句');
 ok(!normalLine.includes('摸鱼日'), 'normal 的唤醒提示不带这句');
-ok(idleLine.length > normalLine.length && idleLine.length - normalLine.length < 200, '只多一句（差值 < 200 字）');
+const idleGuide = tp.townGuideText({ stellarDir: onDir, mode: 'idle' });
+const normalGuide = tp.townGuideText({ stellarDir: onDir, mode: 'normal' });
+ok(idleGuide.includes('摸鱼日'), 'idle 的按需文件带「摸鱼日」');
+ok(!normalGuide.includes('摸鱼日'), 'normal 的按需文件不带这句');
+ok(idleGuide.length > normalGuide.length && idleGuide.length - normalGuide.length < 200, '只多一句（差值 < 200 字）');
 const offDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stellar-idle-off-'));
 fs.writeFileSync(path.join(offDir, 'bili.config.json'), JSON.stringify({ town: { enabled: false } }), 'utf8');
 ok(tp.townPromptLine({ stellarDir: offDir, mode: 'idle' }) === '', '小镇关着时一行都不注入');
