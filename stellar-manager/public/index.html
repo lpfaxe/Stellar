@@ -222,6 +222,29 @@
       文件<b>不会被自动塞进她的上下文</b>——你用不着担心白花 token；只有你提到某个文件、或她要答复时，
       她自己用 <code>stellar_file_list</code> 查名字、<code>stellar_file_read</code> 读那一份。</p>
   </section>
+  <section class="card" id="biliLoginCard" data-tab="her">
+    <h2>B站账号 <span class="hint">扫码登录她的号 · 显示现在连没连上</span></h2>
+    <div class="row wrap">
+      <button id="biliLoginScan" class="primary small">扫码登录</button>
+      <button id="biliLoginVerify" class="ghost small">核查连接</button>
+      <span id="biliLoginMsg" class="msg"></span>
+    </div>
+    <div class="bili-login-head">
+      <span class="bili-login-dot off" id="biliLoginDot"></span>
+      <div class="bili-login-copy">
+        <b id="biliLoginLabel">读取中…</b>
+        <p id="biliLoginSub">正在看她有没有连上 B站</p>
+      </div>
+    </div>
+    <div class="bili-qr-box hide" id="biliQrBox">
+      <img id="biliQrImg" alt="B站登录二维码" width="180" height="180">
+      <div class="bili-qr-copy">
+        <b>用 B站 手机客户端扫码</b>
+        <p id="biliQrStatus" class="muted small">二维码加载中…</p>
+        <button id="biliQrCancel" class="ghost small">取消</button>
+      </div>
+    </div>
+  </section>
   <section class="card" id="bvCard" data-tab="her">
     <h2>今天刷的 B站视频 <span class="hint">她看了什么 · 封面和标题原样留在这里</span></h2>
     <div class="row wrap">
@@ -578,11 +601,15 @@
 
   <section class="card" id="backupCard" data-tab="ops">
     <h2>备份与恢复 <span class="hint">记忆库 + 记事本</span></h2>
-    <p class="muted">备份是某个时刻的完整快照：记忆库（VACUUM INTO，含原话、话题、记忆页、情景、召回台账）和记事本目录。恢复会覆盖当前这两样，记事本旧目录会先改名留底；恢复后桥接不用重启，下一轮读到的就是备份里的内容。</p>
+    <p class="muted">备份是某个时刻的完整快照：记忆库（VACUUM INTO，含原话、话题、记忆页、情景、召回台账）和记事本目录。自动备份每天只保留最新一份，前一天的自动删除；手动备份另存，最多 20 份。恢复会覆盖当前这两样，记事本旧目录会先改名留底；恢复后桥接不用重启，下一轮读到的就是备份里的内容。</p>
     <div class="row wrap">
-      <button id="backupNow" class="primary">现在备份</button>
+      <button id="backupNow" class="primary">保存今天的备份</button>
       <button id="backupRefresh" class="ghost">刷新</button>
       <span class="msg" id="backupMsg"></span>
+    </div>
+    <div class="row wrap backup-auto">
+      <label class="check"><input type="checkbox" id="backupAutoEnabled"> 每天自动备份（只留最新一份）</label>
+      <span id="backupAutoHint" class="muted">读取中…</span>
     </div>
     <div id="backupMeta" class="muted">读取中…</div>
     <div id="backupList" class="backup-list">加载中…</div>
@@ -979,6 +1006,7 @@
 <script src="/js/daily-plan.js"></script>
   <script src="/js/qzone-public.js"></script>
 <script src="/js/bili-videos.js"></script>
+<script src="/js/bili-login.js"></script>
 <script src="/js/cost.js"></script>
 <script src="/js/her-state.js"></script>
   <script src="/js/memory-db.js"></script>

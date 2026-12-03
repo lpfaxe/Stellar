@@ -167,6 +167,59 @@ function buildTasks() {
   watch.detail = '本周 ' + weekVideos + (weeklyMax > 0 ? ' / ' + weeklyMax : '') + (weeklyMax > 0 && weekVideos >= weeklyMax ? '（额度用完了）' : '')
   out.push(watch)
 
+  // ②b 前沿 AI / DSH 插件：每天先选题，再看，再挑一条给主人发 B站卡片
+  const focusCfg = cfg.focus || {}
+  const focusFile = path.join(dir || '', 'focus-picks.json')
+  const focusRaw = readJson(focusFile, null)
+  const focusPicks = focusRaw && focusRaw.day === day && Array.isArray(focusRaw.picks)
+    ? focusRaw.picks.filter(function (p) { return p && p.bv })
+    : []
+  const ft = task('bili-focus', '前沿 AI / DSH 插件', '每天看 3 条，挑一条发主人 B站卡片')
+  ft.where = 'focus-picks.json'
+  if (focusCfg.enabled === false) {
+    ft.state = 'off'
+    ft.detail = '已关闭'
+  } else if (!focusPicks.length) {
+    ft.state = 'pending'
+    ft.detail = '今天还没选题（调度器会先跑 focus）'
+  } else {
+    const focusNeed = Math.max(1, Math.min(num(focusCfg.perDay, 3) || 3, focusPicks.length))
+    const pickBvs = {}
+    for (const p of focusPicks) pickBvs[String(p.bv)] = 1
+    const focusWatchRows = readLines(path.join(dir || '', 'watch-history.jsonl')).filter(function (r) {
+      return r && localDay(r.at) === day && pickBvs[String(r.bvid || '')]
+    })
+    const watchedBvs = {}
+    let focusLast = ''
+    for (const r of focusWatchRows) {
+      watchedBvs[String(r.bvid)] = 1
+      if (String(r.at || '') > focusLast) focusLast = String(r.at || '')
+    }
+    const shareStore = readJson(path.join(SURF, 'state', 'bili-share.json'), null)
+    const shareItems = shareStore && shareStore.day === day && Array.isArray(shareStore.items) ? shareStore.items : []
+    const ownerQQ = String((bridge && bridge.ownerQQ) || '')
+    const sharedBvs = {}
+    let shareLast = ''
+    for (const r of shareItems) {
+      if (!r || String(r.uin || '') !== ownerQQ) continue
+      const bv = String(r.bvid || '')
+      if (!pickBvs[bv]) continue
+      sharedBvs[bv] = 1
+      const at = Number(r.at) || 0
+      if (at > 0) {
+        const iso = new Date(at).toISOString()
+        if (iso > shareLast) shareLast = iso
+      }
+    }
+    const watched = Object.keys(watchedBvs).length
+    const shared = Object.keys(sharedBvs).length
+    ft.progress = { have: watched, need: focusNeed, unit: '条' }
+    ft.state = watched >= focusNeed && shared > 0 ? 'done' : (watched > 0 || shared > 0 ? 'partial' : 'pending')
+    ft.at = focusLast || shareLast
+    ft.detail = '看 ' + watched + '/' + focusNeed + ' 条 · ' + (shared > 0 ? '已发主人卡片 ' + shared + ' 条' : (ownerQQ ? '还没发主人卡片' : '主人 QQ 没配，没法核对分享'))
+  }
+  out.push(ft)
+
   // ③ 四类动态（8 / 12 / 16 / 20 四个时段各一条）
   const dynCfg = (cfg.dynamics && cfg.dynamics.kinds) || {}
   const daily = readJson(path.join(dir || '', 'daily-dynamic.json'), {}) || {}

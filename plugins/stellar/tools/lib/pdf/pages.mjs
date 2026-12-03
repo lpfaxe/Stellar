@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { PdfError } from './errors.mjs';
 import { tidyLine } from './parse.mjs';
+import { loadOcrConfig, ocrWithDeepSeek } from '../deepseek-ocr.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PS_EXE = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
@@ -93,6 +94,85 @@ function readJsonIfAny(file) {
   }
 }
 
+// 官方 OCR 一次识别整份文件，按文件指纹缓存成一份 JSON；内存里再按 key 复用 Promise，
+// 避免同一轮读多页时重复上传同一份 PDF。
+const officialDocCache = new Map();
+
+function officialCacheFile(stateDir, key) {
+  return path.join(pdfCacheDir(stateDir, key), 'deepseek-ocr.json');
+}
+
+function normalizeOfficialDoc(raw) {
+  if (!raw || raw.version !== 1 || !Array.isArray(raw.pages)) return null;
+  const pages = raw.pages
+    .filter((p) => p && Number.isFinite(Number(p.page)))
+    .map((p) => ({
+      page: Number(p.page),
+      text: String(p.text || ''),
+      incomplete: Boolean(p.incomplete),
+      finishReason: String(p.finishReason || ''),
+      blocks: Array.isArray(p.blocks) ? p.blocks : []
+    }));
+  if (!pages.length) return null;
+  return { ...raw, pages, byPage: new Map(pages.map((p) => [p.page, p])) };
+}
+
+async function officialDocument(entry, { stateDir } = {}) {
+  const cfg = loadOcrConfig();
+  // 同一份 PDF 可能先按 text、再按 rich 读，缓存键必须带 purpose，否则 rich 会拿到纯文字缓存。
+  const cacheKey = entry.key + '|' + cfg.purpose;
+  const cached = officialDocCache.get(cacheKey);
+  if (cached) return cached;
+  const load = (async () => {
+    const cacheFile = stateDir ? officialCacheFile(stateDir, entry.key) : '';
+    if (cacheFile) {
+      const fromDisk = normalizeOfficialDoc(readJsonIfAny(cacheFile));
+      if (fromDisk && (!fromDisk.purpose || fromDisk.purpose === cfg.purpose)) return fromDisk;
+    }
+    const r = await ocrWithDeepSeek(entry.filePath, { config: { ...cfg, provider: 'deepseek' }, provider: 'deepseek' });
+    if (!r.ok) {
+      throw new PdfError(
+        r.code || 'PDF_OCR_FAILED',
+        '官方 OCR 失败：' + (r.note || '未知原因'),
+        '稍后重试；或把 config.json 的 ocr.provider 改回 local 用系统 OCR'
+      );
+    }
+    const payload = {
+      version: 1,
+      provider: 'deepseek',
+      createdAt: new Date().toISOString(),
+      pageCount: Number(r.pageCount) || r.pages.length,
+      purpose: r.purpose || '',
+      usage: r.usage || null,
+      pages: r.pages.map((p) => ({
+        page: p.page,
+        text: p.text,
+        incomplete: Boolean(p.incomplete),
+        finishReason: p.finishReason || '',
+        blocks: Array.isArray(p.blocks) ? p.blocks : []
+      }))
+    };
+    if (cacheFile) await writeAtomic(cacheFile, JSON.stringify(payload));
+    return normalizeOfficialDoc(payload);
+  })();
+  officialDocCache.set(cacheKey, load);
+  try {
+    return await load;
+  } catch (error) {
+    officialDocCache.delete(cacheKey);
+    throw error;
+  }
+}
+
+async function officialPage(entry, page, { stateDir } = {}) {
+  const doc = await officialDocument(entry, { stateDir });
+  const found = doc.byPage.get(Number(page));
+  if (!found) {
+    throw new PdfError('PDF_OCR_PAGE_MISSING', '官方 OCR 没返回第 ' + page + ' 页', '确认页码在 1–' + (doc.pageCount || '?') + ' 之间');
+  }
+  return { page: Number(page), text: found.text, source: 'deepseek', provider: 'deepseek', incomplete: found.incomplete };
+}
+
 /**
  * OCR 一段页范围，返回 { pages:[{page,width,height,lines}], pageCount }。
  * 注意：PowerShell 常以 0xC0000005 结束，判输出文件，不判 exit code。
@@ -137,12 +217,23 @@ function textFromContent(content) {
   return rows.map((r) => tidyLine(r.items.sort((a, b) => a.x - b.x).map((i) => i.str).join(''))).filter(Boolean).join('\n');
 }
 
-/** 读一页的文字；有文字层用 pdfjs，扫描页用 OCR。结果缓存在 state/pdf-cache/<key>/。 */
-export async function readPageText(entry, page, { stateDir, forceOcr = false } = {}) {
+/**
+ * 读一页的文字；有文字层用 pdfjs，扫描页用 OCR。结果缓存在 state/pdf-cache/<key>/。
+ * ocrProvider：local（默认）/ auto（本地失败回退官方）/ deepseek（强制官方）。
+ * forceOcr 用于「明知道有文字层也要重新 OCR」——单次对比官方 OCR 时用。
+ */
+export async function readPageText(entry, page, { stateDir, forceOcr = false, ocrProvider = '' } = {}) {
+  const cfg = loadOcrConfig();
+  const raw = String(ocrProvider || cfg.provider || 'local').trim().toLowerCase();
+  const provider = ['local', 'auto', 'deepseek'].includes(raw) ? raw : 'local';
   const dir = pdfCacheDir(stateDir, entry.key);
   const textFile = pageFile(dir, page, '.txt');
-  if (!forceOcr) {
-    try { if (fs.existsSync(textFile)) return { page, text: fs.readFileSync(textFile, 'utf8'), source: 'cache' }; } catch {}
+  if (!forceOcr && provider !== 'deepseek') {
+    try { if (fs.existsSync(textFile)) return { page, text: fs.readFileSync(textFile, 'utf8'), source: 'cache', provider: 'local' }; } catch {}
+  }
+  if (provider === 'deepseek') {
+    const official = await officialPage(entry, page, { stateDir });
+    return { page, text: official.text, source: 'deepseek', provider: 'deepseek', incomplete: official.incomplete };
   }
   let text = '';
   let source = 'text';
@@ -155,21 +246,32 @@ export async function readPageText(entry, page, { stateDir, forceOcr = false } =
     }
   }
   if (text.replace(/\s/g, '').length < 40) {
-    const ocr = await ocrPage(entry.filePath, page, { width: 1700 });
-    text = (ocr.lines || []).map((l) => tidyLine(l.text)).filter(Boolean).join('\n');
-    source = 'ocr';
+    let localError = null;
+    try {
+      const ocr = await ocrPage(entry.filePath, page, { width: 1700 });
+      text = (ocr.lines || []).map((l) => tidyLine(l.text)).filter(Boolean).join('\n');
+      source = 'ocr';
+    } catch (error) {
+      localError = error;
+      text = '';
+    }
+    if ((!text.trim() || localError) && provider === 'auto') {
+      const official = await officialPage(entry, page, { stateDir });
+      return { page, text: official.text, source: 'deepseek', provider: 'deepseek', incomplete: official.incomplete };
+    }
+    if (localError && !text.trim()) throw localError;
   }
   await writeAtomic(textFile, text);
-  return { page, text, source };
+  return { page, text, source, provider: 'local' };
 }
 
 export async function cachePageText(stateDir, key, page, text) {
   await writeAtomic(pageFile(pdfCacheDir(stateDir, key), page, '.txt'), text);
 }
 
-export async function readPagesText(entry, pages, { stateDir } = {}) {
+export async function readPagesText(entry, pages, { stateDir, forceOcr = false, ocrProvider = '' } = {}) {
   const out = [];
-  for (const page of pages) out.push(await readPageText(entry, page, { stateDir }));
+  for (const page of pages) out.push(await readPageText(entry, page, { stateDir, forceOcr, ocrProvider }));
   return out;
 }
 

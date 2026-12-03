@@ -12,6 +12,7 @@ import zlib from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ocrAvailable, ocrFile } from './ocr.mjs';
+import { loadOcrConfig, officialOcrEnabled } from './deepseek-ocr.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // pdfjs 有两处来源：打包进 vendor 的那份，以及仓库根 node_modules 里的正式依赖。
@@ -513,7 +514,8 @@ export async function extractDocument(opts = {}) {
       case 'pdf': {
         ({ text, meta } = await pdfToText(buffer, { maxPages: opts.maxPages }));
         const pages = Number(meta?.readPages) || 1;
-        if (needsOcr(text, pages) && ocrAvailable()) {
+        const ocrCfg = loadOcrConfig();
+        if (needsOcr(text, pages) && (ocrAvailable() || officialOcrEnabled(ocrCfg))) {
           let srcPath = opts.filePath;
           let tmpOcrDir = null;
           if (!srcPath) {
@@ -528,8 +530,11 @@ export async function extractDocument(opts = {}) {
           if (tmpOcrDir) { try { await fsp.rm(tmpOcrDir, { recursive: true, force: true }); } catch {} }
           if (ocr.ok && ocr.text) {
             text = ocr.text;
-            meta = { ...meta, ocr: true, ocrPages: ocr.pages, ocrMs: ocr.ms };
-            note = '（扫描件：文字是系统 OCR 认出来的，个别字可能认错）';
+            const provider = ocr.provider === 'deepseek' ? 'deepseek' : 'local';
+            meta = { ...meta, ocr: true, ocrProvider: provider, ocrPages: ocr.pages, ocrMs: ocr.ms };
+            note = provider === 'deepseek'
+              ? '（扫描件：文字由 DeepSeek 官方 OCR 认出来，个别字可能认错）'
+              : '（扫描件：文字是系统 OCR 认出来的，个别字可能认错）';
           } else {
             note = '（这个 PDF 没有文字层，OCR 也没认出字：' + (ocr.note || '未知原因') + '）';
           }

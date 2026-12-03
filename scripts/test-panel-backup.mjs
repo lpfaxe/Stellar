@@ -90,6 +90,63 @@ ok(still === '备份前的话题', '拒绝后当前库原样', still);
 const badName = mod.restoreBackup({ name: '../' + made.name, by: 'test' });
 ok(badName.ok === false, '备份名不能穿目录', JSON.stringify(badName));
 
+// 每日自动备份：开启后到点做一份，当天只做一次；关掉后下一次不再做。
+const autoOn = mod.setAutoBackup({ enabled: true, at: '00:00', by: 'test' });
+ok(autoOn.enabled === true && autoOn.nextAt, '自动备份能开启', JSON.stringify(autoOn));
+const autoMade = mod.runAutoBackupIfDue({ now: new Date() });
+ok(autoMade.created === true && String(autoMade.name).indexOf('memory-auto-') === 0, '到点自动备份一份', JSON.stringify(autoMade));
+ok(fs.existsSync(path.join(surf, 'backups', autoMade.name, 'meta.json')), '自动备份有 meta.json');
+const autoMeta = JSON.parse(fs.readFileSync(path.join(surf, 'backups', autoMade.name, 'meta.json'), 'utf8'));
+ok(autoMeta.auto === true && autoMeta.by === 'auto', '自动备份在 meta 里标了 auto');
+const autoAgain = mod.runAutoBackupIfDue({ now: new Date() });
+ok(autoAgain.skipped === 'done', '同一天第二次跳过', JSON.stringify(autoAgain));
+
+// 自动备份只留最新一份：新的一份做成后，旧的 auto 删掉；手动备份不受影响。
+const manualKept = mod.createBackup({ by: 'test', keep: 10 });
+ok(manualKept.ok === true, '手动备份能另存一份', JSON.stringify(manualKept));
+const auto2 = mod.createBackup({ by: 'auto' });
+ok(auto2.ok === true && auto2.name !== autoMade.name, '新自动备份不会和旧备份撞名', JSON.stringify(auto2));
+const autoNames = mod.listBackups().items.filter((x) => x.auto).map((x) => x.name);
+ok(autoNames.length === 1 && autoNames[0] === auto2.name, '自动备份只剩最新一份', autoNames.join(','));
+ok(!fs.existsSync(path.join(surf, 'backups', autoMade.name)), '前一天的自动备份已删除');
+ok(fs.existsSync(path.join(surf, 'backups', manualKept.name)), '手动备份没有被自动轮转删掉');
+
+const autoOff = mod.setAutoBackup({ enabled: false, by: 'test' });
+ok(autoOff.enabled === false, '自动备份能关掉', JSON.stringify(autoOff));
+const autoOffRun = mod.runAutoBackupIfDue({ now: new Date(Date.now() + 86400000) });
+ok(autoOffRun.skipped === 'disabled', '关掉后到点也不做', JSON.stringify(autoOffRun));
+
+// 删除：正常删、重复删、穿目录、没有 meta 的目录都要挡住。
+const del = mod.deleteBackup({ name: made.name, by: 'test' });
+ok(del.ok === true && del.name === made.name, '删除备份成功', JSON.stringify(del));
+ok(!fs.existsSync(path.join(surf, 'backups', made.name)), '删除后目录真的没了');
+const delAgain = mod.deleteBackup({ name: made.name, by: 'test' });
+ok(delAgain.ok === false, '重复删除失败');
+const delBad = mod.deleteBackup({ name: '../' + autoMade.name, by: 'test' });
+ok(delBad.ok === false, '删除也要挡住穿目录');
+const delColon = mod.deleteBackup({ name: 'C:memory-auto', by: 'test' });
+ok(delColon.ok === false, '删除也要挡住盘符名');
+fs.mkdirSync(path.join(surf, 'backups', 'not-a-backup'), { recursive: true });
+const delNoMeta = mod.deleteBackup({ name: 'not-a-backup', by: 'test' });
+ok(delNoMeta.ok === false, '没有 meta.json 的目录不删');
+fs.rmSync(path.join(surf, 'backups', 'not-a-backup'), { recursive: true, force: true });
+
+// 面板接线：开关、删除按钮、两个新接口、自动检查定时器都要真的在。
+const panelRoot = path.join(ROOT, '..', 'stellar-manager');
+const htmlSrc = fs.readFileSync(path.join(panelRoot, 'public', 'index.html'), 'utf8');
+const bkSrc = fs.readFileSync(path.join(panelRoot, 'public', 'js', 'backup.js'), 'utf8');
+const cssSrc = fs.readFileSync(path.join(panelRoot, 'public', 'style.css'), 'utf8');
+const serverSrc = fs.readFileSync(path.join(panelRoot, 'server.mjs'), 'utf8');
+ok(htmlSrc.includes('id="backupAutoEnabled"') && htmlSrc.includes('id="backupAutoHint"'), '面板有自动备份开关');
+ok(htmlSrc.includes('保存今天的备份') && htmlSrc.includes('只留最新一份'), '面板写明手动当天备份 + 自动只留一份');
+ok(bkSrc.includes('/api/backup/delete') && bkSrc.includes('bkDelete'), '面板删除按钮接了接口');
+ok(bkSrc.includes('bkDelCheck') && bkSrc.includes('bkConfirmDelete') && bkSrc.includes('startedAt'), '删除是 3 秒倒计时 + 勾选确认');
+ok(!bkSrc.includes('要删除请输入备份名'), '删除不再要求输入备份名');
+ok(bkSrc.includes('/api/backup/auto') && bkSrc.includes('bkSetAuto'), '面板开关接了接口');
+ok(cssSrc.includes('.backup-actions') && cssSrc.includes('.backup-badge') && cssSrc.includes('.backup-del-confirm'), '面板有删除/自动标记/行内确认样式');
+ok(serverSrc.includes("url.pathname === '/api/backup/delete'") && serverSrc.includes("url.pathname === '/api/backup/auto'"), '服务端有两个新接口');
+ok(serverSrc.includes('tickBackupAuto') && serverSrc.includes('runAutoBackupIfDue'), '服务端有自动备份定时检查');
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(bad ? '\n' + bad + ' FAILED' : '\n0 FAILED');
 process.exitCode = bad ? 1 : 0;

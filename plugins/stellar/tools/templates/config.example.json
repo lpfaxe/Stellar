@@ -91,6 +91,14 @@
     "maxWakesPerDay": 1,
     "minGapMin": 20
   },
+  "_focus_readme": "每天前沿 AI / DSH 插件选题：perDay 1~5；needPerTopic 每个主题至少几条；maxAgeDays 过滤太旧的视频",
+  "focus": {
+    "enabled": true,
+    "perDay": 3,
+    "needPerTopic": 1,
+    "aiMaxAgeDays": 60,
+    "dshMaxAgeDays": 120
+  },
   "agent": {
     "sandbox": "danger-full-access"
   },

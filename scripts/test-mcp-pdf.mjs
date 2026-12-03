@@ -32,6 +32,10 @@ try {
     const p = tool.inputSchema?.properties || {};
     for (const k of ['chapter', 'page', 'pages', 'figure', 'maxChars']) assert.ok(p[k], k);
   });
+  await check('ocr 三档可选', () => {
+    const en = tool.inputSchema?.properties?.ocr?.enum || [];
+    assert.deepEqual(en.sort(), ['auto', 'deepseek', 'local']);
+  });
   const bad = await client.callTool({ name: 'stellar_pdf', arguments: { key: 'private:0000000000', action: 'outline' } });
   await check('非主人空参数返回可行动错误', () => {
     assert.equal(bad.isError, true);
@@ -42,5 +46,5 @@ try {
 } finally {
   try { await client.close(); } catch {}
 }
-console.log('\n' + pass + '/4 PASS');
-if (pass !== 4) process.exitCode = 1;
+console.log('\n' + pass + '/5 PASS');
+if (pass !== 5) process.exitCode = 1;

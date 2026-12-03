@@ -55,7 +55,7 @@ export async function outlinePdf({ filePath, stateDir } = {}) {
 /**
  * 读一章（或指定页/页范围）。返回文字 + 下一批页码；单次最多 40 页 / maxChars 字。
  */
-export async function readPdf({ filePath, chapter, page, fromPage, toPage, maxChars, stateDir } = {}) {
+export async function readPdf({ filePath, chapter, page, fromPage, toPage, maxChars, stateDir, ocrProvider = '', forceOcr = false } = {}) {
   const entry = await openPdf(filePath);
   const index = await buildIndex(entry, { stateDir });
   let start = 0;
@@ -80,8 +80,10 @@ export async function readPdf({ filePath, chapter, page, fromPage, toPage, maxCh
   let chars = 0;
   let nextPage = 0;
   let last = start;
+  let officialPages = 0;
   for (let p = start; p <= end; p += 1) {
-    const r = await readPageText(entry, p, { stateDir });
+    const r = await readPageText(entry, p, { stateDir, forceOcr, ocrProvider });
+    if (r.source === 'deepseek') officialPages += 1;
     let text = String(r.text || '').trim();
     if (!text) text = '（这一页没认到文字，可能是纯图或版式特殊）';
     const block = '【' + pageLabel(index, p) + '】\n' + text;
@@ -101,7 +103,9 @@ export async function readPdf({ filePath, chapter, page, fromPage, toPage, maxCh
     chars,
     text: parts.join('\n\n'),
     nextPage: nextPage || (last < end ? last + 1 : 0),
-    truncated: Boolean(nextPage)
+    truncated: Boolean(nextPage),
+    ocrProvider: officialPages ? 'deepseek' : 'local',
+    officialPages
   };
 }
 

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadOcrConfig, ocrWithDeepSeek } from './deepseek-ocr.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(HERE, 'ocr-pdf.ps1');
@@ -46,9 +47,14 @@ export function parseOcrOutput(raw) {
   return { ok: Boolean(cleaned), pages, text: cleaned, error: cleaned ? '' : '认不出文字' };
 }
 
-export function ocrFile(filePath, { width = 2200, maxPages = 30, timeoutMs = 120000 } = {}) {
+function localOcrFile(filePath, { width = 2200, maxPages = 30, timeoutMs = 120000 } = {}) {
   const started = Date.now();
-  if (!ocrAvailable()) return { ok: false, text: '', pages: 0, ms: 0, note: '这台机器没有可用的 Windows OCR' };
+  if (!ocrAvailable()) {
+    return {
+      ok: false, text: '', pages: 0, ms: 0, provider: 'local',
+      note: '这台机器没有可用的 Windows OCR'
+    };
+  }
   const dir = fs.mkdtempSync(path.join(tmpRoot(), 'stellar-ocr-'));
   const outPath = path.join(dir, 'out.txt');
   try {
@@ -69,12 +75,58 @@ export function ocrFile(filePath, { width = 2200, maxPages = 30, timeoutMs = 120
         : (/AggregateException|Wait|IAsyncOperation/.test(String(run.stderr || ''))
           ? 'OCR 打不开这个文件（路径或格式）'
           : (String(run.stderr || '').trim().split(/\r?\n/)[0] || 'OCR 没有输出'));
-      return { ok: false, text: '', pages: 0, ms: Date.now() - started, note: reason.slice(0, 200) };
+      return { ok: false, text: '', pages: 0, ms: Date.now() - started, note: reason.slice(0, 200), provider: 'local' };
     }
     const parsed = parseOcrOutput(raw);
     const note = parsed.ok ? '' : parsed.error;
-    return { ok: parsed.ok, text: parsed.text, pages: parsed.pages, ms: Date.now() - started, note };
+    return { ok: parsed.ok, text: parsed.text, pages: parsed.pages, ms: Date.now() - started, note, provider: 'local' };
   } finally {
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch { }
   }
+}
+
+function mapOfficialResult(official) {
+  const pages = Array.isArray(official.pages) ? official.pages : [];
+  const incomplete = pages.filter((p) => p.incomplete).map((p) => p.page);
+  let note = official.note || '';
+  if (!note && incomplete.length) {
+    note = '官方 OCR 有 ' + incomplete.length + ' 页被截断（finish_reason=length）：' + incomplete.slice(0, 8).join('、') + (incomplete.length > 8 ? '…' : '');
+  }
+  return {
+    ok: Boolean(official.ok && official.text),
+    text: official.text || '',
+    pages: Number(official.pageCount) || pages.length,
+    ms: Number(official.ms) || 0,
+    note,
+    provider: 'deepseek',
+    pageTexts: pages.map((p) => ({ page: p.page, text: p.text, incomplete: p.incomplete })),
+    usage: official.usage || null
+  };
+}
+
+/**
+ * 读一个文件的文字。默认走 Windows OCR；ocr.provider 可以设成：
+ * - local：只用 Windows OCR（默认，文件不出本机）；
+ * - auto：先本地，本地失败/不可用才回退官方；
+ * - deepseek：直接用官方 OCR（文件会发给 DeepSeek）。
+ * opts.provider 可以覆盖配置（测试/单次调用用）。
+ */
+export async function ocrFile(filePath, { width = 2200, maxPages = 30, timeoutMs = 120000, provider = '' } = {}) {
+  const started = Date.now();
+  const cfg = loadOcrConfig();
+  const chosen = String(provider || cfg.provider || 'local').trim().toLowerCase();
+  if (chosen === 'deepseek') {
+    const official = await ocrWithDeepSeek(filePath, { config: { ...cfg, provider: 'deepseek' }, provider: 'deepseek' });
+    return mapOfficialResult(official);
+  }
+  const local = localOcrFile(filePath, { width, maxPages, timeoutMs });
+  if (local.ok || chosen !== 'auto') return local;
+  const official = await ocrWithDeepSeek(filePath, { config: { ...cfg, provider: 'deepseek' }, provider: 'deepseek' });
+  if (official.ok) return mapOfficialResult(official);
+  return {
+    ...local,
+    ms: Date.now() - started,
+    note: (local.note ? local.note + '；' : '') + '官方 OCR 也没成功：' + (official.note || official.code || '未知原因'),
+    officialCode: official.code || ''
+  };
 }

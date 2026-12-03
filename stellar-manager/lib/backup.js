@@ -13,10 +13,28 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { SURF } from './paths.js'
 import { memoryDbInfo } from './memory-db.js'
+import { atomicWriteJson, readJson, todayKey } from './util.js'
 
 const BACKUPS = path.join(SURF, 'backups')
 const NOTEPAD = path.join(SURF, 'notepad')
+const AUTO_FILE = path.join(SURF, 'state', 'backup-auto.json')
 const MAX_BACKUPS = 20
+const AUTO_AT = '07:00'
+const AUTO_MAX_ATTEMPTS = 3
+const AUTO_DEFAULT = Object.freeze({
+  version: 1,
+  enabled: true,
+  at: AUTO_AT,
+  lastDay: '',
+  lastAt: '',
+  lastAttemptDay: '',
+  lastAttemptAt: '',
+  attempts: 0,
+  lastResult: '',
+  lastError: '',
+  updatedAt: '',
+  updatedBy: ''
+})
 const TABLES = [
   'memory_scene_quote', 'memory_scene_edge', 'memory_topic_scene', 'memory_retrieval_log',
   'memory_page_history', 'memory_title_history', 'memory_page', 'memory_subject', 'memory_region',
@@ -55,6 +73,112 @@ function copyDir(from, to) {
   fs.cpSync(from, to, { recursive: true, force: true, errorOnExist: false })
 }
 
+function isAutoBy(by) { return String(by || '').startsWith('auto') }
+
+function normalizeAuto(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {}
+  const at = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(r.at || '').trim()) ? String(r.at).trim() : AUTO_AT
+  return {
+    ...AUTO_DEFAULT,
+    enabled: r.enabled !== false,
+    at,
+    lastDay: /^\d{4}-\d{2}-\d{2}$/.test(String(r.lastDay || '')) ? String(r.lastDay) : '',
+    lastAt: typeof r.lastAt === 'string' ? r.lastAt : '',
+    lastAttemptDay: /^\d{4}-\d{2}-\d{2}$/.test(String(r.lastAttemptDay || '')) ? String(r.lastAttemptDay) : '',
+    lastAttemptAt: typeof r.lastAttemptAt === 'string' ? r.lastAttemptAt : '',
+    attempts: Math.max(0, Math.min(AUTO_MAX_ATTEMPTS, Number(r.attempts) || 0)),
+    lastResult: r.lastResult === 'ok' || r.lastResult === 'fail' ? r.lastResult : '',
+    lastError: typeof r.lastError === 'string' ? r.lastError.slice(0, 300) : '',
+    updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : '',
+    updatedBy: typeof r.updatedBy === 'string' ? r.updatedBy : ''
+  }
+}
+
+function nextAutoAt(at, now = new Date()) {
+  const [h, m] = String(at || AUTO_AT).split(':').map(Number)
+  const d = new Date(now.getTime())
+  d.setHours(h, m, 0, 0)
+  if (d.getTime() <= now.getTime()) d.setDate(d.getDate() + 1)
+  return d.toISOString()
+}
+
+export function readAutoBackup() {
+  return normalizeAuto(readJson(AUTO_FILE, AUTO_DEFAULT))
+}
+
+export function autoBackupStatus(now = new Date()) {
+  const auto = readAutoBackup()
+  return { ok: true, ...auto, nextAt: auto.enabled ? nextAutoAt(auto.at, now) : null }
+}
+
+export function setAutoBackup({ enabled, at, by = 'panel' } = {}) {
+  if (typeof enabled !== 'boolean') throw new Error('enabled 必须是 true 或 false')
+  const current = readAutoBackup()
+  const patch = { enabled, updatedAt: new Date().toISOString(), updatedBy: String(by) }
+  if (at !== undefined) patch.at = at
+  const out = normalizeAuto({ ...current, ...patch })
+  atomicWriteJson(AUTO_FILE, out)
+  return autoBackupStatus()
+}
+
+/** 到点就做一份；同一天最多试 3 次，成功或放弃后当天不再试。 */
+export function runAutoBackupIfDue({ now = new Date() } = {}) {
+  const auto = readAutoBackup()
+  if (!auto.enabled) return { ok: true, skipped: 'disabled', auto }
+  const today = todayKey(now)
+  if (auto.lastDay === today) return { ok: true, skipped: 'done', auto }
+  const [h, m] = auto.at.split(':').map(Number)
+  const due = new Date(now.getTime())
+  due.setHours(h, m, 0, 0)
+  if (now.getTime() < due.getTime()) return { ok: true, skipped: 'not-due', auto }
+  const tried = auto.lastAttemptDay === today ? auto.attempts : 0
+  if (tried >= AUTO_MAX_ATTEMPTS) return { ok: true, skipped: 'gave-up', auto }
+
+  let made
+  try {
+    made = createBackup({ by: 'auto' })
+  } catch (e) {
+    made = { ok: false, message: String(e && e.message || e) }
+  }
+  const base = {
+    ...auto,
+    lastAttemptDay: today,
+    lastAttemptAt: now.toISOString(),
+    attempts: tried + 1,
+    updatedAt: now.toISOString(),
+    updatedBy: 'auto'
+  }
+  if (made.ok) {
+    base.lastDay = today
+    base.lastAt = now.toISOString()
+    base.lastResult = 'ok'
+    base.lastError = ''
+    base.attempts = 0
+  } else {
+    base.lastResult = 'fail'
+    base.lastError = String(made.message || '备份失败').slice(0, 300)
+  }
+  atomicWriteJson(AUTO_FILE, base)
+  return made.ok ? { ...made, created: true, auto: normalizeAuto(base) } : { ...made, auto: normalizeAuto(base) }
+}
+
+export function deleteBackup({ name, by = 'panel' } = {}) {
+  const wanted = String(name || '').trim()
+  if (!wanted || wanted.includes('..') || wanted.includes('/') || wanted.includes('\\') || wanted.includes(':') || path.basename(wanted) !== wanted) {
+    return { ok: false, message: '备份名不合法' }
+  }
+  const dir = path.join(BACKUPS, wanted)
+  const meta = readMeta(dir)
+  if (!meta) return { ok: false, message: '找不到这个备份' }
+  try {
+    fs.rmSync(dir, { recursive: true, force: true })
+  } catch (e) {
+    return { ok: false, message: '删除失败：' + String(e && e.message || e) }
+  }
+  if (fs.existsSync(dir)) return { ok: false, message: '删除没有生效：' + wanted }
+  return { ok: true, name: wanted, bytes: Number(meta.bytes) || 0, by }
+}
+
 export function listBackups() {
   fs.mkdirSync(BACKUPS, { recursive: true })
   const items = []
@@ -74,7 +198,11 @@ export function createBackup({ by = 'panel', keep = MAX_BACKUPS } = {}) {
   const info = memoryDbInfo()
   if (!info.exists) return { ok: false, message: '记忆库还不存在，先让它写入一条记忆再备份' }
   fs.mkdirSync(BACKUPS, { recursive: true })
-  const name = 'memory-' + stamp()
+  const auto = isAutoBy(by)
+  const baseName = (auto ? 'memory-auto-' : 'memory-') + stamp()
+  // 同一秒连点两次也不能撞名：撞了 mkdir 会复用旧目录、VACUUM INTO 直接失败。
+  let name = baseName
+  for (let n = 2; fs.existsSync(path.join(BACKUPS, name)); n += 1) name = baseName + '-' + n
   const dir = path.join(BACKUPS, name)
   fs.mkdirSync(dir, { recursive: true })
   const target = path.join(dir, 'memory.db')
@@ -96,16 +224,30 @@ export function createBackup({ by = 'panel', keep = MAX_BACKUPS } = {}) {
       source: info.file,
       bytes: size,
       notepad: Boolean(notepad),
+      auto,
       by
     }
     fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 2), 'utf8')
-    // 只保留最近 keep 份；删的是本目录下的旧备份，不动别的东西。
+    // 自动备份只留最新一份：新的一份成功落盘后，把其它 auto 全删掉；
+    // 手动备份不参与这个轮转，另外按最近 keep 份保留，两类互不挤占。
+    // 顺序必须是「先做成新的，再删旧的」——中途失败时上一份还在。
     const all = listBackups().items
-    for (const old of all.slice(Math.max(1, Number(keep) || MAX_BACKUPS))) {
-      if (old.name === name) continue
-      safe(() => fs.rmSync(old.dir, { recursive: true, force: true }), null)
+    const removed = []
+    if (auto) {
+      for (const old of all) {
+        if (old.name === name || !isAutoBy(old.by)) continue
+        safe(() => fs.rmSync(old.dir, { recursive: true, force: true }), null)
+        if (!fs.existsSync(old.dir)) removed.push(old.name)
+      }
+    } else {
+      const manual = all.filter((old) => !isAutoBy(old.by))
+      for (const old of manual.slice(Math.max(1, Number(keep) || MAX_BACKUPS))) {
+        if (old.name === name) continue
+        safe(() => fs.rmSync(old.dir, { recursive: true, force: true }), null)
+        if (!fs.existsSync(old.dir)) removed.push(old.name)
+      }
     }
-    return { ok: true, ...meta, size }
+    return { ok: true, ...meta, size, removed }
   } catch (e) {
     safe(() => fs.rmSync(dir, { recursive: true, force: true }), null)
     return { ok: false, message: '备份失败：' + String(e && e.message || e) }
@@ -184,5 +326,5 @@ export function restoreBackup({ name, by = 'panel' } = {}) {
 }
 
 export function backupInfo() {
-  return { ok: true, dir: BACKUPS, notepad: NOTEPAD, max: MAX_BACKUPS }
+  return { ok: true, dir: BACKUPS, notepad: NOTEPAD, max: MAX_BACKUPS, auto: autoBackupStatus() }
 }

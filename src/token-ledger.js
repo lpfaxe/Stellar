@@ -769,6 +769,9 @@ export function createTokenLedger({
 
     const totals = {
       buckets: { ...ZERO_BUCKETS },
+      // 今日桶：会话列表只带 todayBuckets，总账这里也要同步一份，
+      // 否则控制台只能拿累计 buckets 冒充「今天钱的构成」（2026-11-30 修）。
+      todayBuckets: { ...ZERO_BUCKETS },
       cost: 0,
       todayTokens: 0,
       todayCost: 0,
@@ -783,6 +786,7 @@ export function createTokenLedger({
     };
     for (const c of conversations) {
       totals.buckets = addBuckets(totals.buckets, c.buckets);
+      totals.todayBuckets = addBuckets(totals.todayBuckets, c.todayBuckets);
       totals.cost += c.cost;
       totals.todayTokens += c.todayTokens ?? 0;
       totals.todayCost += c.todayCost ?? 0;

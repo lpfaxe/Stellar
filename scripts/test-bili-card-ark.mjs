@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  CARD_MODES, normalizeCardMode, httpsifyImage, buildBiliCardArk, buildBiliShareText, createBiliCardSender,
+  CARD_MODES, normalizeCardMode, httpsifyImage, buildBiliCardArk, buildBiliShareText, buildBiliLinkText, createBiliCardSender,
 } from '../src/bili-card.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -41,6 +41,8 @@ assert.equal(
   `【B站】标题 带换行\nhttps://www.bilibili.com/video/${BV}`,
 );
 assert.match(buildBiliShareText({}), /^【B站】B站视频$/);
+assert.equal(buildBiliLinkText(`https://www.bilibili.com/video/${BV}`), `视频链接：https://www.bilibili.com/video/${BV}`);
+assert.equal(buildBiliLinkText(''), '');
 
 // ── 3. https 化封面 + ARK 形状（诊断用，生产不走）──────────────────────────
 assert.equal(httpsifyImage('http://i0.hdslb.com/a.jpg'), 'https://i0.hdslb.com/a.jpg');
@@ -104,6 +106,10 @@ assert.equal(ark.prompt, '[分享] 测试 标题 带换行');
   assert.equal(await send('group:2', card), true);
   assert.equal(miniCalls, 1, '同一个 bvid 5 分钟内复用 ARK');
   assert.equal(sent[0].segments[0].data.data.app, 'com.tencent.miniapp_01');
+  assert.equal(sent.length, 4, '每张卡片后面都要跟一条链接（两轮各 2 条）');
+  assert.equal(sent[1].segments[0].type, 'text');
+  assert.match(sent[1].segments[0].data.text, new RegExp('视频链接：https://www\\.bilibili\\.com/video/' + BV));
+  assert.match(sent[3].segments[0].data.text, new RegExp('视频链接：'));
 }
 {
   const sent = [];
@@ -165,6 +171,8 @@ assert.equal(ark.prompt, '[分享] 测试 标题 带换行');
   assert.ok(!bridge.includes('biliCardCache'), '旧的 biliCardCache 已搬进 bili-card.js，不能留两份');
   assert.match(bridge, /normalizeCardMode\(/, 'config 收敛必须用同一个 normalizeCardMode');
   assert.match(bridge, /cardMode:\s*(shareCardMode|normalizeCardMode)/, 'config 收敛必须带 cardMode');
+  const safe = fs.readFileSync(path.join(ROOT, 'src', 'mcp-snowluma-safe.js'), 'utf8');
+  assert.match(safe, /buildBiliLinkText\(jump\)/, 'stellar_bili_share 发完卡片必须补链接');
   const pluginIndex = fs.readFileSync(path.join(ROOT, 'plugins', 'stellar', 'lib', 'index.js'), 'utf8');
   assert.match(pluginIndex, /\/api\/bili\/share-now', \{ method: 'POST', body: \{\}/, '分享代理必须带 JSON body');
 }

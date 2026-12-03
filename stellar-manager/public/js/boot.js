@@ -4,6 +4,7 @@ switchTab(state.tab);
 loadStatus().then(loadCapabilities).then(loadLog).then(loadReports).then(loadTodos).then(loadDynamics)
   .then(function () { return window.loadQzonePublic ? loadQzonePublic() : null; })
   .then(function () { return window.loadBiliVideos ? loadBiliVideos() : null; })
+  .then(function () { return window.loadBiliLogin ? loadBiliLogin() : null; })
   .then(function () { return window.loadWebImages ? loadWebImages() : null; })
   .then(function () { return window.loadFiles ? loadFiles() : null; })
   .then(function () { return window.loadBackup ? loadBackup() : null; })
@@ -46,6 +47,7 @@ every(30000, loadTodos);
 every(60000, loadDynamics);
 every(60000, function () { if (window.loadQzonePublic) loadQzonePublic(); });
 every(60000, function () { if (window.loadBiliVideos) loadBiliVideos(); });
+every(60000, function () { if (window.loadBiliLogin && state.tab === 'her') loadBiliLogin(); });
 every(60000, function () { if (window.loadWebImages) loadWebImages(); });
 every(60000, function () { if (window.loadFiles) loadFiles(); })
 every(120000, function () { if (window.loadBackup) loadBackup(); })

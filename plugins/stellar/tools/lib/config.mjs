@@ -98,6 +98,9 @@ export const DEFAULTS = {
   budget: { dailyCNY: 0.8 },
   // 作息：windows[] = 每天允许醒来的时段（每个窗口 = 一次机会）；maxWakesPerDay 缺省 = 窗口数（硬上限 3）
   night: { enabled: true, windows: [{ start: '06:00', end: '09:00', wakes: 1 }, { start: '12:00', end: '14:00', wakes: 1 }, { start: '18:00', end: '21:00', wakes: 2 }, { start: '21:00', end: '00:30', wakes: 2 }], skipChance: 0.3, maxVideos: 5, minGapMin: 20, maxWakesPerDay: 6, videoTargetPerDay: 40, weeklyMax: 140, frames: 'none' },
+  // 每日前沿 AI / DSH 插件（2026-12-03 主人要）：每天挑 3 条、至少看 3 条、发主人一张 B站卡片。
+  //   enabled=false 只关这个专题，不影响 night 的日常刷视频。
+  focus: { enabled: true, perDay: 3, needPerTopic: 1, aiMaxAgeDays: 60, dshMaxAgeDays: 120 },
   // 2026-11-10 控制台「她的能力」：新增能力的开关都放这里。
   // 缺省/缺失一律按开处理，升级后行为不变；关掉由调度器、桥接、MCP 各自读。
   capabilities: { todo: true, askOwner: true, shareToFriends: true, qzoneReact: true },

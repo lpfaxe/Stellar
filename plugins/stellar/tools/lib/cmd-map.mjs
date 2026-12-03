@@ -31,6 +31,7 @@ export const CMD_MAP = {
   debrief: ['commands/debrief.mjs', '看懂一条视频（一条龙）：封面+简介+官方字幕+弹幕热区(对齐字幕)+热评+画面抽帧，并顺手建字幕索引、打印 5 分钟目录：<BV> [--bucket 30] [--top 5] [--grid 3x3] [--no-frames] [--substrip] [--keep-mp4] [--no-outline]'],
   find: ['commands/find.mjs', '按问题查一条视频的字幕（先 debrief 建索引）：<BV> [--q 问题] [--at mm:ss] [--outline] [--limit 3] [--window 75] —— 只回 2~3 段 + 覆盖率，比读字幕全文省一个数量级'],
   feed: ['commands/feed.mjs', '选题器（只读）：按偏好权重分配名额、排除看过的/最近推过的：--n 6 [--per 2] [--pages 3] [--source all] [--json]'],
+  focus: ['commands/focus.mjs', '每日前沿 AI / DSH 插件选题（只读网络，写 focus-picks.json）：默认复用今日；--n 3 / --refresh / --status / --json'],
   my: ['commands/my-bili.mjs', '用主人自己的 B 站账号看（只读）：account / history / favorites / following / updates / recommend [--limit N]'],
   prefs: ['commands/prefs.mjs', '抓取偏好关键词（只读）：scan [--target fish|owner|both] [--sources history,favorites,local] [--limit 24] [--json]'],
   quota: ['commands/quota.mjs', '限额闸（B 档「限额自主」的代码强制部分）：status / check --auto|--share / record / set --daily N / allow <范围>'],

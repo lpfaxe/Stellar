@@ -22,6 +22,7 @@ import { z } from 'zod';
 // 这里 import 只用于「出站审计口径一致」的说明，不在 MCP 内做拦截——
 // 在 MCP 里拦会连「安全拒绝理由」都拿不到，反而让模型无法把话说清楚。
 import { SENSITIVE_RE } from './sensitive.js';
+import { buildBiliLinkText } from './share-mode.js';
 import { capabilityEnabled } from './capabilities.js';
 import { addTodo, listTodos, getTodo, updateTodo, parseDueAt, formatTodo } from './todos.js';
 import { createQuestion } from './owner-questions.js';
@@ -3132,7 +3133,7 @@ server.tool(
 // 配额：每个收件人每天 3 条（tools/lib/bili-share.mjs 落盘计数），管理员不限。
 server.tool(
   'stellar_bili_share',
-  '把一条 B站视频以「卡片」形式分享给通讯录里的人（不是裸链接）。每个人每天最多收到 3 条（管理员不限），重复分享同一条视频会被拒。用法：先不带 go 调一次看会发给谁、卡片长什么样，确认后 go:true 真发。清醒时可主动分享；主人明确让你找某条视频分享时也用它。',
+  '把一条 B站视频以「卡片 + 可点击链接」形式分享给通讯录里的人。B站小程序卡在 QQ 侧可能提示「内测中」，所以每张卡后会自动补一条纯文本链接，保证对方能点开。每个人每天最多收到 3 条（管理员不限），重复分享同一条视频会被拒。用法：先不带 go 调一次看会发给谁、卡片长什么样，确认后 go:true 真发。清醒时可主动分享；主人明确让你找某条视频分享时也用它。',
   {
     key: z.string().describe('当前会话 key（主人私聊 private:<主人QQ>、owner:<QQ> 或 bili 后台会话）'),
     token: z.string().optional().describe('会话令牌（唤醒提示/调度提示里【会话令牌】那一行的值原样传入；没有就不传）'),
@@ -3220,6 +3221,13 @@ server.tool(
           if (line) message.push({ type: 'text', text: line });
           message.push({ type: 'json', data: { data: cardJson } });
           const data = await onebot('send_private_msg', { user_id: Number(tg.uin), message });
+          // 卡片后补一条可点击的纯文本链接：B站小程序在部分 QQ 上会提示「内测中」，
+          // 客户端限制不在发送端可控，链接是唯一稳定的兜底。
+          try {
+            await onebot('send_private_msg', { user_id: Number(tg.uin), message: [{ type: 'text', text: buildBiliLinkText(jump) }] });
+          } catch (linkError) {
+            errors.push(tg.name + '（卡片已发，链接没补上：' + (linkError?.message ?? linkError) + '）');
+          }
           share.recordShare({ uin: tg.uin, bvid: bv, title });
           sent.push({ uin: String(tg.uin), name: tg.name, messageId: data?.message_id ?? null });
         } catch (error) {
@@ -3232,7 +3240,7 @@ server.tool(
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.appendFileSync(file, JSON.stringify({ id: 'share-bili-' + Date.now(), at: new Date().toISOString(), kind: 'share', via: 'bili-card', bvid: bv, target: sent.map((x) => x.uin) }) + '\n', 'utf8');
       } catch { /* 审计失败不影响发送 */ }
-      const lines = ['已把「' + title + '」分享给 ' + sent.length + ' 人：' + sent.map((x) => x.name).join('、')];
+      const lines = ['已把「' + title + '」的卡片和链接分享给 ' + sent.length + ' 人：' + sent.map((x) => x.name).join('、')];
       if (blocked.length) lines.push('跳过：' + blocked.join('；'));
       if (errors.length) lines.push('没发出去：' + errors.join('；'));
       lines.push('不用在聊天里再复述一遍这张卡，也别连着分享第二条。');
@@ -4968,9 +4976,10 @@ server.tool(
     page: z.union([z.number(), z.string()]).optional().describe('单页页号（PDF 页码，从 1 开始）；read 用'),
     pages: z.string().optional().describe('页范围，例如 "199-208"；read 用（与 chapter 二选一）'),
     figure: z.string().optional().describe('图号，例如 "7-5"；figure 用'),
-    maxChars: z.union([z.number(), z.string()]).optional().describe('read 最多返回多少字：默认 12000，上限 20000')
+    maxChars: z.union([z.number(), z.string()]).optional().describe('read 最多返回多少字：默认 12000，上限 20000'),
+    ocr: z.enum(['auto', 'local', 'deepseek']).optional().describe('read 用哪种 OCR：local=系统 OCR（默认）；auto=系统失败再用官方；deepseek=强制官方 OCR（整份 PDF 会发给 DeepSeek，按页计费；只影响 read）')
   },
-  async ({ key, token, action = 'outline', messageId, forwardId, fileId, name, path: filePath, url, chapter, page, pages, figure, maxChars }) => {
+  async ({ key, token, action = 'outline', messageId, forwardId, fileId, name, path: filePath, url, chapter, page, pages, figure, maxChars, ocr }) => {
     let tempDir = '';
     try {
       const keyStr = String(key || '').trim();
@@ -5056,8 +5065,8 @@ server.tool(
       let toPage = 0;
       const range = String(pages || '').trim().match(/^(\d+)\s*[-~–—]\s*(\d+)$/);
       if (range) { fromPage = Number(range[1]); toPage = Number(range[2]); }
-      const r = await pdf.readPdf({ filePath: abs, chapter: chapter ? Number(chapter) : 0, fromPage, toPage, maxChars: max, stateDir });
-      const head = ['已读 PDF：' + (fileName || 'input.pdf') + '｜' + (r.chapter ? '第 ' + r.chapter.num + ' 章 ' + r.chapter.title + '（PDF ' + r.chapter.pdfStart + '–' + r.chapter.pdfEnd + '）' : '页 ' + r.fromPage + '–' + r.toPage) + '｜' + r.chars + ' 字'];
+      const r = await pdf.readPdf({ filePath: abs, chapter: chapter ? Number(chapter) : 0, fromPage, toPage, maxChars: max, stateDir, ocrProvider: ocr || '', forceOcr: ocr === 'deepseek' });
+      const head = ['已读 PDF：' + (fileName || 'input.pdf') + '｜' + (r.chapter ? '第 ' + r.chapter.num + ' 章 ' + r.chapter.title + '（PDF ' + r.chapter.pdfStart + '–' + r.chapter.pdfEnd + '）' : '页 ' + r.fromPage + '–' + r.toPage) + '｜' + r.chars + ' 字' + (r.ocrProvider === 'deepseek' ? '｜官方 OCR ' + r.officialPages + ' 页' : '')];
       if (r.nextPage) head.push('还有下一页：action:"read", page:' + r.nextPage + '（或 chapter 继续）');
       head.push('---', r.text || '（这一章没读到文字）');
       return { content: [{ type: 'text', text: head.join('\n') }] };

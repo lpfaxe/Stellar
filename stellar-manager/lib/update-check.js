@@ -174,7 +174,9 @@ export async function checkForUpdate({ repoRoot, stateDir, url, ttlMs = DEFAULT_
   const cached = cache.data
   const fresh = cached && cached.checkedAt && (Date.now() - Number(cached.checkedAt) < ttlMs)
   if (!force && fresh) {
-    return { ok: true, cached: true, stale: false, current: current.version, ...cached }
+    // 缓存里也存了 current；本地版本改动后不能拿旧 current 覆盖（否则刚发版仍显示旧版本）。
+    const cmp = current.version && cached.latest ? compareVersions(cached.latest, current.version) : 0
+    return { ...cached, ok: true, cached: true, stale: false, current: current.version, outdated: cmp > 0, ahead: cmp < 0 }
   }
   const fetched = await fetchLatestRelease({ url, timeoutMs })
   if (!fetched.ok) {

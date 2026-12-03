@@ -195,8 +195,11 @@ const SCHEMA_SLIM_GLOBAL_TOOLS = [
   'remote_create_session', 'remote_download_file', 'remote_get_operation', 'remote_interrupt_session',
   'remote_list_hosts', 'remote_list_sessions', 'remote_list_workspaces', 'remote_read_session',
   'remote_send_message', 'remote_upload_file', 'remote_wait_sessions',
-  // 上下文/ACP 里她用不到的（compress / search_context 保留：长聊靠它自救）
-  'acp_cache', 'acp_read_original_image', 'acp_status', 'decompress',
+  // 上下文/ACP 里她用不到的。compress 2026-12-01 也移出：QQ 已有 bridge 的 60K rollover，
+  // 用不到它；更关键的是 billion-context 会按条件注册/卸载 compress，工具清单一变就把
+  // 系统提示之后的前缀全部打断（实测一次 57K miss ≈ ¥0.096）。ui_card 是 Deep PTC 的
+  // profile 级工具，注册是异步的，QQ 又渲染不了卡片；留着同样会让清单在首轮漂移。
+  'acp_cache', 'acp_read_original_image', 'acp_status', 'decompress', 'compress', 'ui_card',
   // 联网只留 mcp__web-search-safe__*（防 SSRF），宿主自带的两个不要
   'read_page', 'x_search',
   // 工作区切换（仿真会话本来就没有本地文件面）
@@ -208,7 +211,7 @@ const SCHEMA_SLIM_GLOBAL_TOOLS = [
   'mcp__snowluma__qq_send_burst',        // 连发：qq_send_message 的 messages 数组已覆盖
   'mcp__snowluma__qq_read',              // 读会话：qq_wait_for_messages / get_message_detail 已覆盖
   'mcp__snowluma__stellar_bili_history',// 与 stellar_bili_my history 重复
-  'search_context',                      // 搜压缩摘要：compress 还在，够用
+  'search_context',                      // 搜压缩摘要：QQ 用不到，上下文由 bridge 60K 滚动接管
 ]
 
 /**
@@ -284,6 +287,7 @@ const FISHBOWL_READONLY_TOOLS = Object.freeze([
   'fishbowl_town_album',    // 读相册
   'fishbowl_town_chats',    // 读聊天记录
   'fishbowl_town_rules',    // 读小镇规则
+  'fishbowl_town_jingyu',   // 看鲸遇（0.9.23 起；只读，不点赞/评论/发动态）
 ])
 
 /** 玩法（游戏内动作，只作用于她自己的号；花的是游戏里的钱，由小镇日上限与小预算闸管）。 */
@@ -311,8 +315,9 @@ const SAFE_EXACT = new Set([
   'ask_user_question',
   'todo_write',
   // 第三方上下文压缩（billion-context 注入的全局工具）：只操作上下文，不含本地执行/网络写操作。
-  // 2026-10-30 用户要求放行：不放行时模型会反复重试被拒工具（实测一个回合 197 次），
-  // 且 QQ 会话本身没有这两套压缩就更容易爆上下文。
+  // 2026-10-30 用户要求放行：不放行时模型会反复重试被拒工具（实测一个回合 197 次）。
+  // 2026-12-01 起 schema 已隐藏（它按条件注册/卸载会让工具清单漂移）；这里保留放行只为
+  // 重启前旧会话仍看得见时兜底，重启后不会再被调用。
   'compress',
   'decompress',
   'search_context',

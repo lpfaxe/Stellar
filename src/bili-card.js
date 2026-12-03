@@ -18,8 +18,8 @@
 
 // 纯逻辑放在独立的 `share-mode.js`：插件宿主也要 import，
 // 换新文件路径才能在 DSH 不重启的情况下清掉 ESM 缓存（见 share-mode.js 顶部注释）。
-export { CARD_MODES, normalizeCardMode, buildBiliShareText } from './share-mode.js';
-import { normalizeCardMode, buildBiliShareText } from './share-mode.js';
+export { CARD_MODES, normalizeCardMode, buildBiliShareText, buildBiliLinkText } from './share-mode.js';
+import { normalizeCardMode, buildBiliShareText, buildBiliLinkText } from './share-mode.js';
 
 /** B站图床经常给 http://，QQ 客户端对混合内容不友好，统一升级成 https。 */
 export function httpsifyImage(url) {
@@ -156,6 +156,13 @@ export function createBiliCardSender({
           miniCache.set(bvid, cached);
         }
         await sendGroupSegments(id, [{ type: 'json', data: { data: cached.data } }]);
+        // 卡片后补一条链接：小程序在 QQ 侧可能提示「内测中/已下架」，
+        // 链接是客户端能保证点开的兜底；补发失败不影响卡片已发出的事实。
+        try {
+          await sendGroupSegments(id, [{ type: 'text', data: { text: buildBiliLinkText(jumpUrl) } }]);
+        } catch (error) {
+          log(`[B站分享] 卡片已发、链接补发失败 ${key}：${error?.message ?? error}`);
+        }
         return true;
       } catch (error) {
         // B站小程序已下架时这里通常不会报错（SnowLuma 照样生成 ARK），

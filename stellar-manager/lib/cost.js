@@ -203,13 +203,13 @@ export async function buildCost() {
     turns: peers.reduce((sum, p) => sum + p.turns, 0),
   }
 
-  // 钱的构成：把 token 桶按当前生效档位折算回金额，再等比例校准到总账金额。
+  // 钱的构成：只拆桥接能给出「今日桶」的 QQ 部分。
+  // 不能再回落到累计 buckets / state.sessions[].seen：那是历史累计，会把今天 ¥1 的账
+  // 画成 7.8 亿 token、¥783「省下」（2026-11-30 修）。
   let buckets = { cacheMiss: 0, cacheHit: 0, cacheWrite: 0, output: 0, reasoning: 0 }
-  if (summary && summary.totals) buckets = bucketsSum(buckets, summary.totals.todayBuckets || summary.totals.buckets || {})
-  for (const s of Object.values(stSessions)) {
-    if (!s || s.category === 'qq') continue
-    buckets = bucketsSum(buckets, s.seen || {})
-  }
+  const todayBuckets = (summary && summary.totals && summary.totals.todayBuckets) || null
+  if (todayBuckets) buckets = bucketsSum(buckets, todayBuckets)
+  const bucketsScope = todayBuckets ? 'qq' : 'unavailable'
   // 价目表**只有**一个来源：桥接 /api/tokens/summary 的 nowTier（由 src/model-prices.js 算）。
   // 拿不到就不猜：金额留 null，前端显示「—」。以前这里抄了一份 flash 价当兜底，桥接没起来时
   // 面板会拿旧价算出一个「看着合理」的错数（2026-11-25 规整价目表时删掉）。
@@ -224,19 +224,26 @@ export async function buildCost() {
   if (buckets.cacheWrite > 0) bucketRows.push({ key: 'cacheWrite', label: '输入 · 缓存写入', tokens: buckets.cacheWrite, cost: money(buckets.cacheWrite, rates && rates.cacheWrite) })
   bucketRows.push({ key: 'output', label: '输出 · 她打的字', tokens: buckets.output, cost: money(buckets.output, rates && rates.output) })
   const pricedSum = bucketRows.reduce((sum, r) => sum + (Number(r.cost) || 0), 0)
-  const scale = pricedSum > 0 && totalCost > 0 ? totalCost / pricedSum : 1
+  // 校准到「QQ 今日花费」而不是总花费：小镇/后台没有可拆的今日桶，硬按总花费放大
+  // 会让 QQ 的缓存行分摊到别人的钱。缓存「省下」也按同一比例折算，
+  // 所以它是同一峰谷价下的反事实对比，不是账单上的钱。
+  const qqTodayCost = (summary && summary.totals && costAmount(summary.totals.todayCost)) || 0
+  const scale = pricedSum > 0 && qqTodayCost > 0 ? qqTodayCost / pricedSum : 1
+  const bucketCost = bucketRows.reduce((sum, r) => sum + (Number(r.cost) || 0), 0) * scale
   const tokenSum = bucketsTotal(buckets)
   for (const r of bucketRows) {
     if (r.cost !== null) r.cost = r.cost * scale
-    r.share = totalCost > 0 && r.cost !== null ? r.cost / totalCost : (tokenSum > 0 ? r.tokens / tokenSum : 0)
+    r.share = bucketCost > 0 && r.cost !== null ? r.cost / bucketCost : (tokenSum > 0 ? r.tokens / tokenSum : 0)
   }
   const hitRow = bucketRows[0]
   const cache = {
+    scope: bucketsScope,
     hitTokens: buckets.cacheHit || 0,
     hitRate: bucketHitRate(buckets),
     actualCost: hitRow.cost,
     missCost: money(buckets.cacheHit || 0, rates && rates.cacheMiss)
   }
+  if (cache.missCost !== null) cache.missCost *= scale
   cache.saved = (cache.missCost !== null && cache.actualCost !== null) ? Math.max(0, cache.missCost - cache.actualCost) : null
 
   // 分时：桥接账本按 30 分钟一格，只覆盖 QQ 会话；B站花费没有分时明细。
@@ -275,6 +282,8 @@ export async function buildCost() {
     peers,
     peerTotal,
     buckets: bucketRows,
+    bucketsScope,
+    bucketsCost: bucketCost,
     cache,
     hourly,
     busiest: busiest && busiest.cost > 0 ? busiest : null,

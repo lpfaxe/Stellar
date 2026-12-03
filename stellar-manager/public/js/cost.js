@@ -157,8 +157,10 @@ function renderCost(c) {
   var missLabel = (missPrice === null || missPrice === undefined || !isFinite(Number(missPrice)))
     ? '未命中价'
     : '未命中价（每百万 ' + sym + Number(missPrice) + '）';
+  var scope = cache.scope === 'qq' ? 'QQ 部分：' : '';
+  var scopeTail = cache.scope === 'qq' ? '（小镇、后台这些没有可拆的今日缓存桶，未计入）' : '';
   el('costCache').textContent = cache.hitTokens
-    ? '缓存命中率 ' + fmtPct(cache.hitRate) + '：' + fmtTokens(cache.hitTokens) + ' tokens 只花了 ' + fmtMoney(cache.actualCost, sym) + '；这些量如果全按' + missLabel + '要 ' + fmtMoney(cache.missCost, sym) + '，等于省下 ' + fmtMoney(cache.saved, sym) + '。'
+    ? scope + '缓存命中率 ' + fmtPct(cache.hitRate) + '：' + fmtTokens(cache.hitTokens) + ' tokens 只花了 ' + fmtMoney(cache.actualCost, sym) + '；这些量如果全按' + missLabel + '要 ' + fmtMoney(cache.missCost, sym) + '，等于省下 ' + fmtMoney(cache.saved, sym) + '（按同样峰谷价折算的对比，不是账单）。' + scopeTail
     : '今天还没有缓存命中记录。';
 
   var chart = el('costChart');

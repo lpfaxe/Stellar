@@ -15,6 +15,7 @@ import { readTodos, addTodoFromPanel, removeTodoFromPanel } from './lib/todos.js
 import { buildDynamics } from './lib/dynamics.js'
 import { buildQzonePublic, clearQzoneShots, qzoneShotFile } from './lib/qzone-public.js'
 import { biliCoverFile, buildBiliVideos, clearBiliCovers, deleteBiliVideo } from './lib/bili-videos.js'
+import { biliLoginSnapshot, cancelBiliLogin, pollBiliLogin, startBiliLogin, verifyBiliLogin } from './lib/bili-login.js'
 import { buildDailyTasks } from './lib/daily-tasks.js'
 import { buildDailyPlan, saveDailyPlan } from './lib/daily-plan.js'
 import { buildVlog, vlogAction, vlogMedia, vlogScript } from './lib/vlog.js'
@@ -37,7 +38,7 @@ import { deleteFile as deleteCabinetFile, filePath as cabinetFilePath, listFiles
 import { readVoicePanel, restoreVoicePanel, saveVoicePanel } from './lib/voice-style.js'
 import { readTypingWatch, typingHeadline } from './lib/typing-watch.js'
 import { buildMemoryDb, clearZoneNotes, deleteFact, deleteZoneNote, feedbackRetrieval, forgetMemory, listFacts, listFragments, listProfiles, listStyleRefs, listTopics, listZoneNotes, readRetrievals, readTopicDetail, requestMemoryJob, runMemoryJob, saveFact, saveProfile, saveScene, setMemoryTier, setStyleRefEnabled } from './lib/memory-db.js'
-import { backupInfo, createBackup, listBackups, restoreBackup } from './lib/backup.js'
+import { autoBackupStatus, backupInfo, createBackup, deleteBackup, listBackups, restoreBackup, runAutoBackupIfDue, setAutoBackup } from './lib/backup.js'
 import { buildContextBudget } from './lib/context-budget.js'
 import { listNotes, readNote } from './lib/notepad.js'
 import { buildToolHealth } from './lib/tool-health.js'
@@ -270,6 +271,51 @@ const server = http.createServer(async (req, res) => {
       const stat = fs.statSync(hit)
       res.writeHead(200, { 'content-type': type, 'content-length': stat.size, 'cache-control': 'no-store' })
       return fs.createReadStream(hit).pipe(res)
+    }
+    // ── B站 登录：控制台扫码，账号状态常显（2026-12-02）─────────────────────
+    // 不代理 DSH 的 /dsh-stellar/api（那条要 DSH 鉴权）；面板进程直接复用插件模块。
+    if (url.pathname === '/api/bili-login' && req.method === 'GET') {
+      return sendJson(res, 200, { ...biliLoginSnapshot(), canWrite: requestScope(req) !== 'public' })
+    }
+    if (url.pathname === '/api/bili-login/verify' && req.method === 'POST') {
+      if (!requireWrite(req, res)) return
+      try {
+        const verify = await verifyBiliLogin({ force: true })
+        appendAudit('bili-login-verify', { ok: verify.ok === true, code: verify.code || '', by: clientIp(req) })
+        return sendJson(res, 200, { ...biliLoginSnapshot(), verify })
+      } catch (e) {
+        appendAudit('bili-login-verify-rejected', { by: clientIp(req), ok: false })
+        return sendJson(res, 503, { ok: false, message: '核查失败：' + String(e && e.message || e).slice(0, 160) })
+      }
+    }
+    if (url.pathname === '/api/bili-login/start' && req.method === 'POST') {
+      if (!requireWrite(req, res)) return
+      try {
+        const qr = await startBiliLogin()
+        appendAudit('bili-login-start', { by: clientIp(req), ok: true })
+        logLine('bili-login start ok')
+        return sendJson(res, 200, qr)
+      } catch (e) {
+        appendAudit('bili-login-start-rejected', { by: clientIp(req), ok: false })
+        logLine('bili-login start failed')
+        return sendJson(res, 503, { ok: false, message: '二维码还没出来：' + String(e && e.message || e).slice(0, 160) })
+      }
+    }
+    if (url.pathname === '/api/bili-login/poll' && req.method === 'GET') {
+      try {
+        return sendJson(res, 200, await pollBiliLogin(url.searchParams.get('id') || ''))
+      } catch (e) {
+        return sendJson(res, 200, { ok: false, status: 'failed', error: String(e && e.message || e).slice(0, 160) })
+      }
+    }
+    if (url.pathname === '/api/bili-login/cancel' && req.method === 'POST') {
+      if (!requireWrite(req, res)) return
+      try {
+        const body = await readBody(req)
+        return sendJson(res, 200, cancelBiliLogin(body.id))
+      } catch (e) {
+        return sendJson(res, 400, { ok: false, message: String(e && e.message || e).slice(0, 160) })
+      }
     }
     // ── 每日 vlog（2026-11-10）：队列 + 花费 + 成片预览 ────────────────────
     if (url.pathname === '/api/vlog') return sendJson(res, 200, { ...buildVlog({ limit: clampNum(url.searchParams.get('limit'), 1, 50, 20) }), scope: requestScope(req) })
@@ -790,7 +836,7 @@ const server = http.createServer(async (req, res) => {
         if (!r.ok) return sendJson(res, 400, r)
         appendAudit('backup-create', { name: r.name, bytes: r.bytes, by: clientIp(req) })
         logLine('backup create ' + r.name + ' (' + r.bytes + ' B)')
-        return sendJson(res, 200, { ...r, ...listBackups() })
+        return sendJson(res, 200, { ...r, ...backupInfo(), ...listBackups(), canWrite: true })
       } catch (e) {
         return sendJson(res, 500, { ok: false, message: String(e && e.message || e) })
       }
@@ -809,6 +855,43 @@ const server = http.createServer(async (req, res) => {
         appendAudit('backup-restore', { name, by: clientIp(req) })
         logLine('backup restore ' + name)
         return sendJson(res, 200, r)
+      } catch (e) {
+        return sendJson(res, 500, { ok: false, message: String(e && e.message || e) })
+      }
+    }
+    if (url.pathname === '/api/backup/delete' && req.method === 'POST') {
+      if (!requireWrite(req, res)) return
+      const body = await readBody(req)
+      const name = String(body.name || '').trim()
+      if (!name) return sendJson(res, 400, { ok: false, message: '缺少备份名' })
+      if (String(body.confirm || '') !== name) {
+        return sendJson(res, 400, { ok: false, message: '要删除得先确认：confirm 必须等于备份名' })
+      }
+      try {
+        const r = deleteBackup({ name, by: 'panel:' + clientIp(req) })
+        if (!r.ok) return sendJson(res, 400, r)
+        appendAudit('backup-delete', { name, by: clientIp(req) })
+        logLine('backup delete ' + name)
+        return sendJson(res, 200, { ...r, ...backupInfo(), ...listBackups(), canWrite: true })
+      } catch (e) {
+        return sendJson(res, 500, { ok: false, message: String(e && e.message || e) })
+      }
+    }
+    if (url.pathname === '/api/backup/auto' && req.method === 'POST') {
+      if (!requireWrite(req, res)) return
+      const body = await readBody(req)
+      if (typeof body.enabled !== 'boolean') {
+        return sendJson(res, 400, { ok: false, message: 'enabled 必须是 true 或 false' })
+      }
+      try {
+        setAutoBackup({ enabled: body.enabled, by: 'panel:' + clientIp(req) })
+        if (body.enabled) {
+          try { runAutoBackupIfDue() } catch (e) { logLine('backup auto tick failed: ' + String(e && e.message || e)) }
+        }
+        appendAudit('backup-auto', { enabled: body.enabled, by: clientIp(req) })
+        logLine('backup auto ' + (body.enabled ? 'enabled' : 'disabled'))
+        const auto = autoBackupStatus()
+        return sendJson(res, 200, { ...auto, auto, ...listBackups(), canWrite: true })
       } catch (e) {
         return sendJson(res, 500, { ok: false, message: String(e && e.message || e) })
       }
@@ -1273,6 +1356,23 @@ server.listen(PORT, HOST, () => {
   console.log('本机入口: ' + local + '（快捷方式里带 ?code=<panel-token.txt 里的口令>）')
   // 不要把口令写进日志：panel.log 的 ACL 不受这里控制，同机别的账户可能读得到（PITFALLS #208）
   logLine('panel started on ' + PORT + ' host=' + HOST + ' lan=' + lan.join(','))
+  // 每日自动备份：启动 8 秒后先补一次，之后每 10 分钟看一次到没到点。
+  const tickBackupAuto = () => {
+    try {
+      const r = runAutoBackupIfDue()
+      if (r && r.created) {
+        appendAudit('backup-auto', { name: r.name, bytes: r.bytes })
+        logLine('backup auto create ' + r.name + ' (' + r.bytes + ' B)')
+      } else if (r && r.ok === false) {
+        appendAudit('backup-auto-fail', { message: String(r.message || '').slice(0, 300) })
+        logLine('backup auto failed: ' + String(r.message || ''))
+      }
+    } catch (e) {
+      logLine('backup auto tick failed: ' + String(e && e.message || e))
+    }
+  }
+  setTimeout(tickBackupAuto, 8000).unref()
+  setInterval(tickBackupAuto, 10 * 60 * 1000).unref()
   resumeRestartPolling()
   reconcileRestartState()
   if (process.env.STELLAR_NO_TUNNEL !== '1' && process.env.SURFCORE_NO_TUNNEL !== '1') {

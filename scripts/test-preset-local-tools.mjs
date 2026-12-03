@@ -36,6 +36,10 @@ process.on('exit', () => {
   try { fs.rmSync(TEST_DSH_HOME, { recursive: true, force: true }); } catch { /* ignore */ }
 });
 
+// 第三方 profile 插件的工具（billion-context 的 compress、Deep PTC 的 ui_card）不在
+// @deepseek-ai 工具包里，但运行时真实存在；静态对账时单独放行，避免误报假名。
+const EXTERNAL_PROFILE_TOOLS = new Set(['compress', 'ui_card']);
+
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PRESETS_DIR = path.join(ROOT, 'dsh', 'agent-presets');
 
@@ -133,6 +137,7 @@ const FISHBOWL_READONLY = [
   'fishbowl_town_recent',
   'fishbowl_isle_look',
   'fishbowl_town_album',
+  'fishbowl_town_jingyu',
   'fishbowl_town_chats',
   'fishbowl_town_rules',
 ];
@@ -255,6 +260,21 @@ test('DrawAI 画布工具在 QQ schema 里被隐藏（它们只属于本地开�
   }
 });
 
+test('会动态注册的第三方工具在 QQ schema 里被隐藏（防工具清单漂移）', async () => {
+  // 2026-12-01 实测：同一个 QQ 会话的 request header 工具数 120 → 119 → 121，
+  // compress 消失又出现、ui_card 第二轮才注册；工具清单一变，系统提示之后的
+  // provider 前缀全部失效（hit 只剩 6,912，miss 57,088）。两者 QQ 都用不上：
+  // compress 与 bridge 的 60K rollover 重复，ui_card 的卡片 QQ 渲染不了。
+  for (const id of SIMULATION_PRESETS) {
+    const { dir } = readPreset(id);
+    const mod = await import(pathToFileURL(path.join(dir, 'qq-tool-restrict.mjs')).href);
+    for (const name of ['compress', 'ui_card']) {
+      assert.ok(mod.SCHEMA_SLIM_TOOL_NAMES.includes(name),
+        `${id}: ${name} 必须进 schema 精简名单（否则晚注册会把前缀缓存整段打断）`);
+    }
+  }
+});
+
 test('守卫导出的名单与本测试的清单一致（防两份名单各自漂移）', async () => {
   // 先前这个测试只是"复制"名单的前 19 个名字，导致守卫里多出的 7 个名字
   // 从来没被断言过。现在改为**导入**守卫自己导出的数组，两边不可能漂移。
@@ -289,7 +309,7 @@ test('守卫名单里的每个名字都是 DSH 真实注册的工具（防拼错
   for (const id of SIMULATION_PRESETS) {
     const { dir } = readPreset(id);
     const mod = await import(pathToFileURL(path.join(dir, 'qq-tool-restrict.mjs')).href);
-    const known = (n) => DEV_TOOL_PREFIX.test(n) || n.startsWith('mcp__') || dshNames.has(n);
+    const known = (n) => DEV_TOOL_PREFIX.test(n) || n.startsWith('mcp__') || dshNames.has(n) || EXTERNAL_PROFILE_TOOLS.has(n);
     // mcp__ 前缀是运行期由 MCP client 注册的，不在 DSH 工具包里，不能当假名。
     const fabricated = [...mod.RESTRICTED_TOOL_NAMES, ...(mod.SCHEMA_SLIM_TOOL_NAMES ?? [])]
       .filter((n) => !known(n));

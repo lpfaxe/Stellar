@@ -376,6 +376,13 @@ export function wakePrompt(st, tools = '') {
         '   3.2) 如果你发现自己总在看同一类：不要自己改配置文件 —— 让主人去设置页「B站 → 口味权重 / 一键抓取」调低那个词、调高别的。',
         '   3.5) ⭐ 如果 `feed` 没有新内容（全是看过的/候选不够）→ **不要硬重复深读、不要为了凑数**；',
         '        写一段日记或扫一眼消息就按“轻醒”收工，保住这一趟的质量 ✓',
+        // 2026-12-03（主人 m17328）：每天固定看前沿 AI / DSH 插件，并挑一条发主人 B站 卡片。
+        //   和 4.75 的随机分享分开：这条是每日任务，不能拿它顶替 4.75，也不占 4.75 的「有概率」。
+        '3.05) ⭐ **前沿 AI / DSH 插件（每天 3 条，主人 2026-12-03 加的固定任务）**：先 `node bili.mjs focus --status`（只读：今天选了什么、看了几条、发给主人没有）；',
+        '     status 还是 pending 就 `node bili.mjs focus --n 3`；missing 里缺哪条就 `debrief <BV> --no-frames` 补哪条（至少把今天的 picks 看完）。',
+        '     看完挑一条最值得的 → `stellar_bili_share`（key: "bili"，token 用上面的【会话令牌】，bvid: "<BV>"，people 不填=只发主人，note 一句话）先不带 go 演练，确认后 go:true。',
+        '     ⚠️ 这是给主人的 B站 卡片，不是动态、不是裸链接；同一条视频当天只能发一次。',
+        '     ⚠️ 它是每天固定任务，不是 4.75 的随机分享；别拿它顶替 4.75 的日常分享。',
         ...(noFrames
           ? [`4) 这 ${watchCount} 条都看完 → 挑 2–3 条写下你最想接的一句话（**不抽帧**：只看标题、简介、弹幕和热评摘要）`]
           : ['4) 挑 2–3 条深读（完整 `debrief`，含抽帧）']),
@@ -2213,7 +2220,11 @@ export function startScheduler(ctx, opts) {
           const seenTodayN = (() => {
             try {
               const ledger = JSON.parse(fs.readFileSync(path.join(dshHome, 'stellar', 'state', 'qzone-public-day.json'), 'utf8'))
-              return Array.isArray(ledger?.items) ? ledger.items.length : 0
+              // 账本可能停在前几天（她没刷的时候不会重置）。
+              // 以前只数 items.length，旧的一天 40 条会把今天的 40/10 当成已看满，
+              // 于是每天 20:30 都「跳过这一轮」——2026-11-20 起连续 12 天没刷过好友爱看。
+              if (!ledger || ledger.day !== today()) return 0
+              return Array.isArray(ledger.items) ? ledger.items.length : 0
             } catch { return 0 }
           })()
           // 2026-11-20：今天已经看满（或超了）就直接跳过这一轮 —— 既不起会话也不发提示词。

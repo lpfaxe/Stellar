@@ -38,3 +38,17 @@ export function buildBiliShareText({ title, jumpUrl } = {}) {
   const url = String(jumpUrl ?? '').trim();
   return `【B站】${cleanTitle}${url ? `\n${url}` : ''}`;
 }
+
+/**
+ * 卡片后面补的一条链接文本。
+ *
+ * QQ 客户端对 B站小程序卡的限制（「该小程序内测中」/「已下架」）不在发送端可控，
+ * 所以每张卡后都补一条纯文本链接：卡片点不开时还能直接点链接。
+ *
+ * @param {string} jumpUrl
+ * @returns {string}
+ */
+export function buildBiliLinkText(jumpUrl) {
+  const url = String(jumpUrl ?? '').trim();
+  return url ? `视频链接：${url}` : '';
+}

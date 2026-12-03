@@ -34,7 +34,9 @@ const outFile = path.resolve(ROOT, opt("--out", path.join("dist", "Stellar.exe")
 const keepStage = flag("--keep-stage");
 
 // 不进包的东西：仓库元数据、依赖、运行时状态、构建产物。
-const SKIP_DIRS = new Set([".git", "node_modules", "state", "dist"]);
+const SKIP_DIRS = new Set([".git", "node_modules", "state", "dist", ".tmp", "%SystemDrive%"]);
+// 运行时日志/设备名不进包：1.4.1 曾把 stellar-manager/audit.jsonl 打进 exe。
+const SKIP_FILES = new Set(["audit.jsonl", "CON"]);
 
 function fail(message) {
   console.error("[build] " + message);
@@ -75,6 +77,7 @@ function stageTree(dest) {
     fs.mkdirSync(dst, { recursive: true });
     for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
       if (SKIP_DIRS.has(entry.name)) continue;
+      if (SKIP_FILES.has(entry.name)) continue;
       if (entry.name.toLowerCase().endsWith(".exe")) continue;
       const from = path.join(src, entry.name);
       const to = path.join(dst, entry.name);

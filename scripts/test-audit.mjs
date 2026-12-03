@@ -20,6 +20,9 @@ const tests = [
   'test-file-cabinet.mjs',
   // 2026-11-20：扫描版 PDF 走 Windows 自带 OCR（零安装）。
   'test-ocr-fallback.mjs',
+  // 2026-12-02 官方 OCR 接入：默认 local，multipart 只发 file/purpose，index=0 映射第 1 页，
+  // 402 必须给出可行动余额错误。只 mock fetch，不把测试夹具发出本机。
+  'test-deepseek-ocr.mjs',
   // 敏感文件（config.json / bili.config.json / panel-token.txt）写完必须重新收紧 ACL ——
   // 2026-11-13 事故：桥接回写 dsh 端口后，手工加固过的 config.json 十分钟内退回 Authenticated Users:M。
   'test-sensitive-acl-hardening.mjs',
@@ -90,6 +93,9 @@ const tests = [
   'test-panel-memory.mjs',
   // 备份/恢复（P0，2026-11-30）：一致快照、逻辑恢复、schema 不一致拒绝、备份名不穿目录。
   'test-panel-backup.mjs',
+  'test-panel-bili-login.mjs',
+  // 每日前沿 AI / DSH 插件选题（2026-12-03）：清洗/打分/双主题选题/完成度/接线。
+  'test-focus.mjs',
   // 诊断三件套（P1）：唤醒上下文只统计 wake、记事本只读、工具健康把守卫和真实失败分开。
   'test-panel-diagnostics.mjs',
   // 更新检查（P2，2026-11-30）：只读 GitHub Release，6 小时缓存，联网失败保留旧结果。
