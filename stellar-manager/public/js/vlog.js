@@ -70,7 +70,7 @@
       it.video ? '<a class="ghost" href="' + esc(it.video) + '" download>下载成片</a>' : '',
       it.cover ? '<a class="ghost" href="' + esc(it.cover) + '" download>下载封面</a>' : '',
       '<button class="ghost" data-vlog="copy" data-id="' + esc(it.id) + '">复制标题+简介+标签</button>',
-      '<a class="ghost" href="' + esc(it.creative) + '" target="_blank" rel="noopener">打开创作中心</a>',
+      '<a class="ghost" href="' + esc(/^https?:\/\//i.test(String(it.creative || '')) ? it.creative : 'https://member.bilibili.com/platform/upload/video/frame') + '" target="_blank" rel="noopener">打开创作中心</a>',
       '</div>',
       '<p class="vlog-cost-hint">传完之后把 BV 号填回来，第二天的复盘和收益统计才对得上。</p>',
       '<div class="row"><input id="vlogBv-' + esc(it.id) + '" placeholder="BV1xx411c7mD" maxlength="12">',
@@ -87,7 +87,7 @@
       '<label>简介<textarea id="vlogDesc-' + esc(it.id) + '" rows="3">' + esc(it.desc) + '</textarea></label>',
       '<label>标签<input id="vlogTags-' + esc(it.id) + '" value="' + esc((it.tags || []).join(',')) + '" placeholder="用逗号分开"></label>',
       '<div class="row wrap"><button class="ghost" data-vlog="save" data-id="' + esc(it.id) + '">保存文案</button>',
-      '<a class="ghost" href="' + esc(it.creative) + '" target="_blank" rel="noopener">去创作中心</a></div>',
+      '<a class="ghost" href="' + esc(/^https?:\/\//i.test(String(it.creative || '')) ? it.creative : 'https://member.bilibili.com/platform/upload/video/frame') + '" target="_blank" rel="noopener">去创作中心</a></div>',
       it.reflect ? '<pre class="vlog-reflect">' + esc(JSON.stringify(it.reflect, null, 2)) + '</pre>' : '',
       '</div>',
     ].join('');

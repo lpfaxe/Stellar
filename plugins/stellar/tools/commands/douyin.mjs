@@ -11,6 +11,26 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { assertPublicHttpUrl } from '../../../../src/file-read-guard.js'
+
+function isAllowedDouyinHost(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || '').trim())
+    if (!/^https?:$/.test(u.protocol)) return false
+    const host = u.hostname.toLowerCase()
+    return host === 'douyin.com' || host.endsWith('.douyin.com')
+      || host === 'iesdouyin.com' || host.endsWith('.iesdouyin.com')
+  } catch {
+    return false
+  }
+}
+
+async function assertSafeDouyinUrl(rawUrl) {
+  if (!isAllowedDouyinHost(rawUrl)) {
+    throw new Error('只允许读取抖音域名链接（douyin.com / iesdouyin.com）')
+  }
+  return assertPublicHttpUrl(rawUrl)
+}
 
 const EDGE_CANDIDATES = [
   process.env.EDGE_PATH,
@@ -37,8 +57,9 @@ if (!input) {
 function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, Number(n) || lo)) }
 
 function urlFrom(text) {
-  const m = /https?:\/\/[^\s"'<>，。）)]+/.exec(text || '')
-  if (m) return m[0]
+  for (const m of String(text || '').matchAll(/https?:\/\/[^\s"'<>，。）)]+/g)) {
+    if (isAllowedDouyinHost(m[0])) return m[0]
+  }
   const bare = /\b(?:v\.douyin\.com\/[A-Za-z0-9_-]+|www\.douyin\.com\/video\/\d+)/.exec(text || '')
   return bare ? 'https://' + bare[0] : ''
 }
@@ -139,10 +160,26 @@ function parseDom(html) {
 }
 
 async function resolveUrl(url) {
-  try {
-    const res = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36' } })
-    return res.url || url
-  } catch { return url }
+  let cur = await assertSafeDouyinUrl(url)
+  for (let hop = 0; hop < 5; hop += 1) {
+    let res
+    try {
+      res = await fetch(cur, {
+        redirect: 'manual',
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36' },
+        signal: AbortSignal.timeout(15000),
+      })
+    } catch { return cur }
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get('location')
+      if (!loc) return cur
+      const next = new URL(loc, cur).toString()
+      cur = await assertSafeDouyinUrl(next)
+      continue
+    }
+    return cur
+  }
+  return cur
 }
 
 function findEdge() {
@@ -154,7 +191,7 @@ function render(url, edge) {
   return new Promise((resolve, reject) => {
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'stellar-douyin-'))
     const args = [
-      '--headless=new', '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage',
+      '--headless=new', '--disable-gpu', '--disable-dev-shm-usage',
       '--hide-scrollbars', '--mute-audio', '--no-first-run', '--no-default-browser-check',
       '--user-data-dir=' + profile,
       '--virtual-time-budget=15000',
@@ -197,9 +234,10 @@ const canonical = videoId ? 'https://www.douyin.com/video/' + videoId : finalUrl
 
 let parsed = null
 let lastErr = null
-const attempts = [share, finalUrl, canonical].filter((v, i, a) => v && a.indexOf(v) === i)
+const attempts = [share, finalUrl, canonical].filter((v, i, a) => v && isAllowedDouyinHost(v) && a.indexOf(v) === i)
 for (const target of attempts) {
   try {
+    await assertSafeDouyinUrl(target)
     const html = await render(target, edge)
     const out = parseDom(html)
     if (out.caption || out.author || out.comments.length) { parsed = out; break }

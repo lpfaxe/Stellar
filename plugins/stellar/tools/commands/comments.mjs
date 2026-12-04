@@ -64,6 +64,21 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const cookie = cred ? `SESSDATA=${cred.sessdata}; bili_jct=${cred.bili_jct}; buvid3=${cred.buvid3}` : ''
 const BV_RE = /BV[0-9A-Za-z]{10}/
 
+import { assertPublicHttpUrl } from '../../../../src/file-read-guard.js'
+
+function isAllowedBiliHost(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || '').trim())
+    if (!/^https?:$/.test(u.protocol)) return false
+    const host = u.hostname.toLowerCase()
+    return host === 'b23.tv' || host.endsWith('.b23.tv')
+      || host === 'bilibili.com' || host.endsWith('.bilibili.com')
+      || host === 'bili2233.cn' || host.endsWith('.bili2233.cn')
+  } catch {
+    return false
+  }
+}
+
 async function resolveId(input) {
   const s = String(input).trim()
   const av = /^av(\d+)$/i.exec(s)
@@ -72,8 +87,22 @@ async function resolveId(input) {
   let bv = (BV_RE.exec(s) ?? [])[0] ?? ''
   if (!bv && /^https?:\/\//i.test(s)) {
     try {
-      const res = await fetch(s, { redirect: 'follow', headers: { 'User-Agent': UA } })
-      bv = (BV_RE.exec(res.url) ?? [])[0] ?? (BV_RE.exec(await res.text()) ?? [])[0] ?? ''
+      let cur = s
+      for (let hop = 0; hop < 5; hop += 1) {
+        if (!isAllowedBiliHost(cur)) break
+        await assertPublicHttpUrl(cur)
+        const res = await fetch(cur, { redirect: 'manual', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) })
+        if (res.status >= 300 && res.status < 400) {
+          const loc = res.headers.get('location')
+          if (!loc) break
+          cur = new URL(loc, cur).toString()
+          bv = (BV_RE.exec(cur) ?? [])[0] ?? ''
+          if (bv) break
+          continue
+        }
+        bv = (BV_RE.exec(cur) ?? [])[0] ?? (BV_RE.exec((await res.text()).slice(0, 200000)) ?? [])[0] ?? ''
+        break
+      }
     } catch {}
   }
   return bv ? { aid: null, bvid: bv } : null

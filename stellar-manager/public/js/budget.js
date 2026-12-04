@@ -74,7 +74,13 @@ function loadBudget() {
     return d;
   }).catch(function (e) {
     var stats = document.getElementById('budgetStats');
-    if (stats) stats.innerHTML = '<span class="bad">读取失败：' + e.message + '</span>';
+    if (stats) {
+      stats.textContent = '';
+      var span = document.createElement('span');
+      span.className = 'bad';
+      span.textContent = '读取失败：' + (e && e.message ? e.message : e);
+      stats.appendChild(span);
+    }
   });
 }
 

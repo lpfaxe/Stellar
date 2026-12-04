@@ -94,7 +94,13 @@ function loadToolHealth() {
     return d;
   }).catch(function (e) {
     var stats = document.getElementById('healthStats');
-    if (stats) stats.innerHTML = '<span class="bad">读取失败：' + e.message + '</span>';
+    if (stats) {
+      stats.textContent = '';
+      var span = document.createElement('span');
+      span.className = 'bad';
+      span.textContent = '读取失败：' + (e && e.message ? e.message : e);
+      stats.appendChild(span);
+    }
   });
 }
 

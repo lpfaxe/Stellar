@@ -125,6 +125,9 @@ export function buildQzonePublic() {
   // 截图 → 前端可用的 URL（只认当天目录里真实存在的文件；跨天目录早被脚本删了）
   let shotTotal = 0
   for (const e of items) {
+    e.pictures = Number(e.pictures) || 0
+    e.likes = Number(e.likes) || 0
+    e.comments = Number(e.comments) || 0
     const names = Array.isArray(e.shots) ? e.shots.filter((n) => shotExists(day, n)) : []
     e.scanShots = names.map((n) => '/api/qzone-public/shot?name=' + encodeURIComponent(n))
     e.shotCount = names.length

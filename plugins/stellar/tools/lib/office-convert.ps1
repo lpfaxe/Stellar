@@ -1,4 +1,4 @@
-param(
+﻿param(
   [Parameter(Mandatory=$true)][string]$Src,
   [Parameter(Mandatory=$true)][string]$Dst,
   [Parameter(Mandatory=$true)][string]$Kind
@@ -9,7 +9,7 @@ $EXCEL_FORMAT = 51
 $PPT_FORMAT = 24
 
 function Convert-Word($app, $srcPath, $dstPath) {
-  $doc = $app.Documents.Open($srcPath)
+  $doc = $app.Documents.Open($srcPath, $false, $true)
   try {
     try { $doc.SaveAs2($dstPath, $WORD_FORMAT) } catch { $doc.SaveAs($dstPath, $WORD_FORMAT) }
   } finally {
@@ -18,7 +18,7 @@ function Convert-Word($app, $srcPath, $dstPath) {
 }
 
 function Convert-Excel($app, $srcPath, $dstPath) {
-  $wb = $app.Workbooks.Open($srcPath)
+  $wb = $app.Workbooks.Open($srcPath, 0, $true)
   try {
     $wb.SaveAs($dstPath, $EXCEL_FORMAT)
   } finally {
@@ -48,6 +48,8 @@ foreach ($progId in $candidates) {
     $app = New-Object -ComObject $progId
     try { $app.Visible = $false } catch {}
     try { $app.DisplayAlerts = 0 } catch {}
+    # 强制禁用宏（msoAutomationSecurityForceDisable = 3），防止不可信旧格式文档触发宏执行
+    try { $app.AutomationSecurity = 3 } catch {}
     if ($isExcel) { Convert-Excel $app $Src $Dst }
     elseif ($isPpt) { Convert-Ppt $app $Src $Dst }
     else { Convert-Word $app $Src $Dst }

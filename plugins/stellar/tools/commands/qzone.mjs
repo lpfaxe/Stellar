@@ -37,6 +37,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { ffmpegPath } from '../lib/ffmpeg.mjs'
 import { checkPrivacy, privacyRejectText } from '../lib/privacy-guard.mjs'
+import { assertOutboundIdentitySafe } from '../lib/outbound-guard.mjs'
 import { feedCardText, mediaImageUrls, qzoneIdsFromUrl } from '../../../../src/qq-card.js'
 // 说说配图的来源分级（封面 6 : 相册 4 : 兜底 1）只认 material-kit 这一处，别在这边再写一遍路径判定
 import { albumRootFor, classifyImageSource } from '../lib/material-kit.mjs'
@@ -645,9 +646,10 @@ async function comment() {
     console.error('评论不支持图片，去掉 --image')
     process.exit(2)
   }
-  // 空间是公开面：主人自己的生日/城市、通讯录里别人的号码与备注都不许出现。
+  // 空间是公开面：主人自己的生日/城市、通讯录里别人的号码与备注、对齐账号 ID 都不许出现。
   const pvComment = checkPrivacy(text, { audience: 'public' })
   if (!pvComment.ok) { console.error(privacyRejectText(pvComment.hits)); process.exit(8) }
+  try { assertOutboundIdentitySafe(text, { surface: 'QQ空间评论', audience: 'public' }) } catch (err) { console.error(err.message); process.exit(8) }
   const body = { tid, content: text }
   if (uin !== undefined) body.target_uin = Number(uin)
   if (cid !== undefined) { body.comment_id = String(cid); body.comment_uin = Number(cuin) }
@@ -1059,6 +1061,7 @@ async function publicComment() {
   }
   const pv = checkPrivacy(text, { audience: 'public' })
   if (!pv.ok) { console.error(privacyRejectText(pv.hits)); process.exit(8) }
+  try { assertOutboundIdentitySafe(text, { surface: 'QQ空间公开动态评论', audience: 'public' }) } catch (err) { console.error(err.message); process.exit(8) }
   console.log('=== 公开动态评论 ===')
   console.log('  动态: ' + id + (nick ? '  ' + nick : ''))
   console.log('  原文: ' + oneLine(publicText(feed), 100))
@@ -1107,6 +1110,7 @@ async function publicBatch() {
     if (publicTouched('public-comment', id)) { plan.push({ kind: 'comment', idArg: c.idArg, id, nick, skip: '这条已经评过' }); continue }
     const pv = checkPrivacy(c.text, { audience: 'public' })
     if (!pv.ok) { plan.push({ kind: 'comment', idArg: c.idArg, id, nick, skip: '隐私闸拦下' }); continue }
+    try { assertOutboundIdentitySafe(c.text, { surface: 'QQ空间公开动态评论', audience: 'public' }) } catch { plan.push({ kind: 'comment', idArg: c.idArg, id, nick, skip: '身份隐私闸拦下' }); continue }
     plan.push({ kind: 'comment', idArg: c.idArg, id, nick, feed, text: c.text })
   }
   const todo = plan.filter((p) => !p.skip)
@@ -1407,6 +1411,7 @@ async function main() {
     const used = todayCount()
     const pvPost = checkPrivacy(text, { audience: 'public' })
     if (!pvPost.ok) { console.error(privacyRejectText(pvPost.hits)); process.exit(8) }
+    try { assertOutboundIdentitySafe(text, { surface: 'QQ空间说说', audience: 'public' }) } catch (err) { console.error(err.message); process.exit(8) }
     const body = {
       content: text,
       ugc_right: right,

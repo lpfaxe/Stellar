@@ -43,7 +43,8 @@ function updateRender(d) {
   }
   var open = el('updateOpen');
   if (open) {
-    open.href = (d && d.release && d.release.url) || 'https://github.com/lpfaxe/Stellar/releases';
+    var rawUrl = (d && d.release && d.release.url) ? String(d.release.url).trim() : '';
+    open.href = /^https?:\/\//i.test(rawUrl) ? rawUrl : 'https://github.com/lpfaxe/Stellar/releases';
   }
 }
 

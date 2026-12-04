@@ -123,7 +123,7 @@ export function checkScriptPrivacy(script) {
   if (!script || typeof script !== 'object') return { ok: true, hits: [] }
   const parts = [String(script.title || ''), String(script.desc || ''), (script.tags || []).join(' ')]
   for (const sc of script.scenes || []) {
-    parts.push(String(sc.title || ''), String(sc.text || ''), String(sc.sub || ''), ...(Array.isArray(sc.items) ? sc.items : []))
+    parts.push(String(sc.title || ''), String(sc.text || ''), String(sc.sub || ''), String(sc.source || ''), ...(Array.isArray(sc.items) ? sc.items : []))
   }
   return checkPrivacy(parts.join('\n'), { audience: 'public' })
 }

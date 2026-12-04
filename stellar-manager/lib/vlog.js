@@ -222,8 +222,13 @@ export async function vlogAction(body = {}) {
 
 /** 她的脚本文档（面板只读展示：让她知道自己写了什么，也方便主人判断） */
 export function vlogScript(date) {
+  const d = String(date || '').trim() || day()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return null
   const { dir } = (() => { try { return queueFile() } catch { return { dir: '' } } })()
   if (!dir) return null
-  const file = path.join(dir, 'script-' + (date || day()) + '.json')
-  return readJson(file, null)
+  const file = path.join(dir, 'script-' + d + '.json')
+  const rootReal = (() => { try { return fs.realpathSync(dir) } catch { return '' } })()
+  const fileReal = (() => { try { return fs.realpathSync(file) } catch { return '' } })()
+  if (!rootReal || !fileReal || !fileReal.startsWith(rootReal + path.sep)) return null
+  return readJson(fileReal, null)
 }

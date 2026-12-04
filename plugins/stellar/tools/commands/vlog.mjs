@@ -31,7 +31,23 @@ import { biliState } from '../lib/state-paths.mjs'
 import { config } from '../lib/config.mjs'
 import { renderVlog, MIN_SECONDS, MAX_SECONDS, MAX_SCENES } from '../lib/vlog-render.mjs'
 import { checkScriptPrivacy, privacyRejectText } from '../lib/privacy-guard.mjs'
+import { assertOutboundIdentitySafe } from '../lib/outbound-guard.mjs'
 import { readCredentials, publishVlog, CREATIVE_URL } from '../lib/bili-upload.mjs'
+
+function safeVlogDate(raw) {
+  const d = String(raw || '').trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('日期格式必须是 YYYY-MM-DD（收到：' + d + '）')
+  return d
+}
+
+function scriptFullText(script) {
+  if (!script || typeof script !== 'object') return ''
+  const parts = [String(script.title || ''), String(script.desc || ''), (script.tags || []).join(' ')]
+  for (const sc of script.scenes || []) {
+    parts.push(String(sc.title || ''), String(sc.text || ''), String(sc.sub || ''), String(sc.source || ''), ...(Array.isArray(sc.items) ? sc.items : []))
+  }
+  return parts.join('\n')
+}
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(HERE, '..', '..', '..', '..')       // .../stellar
@@ -190,7 +206,8 @@ function validateScript(s) {
 }
 
 async function cmdRender(argv) {
-  const date = argOf(argv, '--date', day())
+  let date
+  try { date = safeVlogDate(argOf(argv, '--date', day())) } catch (err) { console.error(err.message); process.exitCode = 2; return }
   if (spentToday() >= limits().dailyCNY) {
     console.log('[vlog] 今天生成预算已用完（¥' + spentToday().toFixed(2) + ' / ¥' + limits().dailyCNY.toFixed(2) + '），不渲染。')
     process.exitCode = 3
@@ -207,6 +224,13 @@ async function cmdRender(argv) {
   const privacy = checkScriptPrivacy(script)
   if (!privacy.ok) {
     console.error(privacyRejectText(privacy.hits) + '\n命中的是：' + privacy.hits.map((h) => h.why + '「' + h.text + '」').join('、'))
+    process.exitCode = 8
+    return
+  }
+  try {
+    assertOutboundIdentitySafe(scriptFullText(script), { surface: 'B站 vlog 脚本', audience: 'public' })
+  } catch (err) {
+    console.error(err.message)
     process.exitCode = 8
     return
   }
@@ -293,9 +317,19 @@ async function cmdPublish(argv) {
   if (!item) { console.error('队列里没有 ' + (id || '(没给 id)')); process.exitCode = 2; return }
   if (item.status === 'published') { console.log('这条已经发布过了：BV' + item.bvid); return }
   // 二次闸门：标题/简介/标签可能在控制台被改过，脚本场景也可能被改，发布前再查一次。
-  const guard = checkScriptPrivacy({ title: item.title, desc: item.desc, tags: item.tags, scenes: readJson(path.join(VLOG_DIR, 'script-' + item.date + '.json'), {}).scenes || [] })
+  const safeItemDate = /^\d{4}-\d{2}-\d{2}$/.test(String(item.date || '')) ? String(item.date) : ''
+  const scriptObj = safeItemDate ? readJson(path.join(VLOG_DIR, 'script-' + safeItemDate + '.json'), {}) : {}
+  const checkTarget = { title: item.title, desc: item.desc, tags: item.tags, scenes: scriptObj.scenes || [] }
+  const guard = checkScriptPrivacy(checkTarget)
   if (!guard.ok) {
     console.error(privacyRejectText(guard.hits) + '\n命中的是：' + guard.hits.map((h) => h.why + '「' + h.text + '」').join('、'))
+    process.exitCode = 8
+    return
+  }
+  try {
+    assertOutboundIdentitySafe(scriptFullText(checkTarget), { surface: 'B站 vlog 发布', audience: 'public' })
+  } catch (err) {
+    console.error(err.message)
     process.exitCode = 8
     return
   }
@@ -381,8 +415,9 @@ function cmdFix(argv) {
     console.log('  标题：' + it.title)
     console.log('  驳回原因：' + (it.rejectReason || '（主人没写）'))
     if (it.supersededBy) console.log('  重做成了：' + it.supersededBy)
-    const script = path.join(VLOG_DIR, 'script-' + it.date + '.json')
-    if (fs.existsSync(script)) console.log('  原脚本：' + script)
+    const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(String(it.date || '')) ? String(it.date) : ''
+    const script = safeDate ? path.join(VLOG_DIR, 'script-' + safeDate + '.json') : ''
+    if (script && fs.existsSync(script)) console.log('  原脚本：' + script)
   }
   console.log('');
   console.log('做法：按原因改 script-<date>.json → node bili.mjs vlog render --rework <id>（旧的会自动标成已重做）。')

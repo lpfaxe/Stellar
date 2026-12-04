@@ -40,7 +40,7 @@ export function filesDir() {
 
 export function filePath(name) {
   const safe = safeName(name)
-  if (!safe) return null
+  if (!safe || safe.toLowerCase() === 'index.jsonl') return null
   const file = path.join(ROOT, safe)
   if (!file.startsWith(ROOT + path.sep)) return null
   try { return fs.statSync(file).isFile() ? file : null } catch { return null }

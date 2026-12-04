@@ -12,6 +12,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 // 2026-10-21 补：line 144 用到 gate 却没 import，发动态会 ReferenceError
 import { gate } from '../lib/quota-gate.mjs'
+import { assertOutboundIdentitySafe } from '../lib/outbound-guard.mjs'
 
 const argv = process.argv.slice(2)
 const args = new Map()
@@ -113,6 +114,15 @@ if (atMid) console.log(`     @节点: raw_text="@${atName ?? ''} "  type=2  biz_
 
 if (isDry) { console.log('\n[dry] 未上传、未发布（上传本身也是写操作，所以 dry 阶段一次请求都不发）。'); process.exit(0) }
 
+// 先过身份隐私闸与限额闸，再上传图片，防止敏感文本或超限情况下先把图传到 B站 CDN
+try {
+  assertOutboundIdentitySafe([text, atMid ? `@${atName ?? ''} ${atMid}` : ''].filter(Boolean).join('\n'), { surface: 'B站图文动态', audience: 'public' })
+} catch (err) {
+  console.error(err.message)
+  process.exit(9)
+}
+if (!gate({ type: 'dynamic', target: 'dynamic', auto: process.argv.includes('--auto') })) { console.error('拒绝：限额闸不通过（额度/白名单）'); process.exit(2) }
+
 console.log('\n[1/2] 上传图片…')
 const fd = new FormData()
 const mime = kind === 'png' ? 'image/png' : kind === 'jpg' ? 'image/jpeg' : 'image/gif'
@@ -143,8 +153,6 @@ if (contents.length) dynReq.content = { contents }
 const body = JSON.stringify({ dyn_req: dynReq })
 console.log(`     content.contents = ${JSON.stringify(contents)}`)
 const qs = await wbi({ csrf: String(cred.bili_jct) })
-// P0-5（Kimi 评审 #5）：写通道也要过限额闸；不通过就停手
-if (!gate({ type: 'dynamic', target: 'dynamic', auto: process.argv.includes('--auto') })) { console.error('拒绝：限额闸不通过（额度/白名单）'); process.exit(2) }
 const r = await fetch(`https://api.bilibili.com/x/dynamic/feed/create/dyn?${qs}`, {
   method: 'POST',
   headers: { 'user-agent': UA, referer: REF, origin: 'https://t.bilibili.com', 'content-type': 'application/json', cookie: cookieHeader },

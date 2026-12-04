@@ -4984,7 +4984,7 @@ function usageNum(n) {
   return String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 function usageMoney(n, sym) {
-  const s = sym || '¥';
+  const s = esc(sym || '¥');
   const v = Number(n) || 0;
   if (v === 0) return s + '0';
   if (v < 0.01) return s + v.toFixed(4);
@@ -5291,7 +5291,7 @@ async function vpLoad() {
     box.innerHTML = VP.packs.map(vpCard).join('');
     const tip = document.getElementById('voicePackTip');
     if (tip) {
-      tip.innerHTML = `安装目录：<code>${r.packsDir}</code> —— 卸载只删这里的文件，不会碰你的其他数据。`;
+      tip.innerHTML = `安装目录：<code>${esc(r.packsDir || '')}</code> —— 卸载只删这里的文件，不会碰你的其他数据。`;
     }
     // 云端配置区：装了云端包就显示
     const cloud = VP.packs.find((p) => p.id === 'voice-cloud');
@@ -5299,45 +5299,46 @@ async function vpLoad() {
     if (cfgBox) cfgBox.style.display = cloud && cloud.installed ? 'block' : 'none';
     vpBind();
   } catch (e) {
-    box.innerHTML = `<span style="color:#e66">读取语音包失败：${e.message}</span>`;
+    box.innerHTML = `<span style="color:#e66">读取语音包失败：${esc(e && e.message ? e.message : e)}</span>`;
   }
 }
 
 function vpCard(p) {
   const state = p.install
-    ? `<b style="color:#e6a23c">${p.install.phase} ${p.install.progress}%</b>`
+    ? `<b style="color:#e6a23c">${esc(p.install.phase || '')} ${Number(p.install.progress) || 0}%</b>`
     : p.running
       ? '<b style="color:#67c23a">● 运行中</b>'
       : p.installed
         ? '<b style="color:#909399">○ 已安装 · 未运行</b>'
         : '<b style="color:#909399">未安装</b>';
   const about = p.about || {};
-  const pros = (about.pros || []).map((x) => `<li>${x}</li>`).join('');
-  const cons = (about.cons || []).map((x) => `<li>${x}</li>`).join('');
+  const pros = (about.pros || []).map((x) => `<li>${esc(x)}</li>`).join('');
+  const cons = (about.cons || []).map((x) => `<li>${esc(x)}</li>`).join('');
   const billing = about.billing
-    ? `<div class="meta" style="margin-top:6px;color:#c8a35a">${about.billing}<br>${about.disclaimer || ''}</div>`
+    ? `<div class="meta" style="margin-top:6px;color:#c8a35a">${esc(about.billing)}<br>${esc(about.disclaimer || '')}</div>`
     : '';
+  const pid = esc(p.id || '');
   const btns = []; // 启停统一放在下面的控制条里，卡片上不放按钮
-  if (!p.installed) btns.push(`<button data-vp-install="${p.id}">安装（${VP.fmtSize(p.sizeBytes)}）</button>`);
-  if (p.installed && !p.running) btns.push(`<button data-vp-start="${p.id}">启动</button>`);
+  if (!p.installed) btns.push(`<button data-vp-install="${pid}">安装（${esc(VP.fmtSize(p.sizeBytes))}）</button>`);
+  if (p.installed && !p.running) btns.push(`<button data-vp-start="${pid}">启动</button>`);
   if (p.running) {
-    btns.push(`<button data-vp-test="${p.id}" class="btn-secondary">试听</button>`);
-    btns.push(`<button data-vp-stop="${p.id}" class="btn-secondary">停止</button>`);
+    btns.push(`<button data-vp-test="${pid}" class="btn-secondary">试听</button>`);
+    btns.push(`<button data-vp-stop="${pid}" class="btn-secondary">停止</button>`);
   }
-  if (p.installed) btns.push(`<button data-vp-remove="${p.id}" class="btn-secondary">卸载</button>`);
-  const pathLine = p.installed && p.dir ? `<div class="meta" style="margin-top:4px">路径：<code>${p.dir}</code></div>` : '';
+  if (p.installed) btns.push(`<button data-vp-remove="${pid}" class="btn-secondary">卸载</button>`);
+  const pathLine = p.installed && p.dir ? `<div class="meta" style="margin-top:4px">路径：<code>${esc(p.dir)}</code></div>` : '';
   return `<div style="border:1px solid var(--line,#333);border-radius:8px;padding:12px;margin-bottom:10px">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
-      <b>${p.name}</b>
-      <span class="meta">${VP.fmtSize(p.sizeBytes)} · 端口 ${p.port} · ${state}</span>
+      <b>${esc(p.name || '')}</b>
+      <span class="meta">${esc(VP.fmtSize(p.sizeBytes))} · 端口 ${esc(p.port ?? '')} · ${state}</span>
     </div>
-    <div class="meta" style="margin:6px 0">${about.summary || ''}</div>
+    <div class="meta" style="margin:6px 0">${esc(about.summary || '')}</div>
     <div class="meta" style="display:flex;gap:24px;flex-wrap:wrap">
       <ul style="margin:0;padding-left:18px">${pros}</ul>
       <ul style="margin:0;padding-left:18px;color:#909399">${cons}</ul>
     </div>
     ${billing}${pathLine}
-    <div class="row" style="margin-top:6px"><span class="meta" data-vp-msg="${p.id}"></span></div>
+    <div class="row" style="margin-top:6px"><span class="meta" data-vp-msg="${pid}"></span></div>
   </div>`;
 }
 

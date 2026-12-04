@@ -22,6 +22,7 @@ import { config } from '../lib/config.mjs'
 import { assertInteractEnabled } from '../lib/interact.mjs'
 import { hasKindSignal } from '../lib/kind-signals.mjs'
 import { ownerOf, findVideoDynamic, createForward, verifyForward } from '../lib/forward.mjs'
+import { gate } from '../lib/quota-gate.mjs'
 import { pinOf, clearPin } from '../lib/pins.mjs'
 
 // ── 自举：换用 DSH 自带的 node 24.21（PATH 的 24.19 有 libuv 崩溃）──
@@ -335,6 +336,10 @@ if (DRY) {
 
 let out = ''
 if (avDyn) {
+  if (!gate({ type: 'dynamic', target: 'dynamic', auto: process.argv.includes('--auto') })) {
+    console.error('拒绝：限额闸不通过（额度/白名单）')
+    process.exit(2)
+  }
   const r = await createForward(avDyn.id, TEXT)
   if (r.ok && r.id) {
     out = `dyn_id=${r.id}`

@@ -230,11 +230,12 @@ function pruneJobs() {
 async function extractZip(zipFile, dest) {
   fs.mkdirSync(dest, { recursive: true });
   const win = process.platform === 'win32';
-  const code = win
-    ? `Expand-Archive -LiteralPath '${zipFile.replaceAll("'", "''")}' -DestinationPath '${dest.replaceAll("'", "''")}' -Force`
-    : '';
   const child = win
-    ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', code], { stdio: 'ignore', windowsHide: true })
+    ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Expand-Archive -LiteralPath $env:STELLAR_ZIP_SRC -DestinationPath $env:STELLAR_ZIP_DST -Force'], {
+      stdio: 'ignore',
+      windowsHide: true,
+      env: { ...process.env, STELLAR_ZIP_SRC: String(zipFile), STELLAR_ZIP_DST: String(dest) },
+    })
     : spawn('unzip', ['-o', '-q', zipFile, '-d', dest], { stdio: 'ignore' });
   const result = await new Promise((resolve) => child.on('exit', (code) => resolve(code)).on('error', () => resolve(-1)));
   if (result !== 0) throw new Error(`解压失败（exit ${result}）；请确认是 zip，或手动解压后选择目录`);
@@ -642,7 +643,11 @@ async function runStopScript(runtime) {
   if (!stop) return false;
   const file = path.join(runtime.path, ...stop.split('/'));
   if (!fs.existsSync(file)) return false;
-  const child = spawn(file, [], { cwd: runtime.path, stdio: 'ignore', windowsHide: true, shell: true });
+  if (/[&|<>^%!\r\n"]/.test(file)) return false;
+  const isBatch = /\.(bat|cmd)$/i.test(file);
+  const child = process.platform === 'win32' && isBatch
+    ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/c', file], { cwd: runtime.path, stdio: 'ignore', windowsHide: true })
+    : spawn(file, [], { cwd: runtime.path, stdio: 'ignore', windowsHide: true });
   await new Promise((resolve) => child.on('exit', resolve).on('error', resolve));
   return true;
 }

@@ -21,7 +21,9 @@ import { z } from 'zod';
 // SENSITIVE_RE 校验）：所有 QQ 发送都经由桥接 HTTP API，因此 MCP 侧不再重复实现一遍。
 // 这里 import 只用于「出站审计口径一致」的说明，不在 MCP 内做拦截——
 // 在 MCP 里拦会连「安全拒绝理由」都拿不到，反而让模型无法把话说清楚。
-import { SENSITIVE_RE } from './sensitive.js';
+import { SENSITIVE_RE, SECRET_TOKEN_RE } from './sensitive.js';
+import { safeFetchBuffer, looksLikeImageBuffer } from './safe-fetch.js';
+import { checkPrivacy, privacyRejectText } from '../plugins/stellar/tools/lib/privacy-guard.mjs';
 import { buildBiliLinkText } from './share-mode.js';
 import { capabilityEnabled } from './capabilities.js';
 import { addTodo, listTodos, getTodo, updateTodo, parseDueAt, formatTodo } from './todos.js';
@@ -1493,11 +1495,43 @@ async function ownerOnlyError(key, token = '') {
   return '';
 }
 
-// image_generate 给的常是相对路径（generate/image/xxx.jpg）。这里按「原样 →
-// 工作区 → 工作区 generate/image」三段解析，避免模型为了找路径去猜 cwd。
+// image_generate / diagram / webimg 等工具产出的图片解析：限制在允许的媒体根目录内，
+// 且必须通过图片魔数校验，避免任意本地文件读取或通过干跑接口做文件存在性探测。
+function allowedMediaRoots() {
+  const stellarData = path.join(dshHome(), 'stellar');
+  const stateDir = path.join(stellarData, 'state');
+  const albumDirs = (() => {
+    try {
+      return fs.readdirSync(stateDir, { withFileTypes: true })
+        .filter((d) => d.isDirectory() && d.name.endsWith('-album'))
+        .map((d) => path.join(stateDir, d.name));
+    } catch { return []; }
+  })();
+  return [
+    path.join(WORKSPACE_ROOT, 'generate', 'image'),
+    path.join(WORKSPACE_ROOT, 'generate', 'diagram'),
+    path.join(ROOT, 'generate', 'image'),
+    path.join(ROOT, 'generate', 'diagram'),
+    path.join(stellarData, 'files'),
+    path.join(stateDir, 'web-images'),
+    path.join(stateDir, 'image-pool'),
+    path.join(stateDir, 'chem-images'),
+    ...albumDirs,
+    os.tmpdir(),
+  ].map((dir) => { try { return fs.realpathSync(dir); } catch { return ''; } }).filter(Boolean);
+}
+
+function insideAllowedRoot(realFile, roots) {
+  return roots.some((dir) => {
+    const rel = path.relative(dir, realFile);
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  });
+}
+
 function resolveImagePath(input) {
   const raw = String(input ?? '').trim();
   if (!raw) return '';
+  const allowed = allowedMediaRoots();
   // 三个可能的 cwd：DSH 工作区、stellar 仓库、QQ agent 的 state/agents
   const roots = [WORKSPACE_ROOT, ROOT, path.join(ROOT, 'state', 'agents')];
   const candidates = [];
@@ -1505,9 +1539,19 @@ function resolveImagePath(input) {
   for (const root of roots) candidates.push(path.resolve(root, raw));
   for (const root of roots) candidates.push(path.resolve(root, 'generate', 'image', path.basename(raw)));
   for (const candidate of candidates) {
-    try { if (fs.statSync(candidate).isFile()) return candidate; } catch {}
+    try {
+      const real = fs.realpathSync(candidate);
+      if (!fs.statSync(real).isFile()) continue;
+      if (!insideAllowedRoot(real, allowed)) continue;
+      const head = Buffer.alloc(16);
+      const fd = fs.openSync(real, 'r');
+      let bytesRead = 0;
+      try { bytesRead = fs.readSync(fd, head, 0, 16, 0); } finally { fs.closeSync(fd); }
+      if (!looksLikeImageBuffer(head.subarray(0, bytesRead))) continue;
+      return real;
+    } catch {}
   }
-  throw new Error(`找不到图片：${raw}（传绝对路径，或 generate/image 下的文件名）`);
+  throw new Error(`找不到合法图片：${raw}（只允许发送允许的媒体目录内的 PNG/JPEG/GIF/WebP 图片）`);
 }
 
 function clip(text, max = 2600) {
@@ -1666,10 +1710,11 @@ async function isOwnerRequest(key, token = '') {
   if (!owner) return false;
   const normalized = String(key ?? '');
   const ownerKey = `private:${owner}`;
-  const identity = await resolveAgentIdentity(token);
-  if (identity) {
-    if (!identity.isOwner) return false;
-    if (identity.kind === 'internal') return normalized === ownerKey || normalized.startsWith('owner:');
+  const presentedToken = String(token ?? '').trim();
+  if (presentedToken) {
+    const identity = await resolveAgentIdentity(presentedToken);
+    if (!identity || !identity.isOwner) return false;
+    if (identity.kind === 'internal') return normalized === ownerKey || normalized.startsWith('owner:') || /bili/i.test(normalized);
     return identity.key === normalized;
   }
   if (normalized !== ownerKey) return false;
@@ -2830,20 +2875,43 @@ server.tool(
   '看自己的通讯录：谁被登记了、什么关系、各自存了多少条记忆（只读，不改通讯录）。主人私聊能看全部；非主人只能看自己。想回忆跟某个人有关的事，再用 stellar_person_memory 按人查。',
   {
     key: z.string().describe('当前会话 key，形如 private:<QQ>'),
+    token: z.string().optional().describe('会话令牌（唤醒提示里【会话令牌】那一行的值原样传入）'),
     query: z.string().optional().describe('按昵称/备注/QQ 号搜，不填就列全部'),
     uin: z.string().optional().describe('直接给 QQ 号，等价于精确查这个人'),
     limit: z.number().int().min(1).max(100).optional().describe('最多列几条，默认 30')
   },
-  async ({ key, query, uin, limit }) => {
+  async ({ key, token, query, uin, limit }) => {
     try {
       const book = readContactsState(true);
       const counts = contactsMemoryCounts();
-      const ownerUin = String(getConfig().ownerQQ ?? '');
-      const caller = callerUinFromKey(key);
+      const presentedToken = String(token ?? '').trim();
+      let isOwner = false;
+      let caller = '';
+      if (presentedToken) {
+        const identity = await resolveAgentIdentity(presentedToken);
+        if (!identity) {
+          return { content: [{ type: 'text', text: '会话令牌无效或已轮换，无法确认身份，已拒绝读取通讯录。' }], isError: true };
+        }
+        isOwner = identity.isOwner === true;
+        caller = isOwner ? String(getConfig().ownerQQ ?? '') : callerUinFromKey(identity.key);
+        if (!isOwner && String(key || '').trim() !== identity.key) {
+          return { content: [{ type: 'text', text: 'key 与会话令牌所属会话不一致，已拒绝读取通讯录。' }], isError: true };
+        }
+      } else {
+        isOwner = await isOwnerRequest(key, '');
+        if (isOwner) {
+          caller = String(getConfig().ownerQQ ?? '');
+        } else {
+          const ctx = readTurnContext(key);
+          if (!ctx || ctx.key !== String(key || '').trim()) {
+            return { content: [{ type: 'text', text: '无法确认当前会话身份，请传入唤醒提示里的 token 参数。' }], isError: true };
+          }
+          caller = callerUinFromKey(ctx.key);
+        }
+      }
       if (!caller) {
         return { content: [{ type: 'text', text: '这个工具只能在私聊里用（key 形如 private:<QQ>）。' }], isError: true };
       }
-      const isOwner = caller === ownerUin;
       if (!isOwner) {
         const me = (book.people || []).find((p) => String(p.uin) === caller);
         if (!me) {
@@ -2887,15 +2955,39 @@ server.tool(
   '按人查她记得的事：给联系人 QQ 号/备注/昵称，可选关键词。主人可以查任何人；非主人只能查自己。返回这个人的记忆条目（新→旧），查不到就明说没记住。',
   {
     key: z.string().describe('当前会话 key，形如 private:<QQ>'),
+    token: z.string().optional().describe('会话令牌（唤醒提示里【会话令牌】那一行的值原样传入）'),
     person: z.string().describe('联系人的 QQ 号，或通讯录里的备注/昵称'),
     query: z.string().optional().describe('可选关键词，只返回正文/标题/标签里含这个词的'),
     limit: z.number().int().min(1).max(20).optional().describe('返回几条，默认 8，最多 20'),
     chars: z.number().int().min(200).max(2000).optional().describe('每条正文最多多少字，默认 600')
   },
-  async ({ key, person, query, limit, chars }) => {
+  async ({ key, token, person, query, limit, chars }) => {
     try {
-      const ownerUin = String(getConfig().ownerQQ ?? '');
-      const caller = callerUinFromKey(key);
+      const presentedToken = String(token ?? '').trim();
+      let isOwner = false;
+      let caller = '';
+      if (presentedToken) {
+        const identity = await resolveAgentIdentity(presentedToken);
+        if (!identity) {
+          return { content: [{ type: 'text', text: '会话令牌无效或已轮换，无法确认身份，已拒绝查询记忆。' }], isError: true };
+        }
+        isOwner = identity.isOwner === true;
+        caller = isOwner ? String(getConfig().ownerQQ ?? '') : callerUinFromKey(identity.key);
+        if (!isOwner && String(key || '').trim() !== identity.key) {
+          return { content: [{ type: 'text', text: 'key 与会话令牌所属会话不一致，已拒绝查询记忆。' }], isError: true };
+        }
+      } else {
+        isOwner = await isOwnerRequest(key, '');
+        if (isOwner) {
+          caller = String(getConfig().ownerQQ ?? '');
+        } else {
+          const ctx = readTurnContext(key);
+          if (!ctx || ctx.key !== String(key || '').trim()) {
+            return { content: [{ type: 'text', text: '无法确认当前会话身份，请传入唤醒提示里的 token 参数。' }], isError: true };
+          }
+          caller = callerUinFromKey(ctx.key);
+        }
+      }
       if (!caller) {
         return { content: [{ type: 'text', text: '这个工具只能在私聊里用（key 形如 private:<QQ>）。' }], isError: true };
       }
@@ -2909,7 +3001,6 @@ server.tool(
       }
       const target = matches[0];
       const uin = String(target.uin);
-      const isOwner = caller === ownerUin;
       if (!isOwner && caller !== uin) {
         return { content: [{ type: 'text', text: '你只能查自己的记忆。' }], isError: true };
       }
@@ -3052,22 +3143,24 @@ server.tool(
   '主动把有意思的事分享给通讯录里的人（只给主人/她自己的后台会话用）。people 写昵称、备注或 QQ 号，逗号分隔，最多 3 人；go=true 才真发，先不带 go 演练看发给谁。可以带一张图（imagePath 用 image_generate 返回的路径）。不要群发、不要发给陌生人、一天最多 3 次。',
   {
     key: z.string().describe('当前会话 key（主人私聊 private:<主人QQ>、owner:<QQ> 或 bili 后台会话）'),
+    token: z.string().optional().describe('会话令牌（唤醒提示/调度提示里【会话令牌】那一行的值原样传入）'),
     people: z.string().describe('收件人：昵称/备注/QQ号，逗号分隔，最多 3 人'),
     text: z.string().describe('要说的话（最多 300 字）'),
     imagePath: z.string().optional().describe('可选：本地图片路径（image_generate 返回的）'),
     go: z.boolean().optional().describe('true 才真发；不传或 false 只演练')
   },
-  async ({ key, people, text, imagePath, go }) => {
+  async ({ key, token, people, text, imagePath, go }) => {
     try {
       if (!capabilityEnabled('shareToFriends')) {
         return { content: [{ type: 'text', text: '控制台把「主动分享给好友」关了，别往别人那里发。' }], isError: true };
       }
-      const k = String(key || '').trim();
-      const owner = String(getConfig().ownerQQ ?? '').trim();
-      const allowed = (owner && k === 'private:' + owner) || k.startsWith('owner:') || /bili/i.test(k);
-      if (!allowed) return { content: [{ type: 'text', text: '只有主人私聊或她自己的后台会话可以主动分享。' }], isError: true };
+      const denied = await ownerOnlyError(key, token);
+      if (denied) return { content: [{ type: 'text', text: denied }], isError: true };
       const body = String(text || '').trim().slice(0, 300);
       if (!body) return { content: [{ type: 'text', text: '分享内容不能为空' }], isError: true };
+      if (SENSITIVE_RE.test(body) || SECRET_TOKEN_RE.test(body)) {
+        return { content: [{ type: 'text', text: '分享内容含敏感路径或密钥特征，已拦截。' }], isError: true };
+      }
       // 硬上限：主动分享一天最多 3 次，防止她刷屏式转发。
       try {
         const outFile = path.join(process.env.USERPROFILE || process.env.HOME || os.homedir(), '.dsh', 'stellar', 'state', 'outbound-messages.jsonl');
@@ -3103,6 +3196,11 @@ server.tool(
       const errors = [];
       for (const p of targets) {
         try {
+          const pv = checkPrivacy(body, { audience: 'private', selfUin: String(p.uin) });
+          if (!pv.ok) {
+            errors.push(contactDisplayName(p) + '：' + privacyRejectText(pv.hits));
+            continue;
+          }
           const message = [{ type: 'text', text: body }];
           if (imageFile) message.push({ type: 'image', data: 'base64://' + fs.readFileSync(imageFile).toString('base64') });
           const data = await onebot('send_private_msg', { user_id: Number(p.uin), message });
@@ -3147,10 +3245,13 @@ server.tool(
       if (!capabilityEnabled('shareToFriends')) {
         return { content: [{ type: 'text', text: '控制台把「主动分享给好友」关了，先别发。' }], isError: true };
       }
-      const k = String(key || '').trim();
+      const denied = await ownerOnlyError(key, token);
+      if (denied) return { content: [{ type: 'text', text: denied }], isError: true };
       const ownerQQ = String(getConfig().ownerQQ ?? '').trim();
-      const allowed = (ownerQQ && k === 'private:' + ownerQQ) || k.startsWith('owner:') || /bili/i.test(k);
-      if (!allowed) return { content: [{ type: 'text', text: '只有主人私聊或她自己的后台会话可以主动分享给别人。' }], isError: true };
+      const noteText = String(note || '').trim().slice(0, 80);
+      if (noteText && (SENSITIVE_RE.test(noteText) || SECRET_TOKEN_RE.test(noteText))) {
+        return { content: [{ type: 'text', text: '附言含敏感路径或密钥特征，已拦截。' }], isError: true };
+      }
       const bv = (String(bvid || '').match(/BV[0-9A-Za-z]{10}/) || [])[0];
       if (!bv) return { content: [{ type: 'text', text: '没认出 BV 号：先 stellar_bili_watch 或 feed 拿到 BV，再来分享。' }], isError: true };
       // 1) 取视频元信息（公开接口，不碰主人账号）
@@ -3218,6 +3319,13 @@ server.tool(
         try {
           const message = [];
           const line = String(note || '').trim().slice(0, 80);
+          if (line && !tg.isOwner) {
+            const pv = checkPrivacy(line, { audience: 'private', selfUin: String(tg.uin) });
+            if (!pv.ok) {
+              errors.push(tg.name + '：' + privacyRejectText(pv.hits));
+              continue;
+            }
+          }
           if (line) message.push({ type: 'text', text: line });
           message.push({ type: 'json', data: { data: cardJson } });
           const data = await onebot('send_private_msg', { user_id: Number(tg.uin), message });
@@ -3826,11 +3934,14 @@ function sniffMimeType(buf, file) {
 
 function mediaImageBlock(file) {
   try {
-    const buf = fs.readFileSync(file);
+    const real = fs.realpathSync(String(file || '').trim());
+    if (!insideAllowedRoot(real, allowedMediaRoots())) return null;
+    if (!fs.statSync(real).isFile()) return null;
+    const buf = fs.readFileSync(real);
     if (!buf.length || buf.length > 4.5 * 1024 * 1024) return null;
-    // 按真实字节判断格式：空间评论图是 AVIF，脚本已经转成 JPEG，这里仍以防万一。
-    if (buf.slice(4, 8).toString() === 'ftyp' && ['avif', 'avis', 'heic', 'heix', 'mif1'].includes(buf.slice(8, 12).toString())) return null;
-    return { type: 'image', data: buf.toString('base64'), mimeType: sniffMimeType(buf, file) };
+    // 必须校验真实图片魔数，禁止将非图片本地文件伪装成 image/jpeg 读入上下文。
+    if (!looksLikeImageBuffer(buf)) return null;
+    return { type: 'image', data: buf.toString('base64'), mimeType: sniffMimeType(buf, real) };
   } catch {
     return null;
   }
@@ -4588,7 +4699,7 @@ server.tool(
     try {
       const denied = await ownerOnlyError(key, token);
       if (denied) return { content: [{ type: 'text', text: denied }], isError: true };
-      const text = await panelLinkText({ code: link === true, port: panelPort() });
+      const text = await panelLinkText({ code: link === true, port: panelPort(), consoleToken: readConsoleToken() });
       return { content: [{ type: 'text', text: clip(text) }] };
     } catch (error) {
       const port = panelPort();
@@ -4702,13 +4813,39 @@ async function fetchFileBuffer(url, { allowPrivate = false, maxBytes = FILE_MAX_
   const cap = Number(maxBytes) > 0 ? Number(maxBytes) : FILE_MAX_BYTES;
   // 大文件（PDF / 演示文稿）下载可能要好几分钟；普通文档仍按 90 秒收。
   const timeoutMs = cap > 60 * 1024 * 1024 ? 300000 : 90000;
+  if (!allowPrivate) {
+    // 走 safeFetchBuffer：固定已校验 IP、每跳重定向复核、流式字节上限，封死重定向/DNS重绑定/OOM。
+    const fetched = await safeFetchBuffer(url, cap, { allowNonImage: true, timeoutMs });
+    if (!fetched.buffer || !fetched.buffer.length) throw new Error('下载到的是空文件');
+    return fetched.buffer;
+  }
   const res = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) throw new Error('下载失败：HTTP ' + res.status);
   const declared = Number(res.headers.get('content-length') || 0);
   if (declared > cap) throw new Error('文件太大（' + (declared / 1048576).toFixed(1) + ' MB），上限 ' + (cap >= 1048576 ? (cap / 1048576) + ' MB' : (cap / 1024) + ' KB'));
-  const buf = Buffer.from(await res.arrayBuffer());
+  const chunks = [];
+  let total = 0;
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > cap) {
+          try { await reader.cancel(); } catch {}
+          throw new Error('文件太大（超过上限 ' + (cap >= 1048576 ? (cap / 1048576) + ' MB' : (cap / 1024) + ' KB') + '）');
+        }
+        chunks.push(Buffer.from(value));
+      }
+    }
+  } else {
+    const ab = await res.arrayBuffer();
+    if (ab.byteLength > cap) throw new Error('文件太大（超过上限）');
+    chunks.push(Buffer.from(ab));
+  }
+  const buf = Buffer.concat(chunks);
   if (!buf.length) throw new Error('下载到的是空文件');
-  if (buf.length > cap) throw new Error('文件太大（' + (buf.length / 1048576).toFixed(1) + ' MB），上限 ' + (cap >= 1048576 ? (cap / 1048576) + ' MB' : (cap / 1024) + ' KB'));
   return buf;
 }
 

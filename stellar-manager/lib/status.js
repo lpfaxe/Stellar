@@ -243,12 +243,55 @@ export async function actionStartBridge() {
   return { ok: false, message: '桥接启动超时，看 state/bridge.log' }
 }
 
+const QZONE_ALLOWED_RIGHTS = new Set([1, 4, 16, 64, 128])
+const QZONE_IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp)$/i
+
+function safeQzoneImagePath(raw) {
+  const s = String(raw || '').trim()
+  if (!s) return ''
+  if (s.startsWith('-')) throw new Error('图片路径不能以 - 开头')
+  if (!QZONE_IMAGE_EXT_RE.test(s)) throw new Error('图片只支持 png/jpg/jpeg/gif/webp')
+  const stateDir = path.join(SURF, 'state')
+  const albumDirs = (() => {
+    try {
+      return fs.readdirSync(stateDir, { withFileTypes: true })
+        .filter((d) => d.isDirectory() && d.name.endsWith('-album'))
+        .map((d) => path.join(stateDir, d.name))
+    } catch { return [] }
+  })()
+  const allowedRoots = [
+    path.join(SURF, 'files'),
+    path.join(stateDir, 'web-images'),
+    path.join(stateDir, 'image-pool'),
+    path.join(stateDir, 'chem-images'),
+    ...albumDirs,
+    path.join(REPO, 'generate', 'image'),
+    path.join(REPO, 'generate', 'diagram'),
+    path.join(path.dirname(REPO), 'generate', 'image'),
+  ].map((d) => { try { return fs.realpathSync(d) } catch { return '' } }).filter(Boolean)
+  let real = ''
+  try { real = fs.realpathSync(s) } catch { throw new Error('找不到图片文件：' + s) }
+  if (!fs.statSync(real).isFile()) throw new Error('图片路径不是文件')
+  if (!allowedRoots.some((root) => real.startsWith(root + path.sep))) {
+    throw new Error('图片路径必须在允许的媒体目录内（文件柜/网图/相册/生图目录）')
+  }
+  return real
+}
+
 export async function actionQzone(body) {
   const text = String(body.text || '').trim()
   if (!text) return { ok: false, message: '正文不能为空' }
   if (text.length > 900) return { ok: false, message: '正文最多 900 字' }
-  const args = [BILI, 'qzone', 'post', '--text', text, '--right', String(body.right || 4)]
-  if (body.image) args.push('--image', String(body.image))
+  const rightNum = body.right == null || body.right === '' ? 4 : Number(body.right)
+  if (!Number.isInteger(rightNum) || !QZONE_ALLOWED_RIGHTS.has(rightNum)) {
+    return { ok: false, message: '可见范围只支持 1 / 4 / 16 / 64 / 128' }
+  }
+  let imagePath = ''
+  if (body.image) {
+    try { imagePath = safeQzoneImagePath(body.image) } catch (e) { return { ok: false, message: String(e && e.message || e) } }
+  }
+  const args = [BILI, 'qzone', 'post', '--text', text, '--right', String(rightNum)]
+  if (imagePath) args.push('--image', imagePath)
   args.push(body.go === true ? '--go' : '--dry')
   const r = await run(NODE, args, { cwd: path.join(REPO, 'plugins', 'stellar', 'tools'), timeoutMs: 180000 })
   logLine('qzone post ' + (body.go === true ? 'go' : 'dry') + ' exit=' + r.code)

@@ -96,11 +96,20 @@ export function isPrivateIp(ip) {
     if (embedded) return isPrivateIp(embedded);
     if (h.startsWith('2001:db8')) return true;
     if (h.startsWith('2001:2:') || h.startsWith('2001:10:') || h.startsWith('2001:20:')) return true;
-    const sixth4 = h.match(/^2002:([0-9a-f]{1,4}):([0-9a-f]{1,4}):/i);
-    if (sixth4) {
-      const num = (parseInt(sixth4[1], 16) << 16) + parseInt(sixth4[2], 16);
-      const ipv4 = `${(num >>> 24) & 255}.${(num >>> 16) & 255}.${(num >>> 8) & 255}.${num & 255}`;
-      if (isPrivateIp(ipv4)) return true;
+    if (h.startsWith('2002:')) {
+      // 展开零压缩（例如 2002:7f00::1）后再提取前两段嵌入的 IPv4，防止缩写形式绕过 6to4 检查。
+      const [left, right] = h.split('::');
+      const lParts = left ? left.split(':').filter(Boolean) : [];
+      const rParts = right !== undefined ? right.split(':').filter(Boolean) : [];
+      const fill = right !== undefined ? Math.max(0, 8 - lParts.length - rParts.length) : 0;
+      const full = right !== undefined ? [...lParts, ...Array(fill).fill('0'), ...rParts] : lParts;
+      if (full.length === 8 && /^[0-9a-f]{1,4}$/i.test(full[1]) && /^[0-9a-f]{1,4}$/i.test(full[2])) {
+        const num = (parseInt(full[1], 16) << 16) + parseInt(full[2], 16);
+        const ipv4 = `${(num >>> 24) & 255}.${(num >>> 16) & 255}.${(num >>> 8) & 255}.${num & 255}`;
+        if (isPrivateIp(ipv4)) return true;
+      } else {
+        return true;
+      }
     }
     if (h.startsWith('ff')) return true;
     return false;
@@ -300,18 +309,19 @@ function attemptOnce(url, address, limit, binary, budgetMs) {
  * 而「第一个地址是坏的 IPv6」不会再白等 20 秒。
  * 所有地址都失败时抛最后一个错误（保留原始错误文案，便于日志排查）。
  */
-async function requestOnce(url, addresses, limit, binary = false) {
+async function requestOnce(url, addresses, limit, binary = false, totalTimeoutMs = REQUEST_TIMEOUT_MS) {
   const list = (Array.isArray(addresses) ? addresses : [addresses]).filter(Boolean);
   if (!list.length) throw new Error(`没有可用地址：${url.hostname}`);
-  const deadline = Date.now() + REQUEST_TIMEOUT_MS;
+  const timeoutBudget = Number(totalTimeoutMs) > 0 ? Number(totalTimeoutMs) : REQUEST_TIMEOUT_MS;
+  const deadline = Date.now() + timeoutBudget;
   let lastError = null;
   const attempts = Math.min(list.length, MAX_ADDRESS_ATTEMPTS);
   for (let i = 0; i < attempts; i += 1) {
     const remaining = deadline - Date.now();
     if (remaining <= 250) break;
     const budget = list.length === 1
-      ? REQUEST_TIMEOUT_MS
-      : Math.min(ATTEMPT_TIMEOUT_MS, remaining);
+      ? timeoutBudget
+      : Math.min(Math.max(ATTEMPT_TIMEOUT_MS, Math.floor(timeoutBudget / 2)), remaining);
     const outcome = await attemptOnce(url, list[i], limit, binary, budget);
     if (outcome.ok) return outcome.result;
     lastError = outcome.error;
@@ -364,12 +374,12 @@ export function looksLikeImageBuffer(buf) {
  * 抓取图片字节并返回 Buffer（带 SSRF 防护，且校验确实为图片）。
  * allowNonImage=true 时不校验图片魔数（系统小表情的资源是 zip，需要拿原始字节自己解包）。
  */
-export async function safeFetchBuffer(urlString, maxBytes = 8 * 1024 * 1024, { allowNonImage = false } = {}) {
+export async function safeFetchBuffer(urlString, maxBytes = 8 * 1024 * 1024, { allowNonImage = false, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
   validateLimit(maxBytes, 'maxBytes');
   const MAX_REDIRECTS = 5;
   let { url, addresses } = await validateFetchUrl(urlString);
   for (let i = 0; i <= MAX_REDIRECTS; i++) {
-    const result = await requestOnce(url, addresses, maxBytes, true);
+    const result = await requestOnce(url, addresses, maxBytes, true, timeoutMs);
     if ([301, 302, 303, 307, 308].includes(result.statusCode)) {
       if (!result.redirect) throw new Error(`重定向缺少 Location: ${result.statusCode}`);
       const next = new URL(result.redirect, url).toString();

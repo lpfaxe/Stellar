@@ -30,7 +30,8 @@ if (!panelRoot) {
   console.log('SKIP 面板本机登录：这个仓库布局里找不到 stellar-manager/');
   process.exit(0);
 }
-const auth = await import(pathToFileURL(path.join(panelRoot, 'lib', 'auth.js')).href);
+const auth = await import(pathToFileURL(path.join(panelRoot, 'lib', 'auth.js')).href)
+const { loginPageHtml } = await import(pathToFileURL(path.join(panelRoot, 'lib', 'login-page.js')).href);
 
 test.after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch {} });
 
@@ -106,6 +107,19 @@ test('面板 launcher 会带 ?code= 打开（否则本机也要手输口令）',
   assert.match(bat, /\?code=/, 'open-panel.bat 没把口令带进 URL，本机开机还得手输');
   // 批处理必须纯 ASCII：中文会被 cmd 按字节切碎（PITFALLS #…）
   assert.ok(!/[\u4e00-\u9fff]/.test(bat), 'open-panel.bat 里有中文，cmd 会按字节切碎');
+});
+
+test('口令页默认掩码，按钮可切换明文', () => {
+  const html = loginPageHtml();
+  assert.match(html, /id="code"[^>]*type="password"/, '口令输入框默认必须是 password');
+  assert.ok(!/id="code"[^>]*type="text"/.test(html), '口令输入框不能默认明文');
+  assert.match(html, /id="toggleCode"[^>]*type="button"/, '显隐按钮必须是 type=button，不能触发表单提交');
+  assert.match(html, /aria-label="显示口令"/, '显隐按钮缺少无障碍名称');
+  const js = fs.readFileSync(path.join(panelRoot, 'public', 'login.js'), 'utf8');
+  assert.match(js, /el\.type = revealed \? 'text' : 'password'/, '切换逻辑没有在 text/password 之间来回');
+  assert.match(js, /toggle\.addEventListener\('click'/, '按钮没有绑定点击切换');
+  const css = fs.readFileSync(path.join(panelRoot, 'public', 'login.css'), 'utf8');
+  assert.match(css, /\.reveal\{/, '显隐按钮没有独立样式，会被通用 button 样式撑满');
 });
 
 test('README/文档别把「本机免口令」写回去', () => {

@@ -734,7 +734,7 @@ export function catalog({ ownerId, limit = 20, regionId = '', subjectId = '', db
   if (sid) { extraWhere.push('subject_id = ?'); extraArgs.push(sid); }
   const extraSql = extraWhere.length ? ' AND ' + extraWhere.join(' AND ') : '';
   const rows = db.prepare(
-    "SELECT id, title, tier, importance, ended_at, day_key, scope, conversation_key, region_id, subject_id, title_source, dreamed_at FROM topic WHERE owner_id = ?" + soloSql + extraSql + ' '
+    "SELECT id, title, tier, importance, ended_at, day_key, scope, conversation_key, region_id, subject_id, title_source, dreamed_at FROM topic WHERE (owner_id = ?" + soloSql + ")" + extraSql + ' '
     + "ORDER BY (tier = 'important') DESC, ended_at DESC LIMIT ?",
   ).all(who, ...soloIds, ...extraArgs, n);
   // 参与者一次批量捞（每条各查一次 SQL 会在目录重建时放大成 N 次磁盘读）。

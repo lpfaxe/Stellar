@@ -8,9 +8,10 @@
 import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isPrivateIp } from './safe-fetch.js';
 
-// 明文密钥类文件一律不给读：读进上下文就可能被复述出去。
-export const FILE_READ_DENY_RE = /^(?:\.credentials.*|credentials\.json|panel-token.*|.*\.pem|.*\.key|id_rsa.*|id_ed25519.*|\.env.*|.*\.env)$/i;
+// 明文密钥与运行期敏感凭据/状态/数据库文件一律不给读：读进上下文就可能被复述出去。
+export const FILE_READ_DENY_RE = /^(?:\.credentials.*|credentials\.json|owner-credentials\.json|panel-token.*|panel-sessions\.json|panel-login-codes\.json|panel-auth-guard\.json|cloudflare-tunnel-token\.txt|console-token|config\.json|bili\.config\.json|settings\.json|sessions\.json|social-v2\.json|.*\.db(?:-wal|-shm|-journal)?|.*\.sqlite.*|.*\.pem|.*\.key|id_rsa.*|id_ed25519.*|\.env.*|.*\.env)$/i;
 
 /** 允许读的根：DSH 工作区、stellar 仓库、~/.dsh/stellar、系统临时目录。 */
 export function fileReadRoots({ workspaceRoot, stellarRoot, dshHome }) {
@@ -39,6 +40,15 @@ export function assertReadableLocalPath(wantedPath, { workspaceRoot, stellarRoot
   try { real = fsSync.realpathSync(abs); } catch { throw new Error('读不到这个路径：' + raw); }
   const name = path.basename(real);
   if (FILE_READ_DENY_RE.test(name)) throw new Error('这个文件是密钥/凭据，不能读：' + name);
+  // 桥接 state 目录包含会话令牌、控制台令牌与私密聊天状态，一律禁止通过本地路径直读。
+  try {
+    const bridgeStateDir = fsSync.realpathSync(path.join(stellarRoot, 'state'));
+    if (insideRoot(real, bridgeStateDir)) {
+      throw new Error('这个目录是运行期密钥/状态目录，不能直接读：' + name);
+    }
+  } catch (err) {
+    if (err && /运行期密钥\/状态目录/.test(String(err.message || ''))) throw err;
+  }
   const roots = fileReadRoots({ workspaceRoot, stellarRoot, dshHome });
   if (!roots.some(({ dir }) => insideRoot(real, dir))) {
     throw new Error(
@@ -50,41 +60,38 @@ export function assertReadableLocalPath(wantedPath, { workspaceRoot, stellarRoot
   return real;
 }
 
-/** 内网/本机地址判定（字面量）。 */
+/** 内网/本机地址判定（复用 safe-fetch.js 的完整 IPv4/IPv6/mapped/NAT64/6to4 判据）。 */
 export function isPrivateAddress(ip) {
   const v = String(ip || '').toLowerCase().replace(/^\[|\]$/g, '');
   if (!v) return true;
-  if (v === '::1' || v === '::' || v === '0.0.0.0') return true;
-  if (v.startsWith('fe80:') || v.startsWith('fc') || v.startsWith('fd')) return true;   // 链路本地 / ULA
-  if (v.startsWith('::ffff:')) return isPrivateAddress(v.slice(7));
-  const m = v.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (!m) return false;
-  const [a, b] = [Number(m[1]), Number(m[2])];
-  if (a === 0 || a === 10 || a === 127) return true;
-  if (a === 169 && b === 254) return true;             // 云厂商 metadata
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;   // CGNAT
-  return false;
+  if (v === 'localhost') return true;
+  return isPrivateIp(v);
 }
 
-/** 只放行公网 http(s)：字面量 + DNS 解析结果都查（防「公网域名解析到 127.0.0.1」）。 */
+/** 只放行公网 http(s)：字面量 + DNS 解析结果都查（DNS 失败时失败关闭）。 */
 export async function assertPublicHttpUrl(rawUrl) {
   let u;
   try { u = new URL(String(rawUrl || '').trim()); } catch { throw new Error('url 不是合法地址：' + rawUrl); }
   if (!/^https?:$/.test(u.protocol)) throw new Error('只支持 http(s) 链接');
+  if (u.username || u.password) throw new Error('url 不能带用户名或密码');
   const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (!host) throw new Error('url 没有主机名');
   if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
     throw new Error('不能读本机/内网地址：' + host);
   }
-  if (isPrivateAddress(host)) throw new Error('不能读本机/内网地址：' + host);
-  if (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) {
-    const dns = await import('node:dns/promises');
-    let addrs = [];
-    try { addrs = await dns.lookup(host, { all: true }); } catch { addrs = []; }
-    const bad = addrs.find((a) => isPrivateAddress(a.address));
-    if (bad) throw new Error('这个域名指向内网地址（' + bad.address + '），不能读');
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || host.includes(':')) {
+    if (isPrivateAddress(host)) throw new Error('不能读本机/内网地址：' + host);
+    return u.toString();
   }
+  const dns = await import('node:dns/promises');
+  let addrs = [];
+  try { addrs = await dns.lookup(host, { all: true }); } catch {
+    throw new Error('域名解析失败，无法确认不是内网地址：' + host);
+  }
+  if (!Array.isArray(addrs) || !addrs.length) {
+    throw new Error('域名没有解析出有效地址：' + host);
+  }
+  const bad = addrs.find((a) => isPrivateAddress(a.address));
+  if (bad) throw new Error('这个域名指向内网地址（' + bad.address + '），不能读');
   return u.toString();
 }

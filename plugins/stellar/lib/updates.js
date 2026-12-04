@@ -1542,8 +1542,8 @@ export function createUpdatesService({ stateDir, components, blockedReason = () 
       try {
         await new Promise((resolve, reject) => {
           execFile('powershell', ['-NoProfile', '-Command',
-            `Expand-Archive -LiteralPath '${zipFile}' -DestinationPath '${stagingRoot}' -Force`],
-          { windowsHide: true, timeout: 120_000 }, (error) => (error ? reject(error) : resolve()));
+            'Expand-Archive -LiteralPath $env:STELLAR_ZIP_SRC -DestinationPath $env:STELLAR_ZIP_DST -Force'],
+          { windowsHide: true, timeout: 120_000, env: { ...process.env, STELLAR_ZIP_SRC: String(zipFile), STELLAR_ZIP_DST: String(stagingRoot) } }, (error) => (error ? reject(error) : resolve()));
         });
       } catch (error) {
         downloadProgress = { ...(downloadProgress ?? {}), active: false, phase: 'failed' };

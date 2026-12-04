@@ -478,6 +478,8 @@ const tests = [
   'test-bili-status.mjs',
   'test-bili-batch.mjs',
   'test-bili-wake-budget.mjs',
+  // 2026-12-04 全项目安全审计修复回归：控制台鉴权/防爆破/穿越、桥接与 MCP 鉴权/SSRF、插件注入与出站隐私闸。
+  'test-security-audit-20261204.mjs',
 ];
 let failed = 0;
 for (const test of tests) {

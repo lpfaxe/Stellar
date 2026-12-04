@@ -171,6 +171,8 @@ export const SECRET_PATHS = new Set([
   'snowluma.accessToken',
   'webSearch.apiKey',
   'consoleToken',
+  'ocr.apiKey',
+  'updates.githubToken',
 ]);
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
@@ -208,10 +210,13 @@ export function setPath(object, parts, value) {
   let cur = object;
   for (let i = 0; i < parts.length - 1; i += 1) {
     const key = parts[i];
+    if (FORBIDDEN_KEYS.has(key)) return;
     if (!isPlainObject(cur[key])) cur[key] = {};
     cur = cur[key];
   }
-  cur[parts[parts.length - 1]] = value;
+  const last = parts[parts.length - 1];
+  if (FORBIDDEN_KEYS.has(last)) return;
+  cur[last] = value;
 }
 
 export function readJson(file, fallback = null) {
@@ -628,7 +633,7 @@ export function readAll() {
   return {
     qq: redactForUi(qq.config),
     bili: redactForUi(bili.config),
-    unified: unifiedWithAdmin,
+    unified: redactForUi(unifiedWithAdmin),
     hasUserFile: { qq: qq.hasUserFile, bili: bili.hasUserFile, unified: unified.hasUserFile },
   };
 }
@@ -657,7 +662,8 @@ export function saveBiliConfig(incoming) {
 
 export function saveUnified(incoming) {
   const current = readUnified().config;
-  const next = deepMerge(current, clone(incoming ?? {}));
+  const restored = restoreMaskedSecrets(incoming ?? {}, current);
+  const next = deepMerge(current, clone(restored ?? {}));
   next.version = 1;
   // 记忆卡上限必须按引擎的边界收敛：否则输入 999999 会原样落盘，界面显示 999999、
   // 实际注入/容量按 100000 算，用户会以为「改了没生效」。
@@ -678,7 +684,7 @@ export function saveUnified(incoming) {
   next.bridge.autoStart = next.platforms.start.qq;
   const backup = backupFile(UNIFIED_FILE, 'unified-config');
   writeJsonAtomic(UNIFIED_FILE, next);
-  return { config: next, backup };
+  return { config: redactForUi(next), backup };
 }
 
 export function pathSummary() {

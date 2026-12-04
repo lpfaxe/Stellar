@@ -2,6 +2,36 @@
 
 > 从 **1.0.0** 开始记。更早的开发迭代不在这里，也不代表现在的能力——以本文件和代码为准。
 
+## [1.4.3] - 2026-12-04
+
+这一版是全项目安全加固版，同步补齐控制台口令页默认掩码与明文切换，系统性封堵了控制台鉴权/防爆破/路径穿越、桥接与 MCP 身份校验/SSRF/文件读取、插件命令注入与出站隐私闸等安全缺口。
+
+### 控制台与远程访问安全
+
+- 口令登录页默认使用密码掩码（`type="password"`），右侧新增「显示 / 隐藏」切换按钮（支持按 `Escape` 收回掩码），并放宽输入上限至 64 位以兼容自定义强口令；同步修复 `loadToken()` 重启时将含 `.`/`_`/`-` 或超 32 位自定义口令静默降级为 8 位的问题。
+- `POST /api/remote-link` 改为强制要求本机会话或 `x-console-token`（ACL 加固共享令牌），阻断同机未授权进程借回环签发一次性登录码。
+- `GET /api/vlog/script` 严格校验 `YYYY-MM-DD` 与目录内 `realpath`，修复任意 `.json` 路径穿越读取；`filePath()` 禁止下载/删除文件柜 `index.jsonl` 索引。
+- `clientIp()` 仅在本地回环（隧道转发）时采信 `CF-Connecting-IP` / `X-Forwarded-For`；`requestScope()` 对回环 socket 但非回环 Host 失败关闭为只读 `public`；`/?code=` 入口接入每 IP 与全局防爆破锁（429）与审计日志；一次性登录码改用固定 72-bit hex 熵。
+- `GET /api/config` 改经 `summarizeConfig()` 脱敏；`GET /api/status` 非本机不再回传部分主口令；`POST /api/login` 与 `/api/logout` 补齐 `crossSite()` 校验；命名隧道令牌改为经子进程环境变量 `TUNNEL_TOKEN` 传递（不再出现在命令行）；`actionQzone` 限定 `right` 枚举与允许媒体目录内图片；修复前端多处未转义 `innerHTML` 与外链协议校验。
+
+### 桥接、MCP 与核心引擎安全
+
+- `stellar_share`、`stellar_bili_share`、`stellar_town_recall` 强制执行 `ownerOnlyError(key, token)` 并补齐出站敏感词/裸密钥/隐私检查；`stellar_contacts`、`stellar_person_memory` 改为校验令牌/会话身份，不再盲信调用方自报 `key`；`isOwnerRequest` 收到无效非空令牌时立即拒绝。
+- `file-read-guard` 扩展敏感文件名拒绝规则（覆盖配置文件、令牌、会话与所有 `.db`/`.sqlite` 库）并禁止直读 `stellar/state/`；复用 `safe-fetch` 完整私有 IP 判据（补齐 IPv6-mapped hex 与零压缩 6to4）且 DNS 失败时 fail-closed；`fetchFileBuffer` 非内网路径改走 `safeFetchBuffer`（固定 IP + 逐跳重定向校验 + 流式上限）；`resolveImagePath` 与 `mediaImageBlock` 限制允许媒体目录并校验图片魔数。
+- 桥接 `/api/socialV2/group-policy` 与 `/api/socialV2/limit-mute` 加入管理端专享拦截；暂停/关闭/模式隔离同时覆盖无令牌 `x-agent-call`；`onebotSend` 与 `onebotSendSegments` 统一补齐 `checkPrivacy` 与 `SECRET_TOKEN_RE`；`POST /api/socialV2/forward-media` 限定本会话已展开转发媒体；`firstImageFromZip` 增加解压字节上限；修复 `console.html` 未转义输出及 `memory-db.js` SQL `OR/AND` 括号优先级。
+
+### 插件宿主与工具库安全
+
+- 消除 `handleBrowse`、`embedding-packs`、`updates` 的 PowerShell 字符串插值（改为 `$env:...` 环境变量传参，彻底防御 Windows PowerShell 5.1 Unicode 智能单引号注入），移除 `shell: true`，并修复启动弹窗 VBScript 引号转义。
+- `douyin` / `link` / `comments` 限制目标域名白名单（抖音/B站）+ 手动重定向逐跳公网 IP 校验 + 超时，移除无头浏览器 `--no-sandbox`。
+- Office/WPS COM 转换强制 `AutomationSecurity = 3` 与只读/禁用外部链接；文档 zip 解压增加 32MB 单条目上限；`vlog` 严格校验 `YYYY-MM-DD`；补齐 `dynamic-image` / `edit-dynamic` / `danmaku` / `daily` / `forward` / `qq-say` / `qzone` / `vlog` 的 `assertOutboundIdentitySafe` 出站身份隐私闸与 `sc.source` 检查。
+- `store.js` 补齐 `ocr.apiKey` / `updates.githubToken` 脱敏与 `setPath` 原型污染防护；`qq-tool-restrict.mjs` 为 `FISHBOWL_PLAY_TOOLS` 接入紧急停止检查并补全写工具拦截名单。
+
+### 测试与兼容
+
+- 新增回归套件 `scripts/test-security-audit-20261204.mjs` 并登记进 `npm run test:audit`；版本升至 `1.4.3`，记忆库 schema 保持 7，无新增 npm 依赖。
+- 升级后需重启 DSH、QQ 桥接与控制台使全部修复生效。
+
 ## [1.4.2] - 2026-12-03
 
 这一版把「每天自己找点前沿的看」接进固定作息，补上控制台 B站扫码登录、官方 OCR 兜底和更安全的备份删除；B站卡片在 QQ 里点不开时自动补链接，鱼缸小镇插件升到 0.9.24。

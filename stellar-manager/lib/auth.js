@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import crypto from 'node:crypto'
-import { PANEL_ROOT, SURF } from './paths.js'
+import { BRIDGE_CFG, PANEL_ROOT, REPO, SURF } from './paths.js'
 import { appendAudit, atomicWriteJson, logLine, readJson, sendJson, readBody } from './util.js'
 import { loginPageHtml } from './login-page.js'
 import { hardenSensitiveFile } from '../../src/state-acl.mjs'
@@ -29,7 +29,7 @@ function makeToken() {
 function loadToken() {
   try {
     const t = fs.readFileSync(TOKEN_FILE, 'utf8').trim()
-    if (/^[a-z0-9]{6,32}$/.test(t)) return t
+    if (/^[a-z0-9][a-z0-9._-]{5,63}$/.test(t)) return t
   } catch {}
   const t = makeToken()
   try { fs.writeFileSync(TOKEN_FILE, t + '\n'); const h = hardenSensitiveFile(TOKEN_FILE); if (!h.ok) logLine('warn: 收紧 panel-token.txt ACL 失败：' + h.detail) } catch {}
@@ -59,8 +59,29 @@ export function rotateToken() {
 function sameSecret(a, b) {
   const ab = Buffer.from(String(a || ''))
   const bb = Buffer.from(String(b || ''))
-  if (ab.length !== bb.length) return false
+  if (ab.length === 0 || ab.length !== bb.length) return false
   try { return crypto.timingSafeEqual(ab, bb) } catch { return false }
+}
+
+/** 校验桥接/MCP 侧持有的控制台共享令牌（ACL 加固），用于本机进程间受限接口鉴权。 */
+function readBridgeConsoleToken() {
+  try {
+    const cfg = readJson(BRIDGE_CFG, null)
+    const fromCfg = String(cfg && cfg.consoleToken || '').trim()
+    if (fromCfg) return fromCfg
+  } catch {}
+  try {
+    const fromState = fs.readFileSync(path.join(REPO, 'state', 'console-token'), 'utf8').trim()
+    if (fromState) return fromState
+  } catch {}
+  return ''
+}
+export function validConsoleToken(req) {
+  const presented = String((req && req.headers && req.headers['x-console-token']) || '').trim()
+  if (!presented) return false
+  const expected = readBridgeConsoleToken()
+  if (!expected) return false
+  return sameSecret(presented, expected)
 }
 
 // ── 一次性登录码：?code= 只能换一次 Cookie，5 分钟后失效 ─────────────────
@@ -89,7 +110,7 @@ loadLoginCodes()
 /** 发一个一次性登录码；只返回明文给当前已登录的页面，磁盘上只有 sha256。 */
 export function issueLoginCode(ttlMs = LOGIN_CODE_TTL_MS) {
   const now = Date.now()
-  const code = crypto.randomBytes(9).toString('base64url').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12)
+  const code = crypto.randomBytes(9).toString('hex')
   const hash = codeHash(code)
   loginCodes.set(hash, { expiresAt: now + ttlMs, usedAt: 0 })
   saveLoginCodes()
@@ -214,23 +235,29 @@ function validSession(req) {
 }
 
 // ── 本机判定：隧道也是从 127.0.0.1 进来的，所以必须同时看 Host 与代理头 ────
+function isLoopbackAddr(ip) {
+  const s = String(ip || '').trim()
+  return s === '127.0.0.1' || s === '::1' || s === '::ffff:127.0.0.1'
+}
 export function isLoopback(req) {
   const ip = String((req.socket && req.socket.remoteAddress) || '')
-  if (!(ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1')) return false
+  if (!isLoopbackAddr(ip)) return false
   if (req.headers['cf-connecting-ip'] || req.headers['cf-ray'] || req.headers['x-forwarded-for'] || req.headers['cdn-loop']) return false
   const host = String(req.headers.host || '').toLowerCase().replace(/:\d+$/, '')
   return host === '127.0.0.1' || host === 'localhost' || host === '[::1]'
 }
 export function clientIp(req) {
-  // 云隧道（cloudflared）转发进来时 socket 端全是 127.0.0.1，
-  // 直接用 socket 地址会让所有人共用一个防爆破桶：外人连错几次就能把主人锁在门外，
-  // 反过来主人在外连错也会封掉所有访客。优先信代理头，再退回收发地址。
-  const h = req.headers || {}
-  const cf = String(h['cf-connecting-ip'] || '').trim()
-  if (cf && /^[0-9a-fA-Fa-f:.]{2,64}$/.test(cf)) return cf
-  const xff = String(h['x-forwarded-for'] || '').split(',')[0].trim()
-  if (xff && /^[0-9a-fA-Fa-f:.]{2,64}$/.test(xff)) return xff
-  return String((req.socket && req.socket.remoteAddress) || '')
+  // 只有来自本机回环（本地 cloudflared 隧道转发）时才信任代理头；
+  // 局域网/公网直连 socket 一律以 remoteAddress 为准，防伪造 CF-Connecting-IP/XFF 锁死他人或绕过冷却。
+  const remote = String((req.socket && req.socket.remoteAddress) || '')
+  if (isLoopbackAddr(remote)) {
+    const h = req.headers || {}
+    const cf = String(h['cf-connecting-ip'] || '').trim()
+    if (cf && /^[0-9a-fA-F:.]{2,64}$/.test(cf)) return cf
+    const xff = String(h['x-forwarded-for'] || '').split(',')[0].trim()
+    if (xff && /^[0-9a-fA-F:.]{2,64}$/.test(xff)) return xff
+  }
+  return remote
 }
 /** Tailscale 地址（100.64.0.0/10）：装了 Tailscale 就等于有一条不走公网的固定入口。 */
 export function tailnetAddresses() {
@@ -492,6 +519,9 @@ export function requestScope(req) {
   if (h['cf-ray'] || h['cf-connecting-ip'] || h['cdn-loop'] || h['x-forwarded-for'] || proto === 'https' || host.endsWith('trycloudflare.com')) return 'public'
   if (isLoopback(req)) return 'local'
   const ip = String((req && req.socket && req.socket.remoteAddress) || '')
+  // 回环 socket 但 Host 不是回环（例如本地反代/端口转发/DNS rebinding）时，isLoopback 已判 false，
+  // 必须失败关闭为 public，绝不能掉进 isPrivateIp('127.0.0.1') 而升权成可写 lan。
+  if (isLoopbackAddr(ip)) return 'public'
   // 面板能通过公网 IPv6 直接打开：这类地址默认仍是 public（只读），
   // 只有本机白名单里登记过的前缀（家里的 /64、手机运营商 /64）才升权成 lan。
   if (isGlobalV6(ip)) return isAllowedRemote(ip) ? 'lan' : 'public'
@@ -525,16 +555,50 @@ export function requireWrite(req, res) {
  */
 export function gate(req, res, url) {
   if (validSession(req)) return true
-  const qCode = String(url.searchParams.get('code') || '').toLowerCase()
-  const rawTokenOk = qCode && isLoopback(req) && sameSecret(qCode, token)
-  if (rawTokenOk || (qCode && consumeLoginCode(qCode))) {
-    const sid = createSession(req)
-    res.setHeader('set-cookie', cookieHeader(sid, req))
-    const clean = new URL(url.toString())
-    clean.searchParams.delete('code')
-    res.writeHead(302, { location: clean.pathname + (clean.search || '') })
-    res.end()
-    return false
+  const qCode = String(url.searchParams.get('code') || '').trim().toLowerCase()
+  if (qCode) {
+    const ip = clientIp(req)
+    const bucket = guardKey(ip)
+    const scope = requestScope(req)
+    if (scope === 'public') {
+      const gw = globalWait()
+      if (gw) {
+        if (Date.now() - lastBlockAudit > 60e3) {
+          lastBlockAudit = Date.now()
+          appendAudit('login-global-blocked', { ip, waitMs: gw, via: 'code' })
+        }
+        if (url.pathname.startsWith('/api/')) sendJson(res, 429, { ok: false, message: '这段时间试错太多了，等 ' + Math.ceil(gw / 1000) + ' 秒再试' })
+        else { res.writeHead(429, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); res.end('试错太多了，请稍后再试') }
+        return false
+      }
+    }
+    const wait = loginBlocked(bucket)
+    if (wait) {
+      if (Date.now() - lastBlockAudit > 60e3) {
+        lastBlockAudit = Date.now()
+        appendAudit('login-blocked', { ip, waitMs: wait, via: 'code' })
+      }
+      if (url.pathname.startsWith('/api/')) sendJson(res, 429, { ok: false, message: '试太多次了，等 ' + Math.ceil(wait / 1000) + ' 秒再试' })
+      else { res.writeHead(429, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); res.end('试太多次了，请稍后再试') }
+      return false
+    }
+    const rawTokenOk = isLoopback(req) && sameSecret(qCode, token)
+    if (rawTokenOk || consumeLoginCode(qCode)) {
+      loginSucceeded(bucket)
+      const sid = createSession(req)
+      res.setHeader('set-cookie', cookieHeader(sid, req))
+      logLine('login ok (code) ip=' + ip)
+      appendAudit('login-ok', { ip, via: 'code' })
+      const clean = new URL(url.toString())
+      clean.searchParams.delete('code')
+      res.writeHead(302, { location: clean.pathname + (clean.search || '') })
+      res.end()
+      return false
+    }
+    const r = loginFailed(bucket)
+    if (scope === 'public') globalFailed()
+    logLine('login FAIL (code) ip=' + ip + ' fails=' + r.fails)
+    noteLoginFail(ip, r.fails, r.lockMs)
   }
   if (url.pathname === '/login.css' || url.pathname === '/login.js') return true
   if (url.pathname.startsWith('/api/')) {

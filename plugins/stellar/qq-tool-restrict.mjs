@@ -340,7 +340,7 @@ const SAFE_EXACT = new Set([
 ])
 
 // 对外写操作：紧急停止时一律拒绝（读工具不受影响）。
-const WRITE_TOOL_RE = /(?:qq_send_|qq_reply|qq_send_image|qq_send_sticker|stellar_qzone_post|stellar_qzone_react|stellar_qzone_delete_comment|stellar_bili_post|stellar_bili_comment|dynamic|image_generate|fishbowl_town_|fishbowl_isle_act)/i
+const WRITE_TOOL_RE = /(?:qq_send_|qq_reply|qq_send_image|qq_send_sticker|qq_collect_sticker|stellar_qzone_post|stellar_qzone_react|stellar_qzone_delete_comment|stellar_bili_post|stellar_bili_comment|stellar_bili_share|stellar_bili_triple|stellar_bili_dm|stellar_bili_danmaku|stellar_bili_fav|stellar_share|stellar_todo|stellar_notepad|stellar_file_save|dynamic|image_generate|fishbowl_town_|fishbowl_isle_act)/i
 function isWriteTool(name) { return WRITE_TOOL_RE.test(String(name || '')) }
 
 // 紧急停止状态：3 秒缓存，避免每次工具调用都读盘。
@@ -586,6 +586,9 @@ export function apply(ctx) {
       if (name.startsWith('mcp__diagram__')) {
         if (stopActive()) return '已紧急停止：主人按了停止键，现在不画图。等主人在控制台恢复。'
         return diagramBudgetGuard()
+      }
+      if (FISHBOWL_PLAY_TOOLS.includes(name) && stopActive()) {
+        return '已紧急停止：主人按了停止键，现在暂停小镇互动。等主人在控制台恢复。'
       }
       return
     }

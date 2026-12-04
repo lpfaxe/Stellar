@@ -153,11 +153,17 @@ export function registerTownTools(server, { dshHome, z, ownerOnlyError, log = ()
     'stellar_town_recall',
     '查她自己在小镇的最近记忆：这三天做了什么、碰见谁、对谁有印象（最多 400 字）。小镇只记 3 天，更早的问起来就是记不清。主人问起小镇、或者要写日志/发空间提到小镇时先查这里，别凭印象编。',
     {
+      key: z.string().optional().describe('当前会话 key，须为主人私聊 private:<主人QQ>'),
+      token: z.string().optional().describe('会话令牌（唤醒提示里【会话令牌】的值原样传入）'),
       q: z.string().optional().describe('按人/关键词筛（人名、地点、某件事）；不填就是三天全部'),
       day: z.string().optional().describe('只看某一天，YYYY-MM-DD，且必须在这三天内（今天/昨天/前天）')
     },
-    async ({ q, day }) => {
+    async ({ key, token, q, day }) => {
       try {
+        if (typeof ownerOnlyError === 'function') {
+          const denied = await ownerOnlyError(key, token);
+          if (denied) return { content: [{ type: 'text', text: typeof denied === 'string' ? denied : String(denied.message || denied) }], isError: true };
+        }
         const text = await recallTownText({ q, day });
         // 存档也是镇上的人写下的字：同样包成数据块，提示在前。
         return { content: [{ type: 'text', text: TOWN_TOOL_NOTE + '\n\n<town_data untrusted>\n' + text + '\n</town_data>' }] };

@@ -4,7 +4,7 @@ import http from 'node:http'
 import path from 'node:path'
 import { BRIDGE_CFG, CFG_FILE, HOST, PORT } from './lib/paths.js'
 import { appendAudit, atomicWriteJson, clampNum, logLine, maskText, readBody, readJson, sendJson } from './lib/util.js'
-import { applySecurity, clientIp, crossSite, currentToken, gate, handleLogin, handleLogout, isAuthed, isLoopback, issueLoginCode, lanAddresses, publicV6Addresses, requestScope, requireWrite, rotateToken, securitySnapshot, sessionInfo, setPassphrase } from './lib/auth.js'
+import { applySecurity, clientIp, crossSite, currentToken, gate, handleLogin, handleLogout, isAuthed, isLoopback, issueLoginCode, lanAddresses, publicV6Addresses, requestScope, requireWrite, rotateToken, securitySnapshot, sessionInfo, setPassphrase, validConsoleToken } from './lib/auth.js'
 import { addPrefix, clearPrefixes, isAllowedRemote, readAllow, removePrefix } from './lib/remote-allow.js'
 import { actionCleanSnowluma, actionKeepalive, actionQzone, actionReplan, actionStartBridge, actionStartSnowluma, actionStop, applyPatch, buildJsonlLog, buildStatus, invalidateStatus, readLog, statusCacheStats, summarizeConfig } from './lib/status.js'
 import { buildCost, buildUsageRanges } from './lib/cost.js'
@@ -68,19 +68,29 @@ const server = http.createServer(async (req, res) => {
       try { recordRequest(url.pathname, res.statusCode, Number(process.hrtime.bigint() - startedHr) / 1e6) } catch {}
     })
 
-    if (url.pathname === '/api/login' && req.method === 'POST') return handleLogin(req, res)
-    if (url.pathname === '/api/logout' && req.method === 'POST') return handleLogout(req, res)
+    if (url.pathname === '/api/login' && req.method === 'POST') {
+      const badLogin = crossSite(req)
+      if (badLogin) return sendJson(res, 403, { ok: false, message: badLogin })
+      return handleLogin(req, res)
+    }
+    if (url.pathname === '/api/logout' && req.method === 'POST') {
+      const badLogout = crossSite(req)
+      if (badLogout) return sendJson(res, 403, { ok: false, message: badLogout })
+      return handleLogout(req, res)
+    }
     if (url.pathname === '/manifest.webmanifest') {
       res.writeHead(200, { 'content-type': 'application/manifest+json; charset=utf-8', 'cache-control': 'no-store' })
       return res.end(JSON.stringify(MANIFEST))
     }
-    // 远控地址：只给「本机上的她」问（她的 MCP 进程走回环来取，见 src/panel-link.js）。
-    // 为什么不套会话鉴权：她手上没有面板口令，也不该有——回环 + 同源 + 明确要才发码，
-    // 是这套东西里最小的一条口子。审计只记「这次要没要码」，码本身不进任何日志。
+    // 远控地址：只给「本机上的她」或已登录会话问（MCP 进程走回环并携带 ACL 加固的 x-console-token，见 src/panel-link.js）。
+    // 回环 + 同源 + 共享令牌/会话三重校验，防止本机低权限进程或其他账户借此签发一次性码并窃取主口令。
     if (url.pathname === '/api/remote-link' && req.method === 'POST') {
       if (requestScope(req) !== 'local') return sendJson(res, 403, { ok: false, code: 'local-only', message: '远控地址只能在本机上取（她跑在同一台电脑上）' })
       const badCross = crossSite(req)
       if (badCross) return sendJson(res, 403, { ok: false, message: badCross })
+      if (!isAuthed(req) && !validConsoleToken(req)) {
+        return sendJson(res, 401, { ok: false, code: 'unauthorized', message: '需要本机凭据（会话或 x-console-token）才能取远控地址' })
+      }
       const body = await readBody(req)
       // 隧道状态也一起带过去：她在外面能不能开，取决于 cloudflared 那条通不通
       // （ensureTunnel 顺手处理「进程没了」「快速隧道被回收」，30 秒节流，不会把这里拖慢）。
@@ -112,9 +122,8 @@ const server = http.createServer(async (req, res) => {
         remoteActions: ['restart-dsh']
       }
       if (s.access && !isLoopback(req)) {
-        // 不能就地改缓存对象，否则下一个本机请求会拿到被打码的 token。
-        const masked = s.access.token ? String(s.access.token).slice(0, 2) + '••••' + String(s.access.token).slice(-2) : ''
-        return sendJson(res, 200, { ...s, access: { ...s.access, token: masked, localOnly: true } })
+        // 不能就地改缓存对象，否则下一个本机请求会拿到被清空的 token；非本机一律不泄露主口令任何字符。
+        return sendJson(res, 200, { ...s, access: { ...s.access, token: '', localOnly: true } })
       }
       return sendJson(res, 200, s)
     }
@@ -357,7 +366,7 @@ const server = http.createServer(async (req, res) => {
       }
     }
     if (url.pathname === '/api/logs') return sendJson(res, 200, { name: url.searchParams.get('name') || 'keepalive', text: readLog(url.searchParams.get('name') || 'keepalive', clampNum(url.searchParams.get('lines'), 20, 2000, 200)) })
-    if (url.pathname === '/api/config' && req.method === 'GET') return sendJson(res, 200, readJson(CFG_FILE, {}))
+    if (url.pathname === '/api/config' && req.method === 'GET') return sendJson(res, 200, summarizeConfig(readJson(CFG_FILE, {})))
     if (url.pathname === '/api/config' && req.method === 'POST') {
       // 公网隧道只读：配置写入必须本机或同一 WiFi（owner 2026-11-10 审计发现）
       if (!requireWrite(req, res)) return

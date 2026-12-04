@@ -7,6 +7,7 @@
 // 找 AV 动态的办法：翻 UP 主自己的空间动态，找 `major.archive.bvid === 目标BV` 的那条。
 //   找不到就返回 null（daily.mjs 会退回"文字 + 链接"）。
 import { accountBili, biliState, biliStateDir } from './state-paths.mjs'
+import { assertOutboundIdentitySafe } from './outbound-guard.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -55,6 +56,7 @@ export async function findVideoDynamic(bvid, upMid, pages = 2) {
 
 /** 转发一条动态，正文自己写。返回 { ok, id, code, message } */
 export async function createForward(origId, text) {
+  assertOutboundIdentitySafe(String(text || ''), { surface: 'B站转发动态', audience: 'public' })
   const c = cred()
   const fd = new FormData()
   fd.append('dynamic_id', String(origId))

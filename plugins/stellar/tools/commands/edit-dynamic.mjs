@@ -6,6 +6,7 @@ import { accountBili, biliState, biliStateDir } from '../lib/state-paths.mjs'
 // 2026-10-26 补：line 50 用到 gate 却没 import，改动态会 ReferenceError。
 // 与 dynamic.mjs:11-12 是同一个坑（那份 2026-10-21 已修，这份是复制时漏的）。
 import { gate } from '../lib/quota-gate.mjs'
+import { assertOutboundIdentitySafe } from '../lib/outbound-guard.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -48,6 +49,13 @@ console.log('—— payload 摘要 ——')
 console.log(JSON.stringify(payload).slice(0, 400) + '…')
 
 if (!go) { console.log('\n[预演] 未发送。确认无误加 --go。'); process.exit(0) }
+
+try {
+  assertOutboundIdentitySafe(text, { surface: 'B站动态编辑', audience: 'public' })
+} catch (err) {
+  console.error(err.message)
+  process.exit(9)
+}
 
 // P0-5（Kimi 评审 #5）：写通道也要过限额闸；不通过就停手
 if (!gate({ type: 'dynamic', target: 'dynamic', auto: process.argv.includes('--auto') })) { console.error('拒绝：限额闸不通过（额度/白名单）'); process.exit(2) }

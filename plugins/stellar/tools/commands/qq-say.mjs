@@ -17,6 +17,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readStop } from '../../../../src/emergency-stop.js'
+import { assertOutboundIdentitySafe } from '../lib/outbound-guard.mjs'
 
 const args = new Map()
 const argv = process.argv.slice(2)
@@ -138,8 +140,24 @@ async function main() {
   if (q.total >= PER_DAY_TOTAL) { console.error('今天一共已经发了 ' + PER_DAY_TOTAL + ' 条，明天再说'); process.exit(4) }
   if (q.waitMs > 0) { console.error('刚给' + (person.nickname || person.uin) + '发过，再等 ' + Math.ceil(q.waitMs / 60000) + ' 分钟'); process.exit(4) }
   if (dry) {
+    try {
+      assertOutboundIdentitySafe(text, { surface: 'QQ 主动私信', audience: 'private', selfUin: String(person.uin) })
+    } catch (err) {
+      console.error(err.message)
+      process.exit(9)
+    }
     console.log(JSON.stringify({ ok: true, dry: true, to: { uin: person.uin, name: person.nickname || person.remark || '' }, text, leftPerson: q.leftPerson - 1, leftTotal: q.leftTotal - 1 }, null, 2))
     return
+  }
+  if (readStop().active === true) {
+    console.error('已紧急停止：主人按了停止键，暂停主动发消息。')
+    process.exit(5)
+  }
+  try {
+    assertOutboundIdentitySafe(text, { surface: 'QQ 主动私信', audience: 'private', selfUin: String(person.uin) })
+  } catch (err) {
+    console.error(err.message)
+    process.exit(9)
   }
   const sent = await send(person.uin, text)
   fs.mkdirSync(STATE_DIR, { recursive: true })

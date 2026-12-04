@@ -154,17 +154,23 @@ function readZipEntries(buf) {
   return entries;
 }
 
+const MAX_ZIP_ENTRY_BYTES = 32 * 1024 * 1024;
+
 function readZipFile(buf, entries, name) {
   const e = entries.get(name);
   if (!e) return null;
+  if (e.rawSize > MAX_ZIP_ENTRY_BYTES) throw new Error('压缩包单条内容过大（超过 32MB 上限）：' + name);
   const lo = e.localOff;
   if (lo + 30 > buf.length || buf.readUInt32LE(lo) !== 0x04034b50) throw new Error('压缩包条目损坏：' + name);
   const nameLen = buf.readUInt16LE(lo + 26);
   const extraLen = buf.readUInt16LE(lo + 28);
   const start = lo + 30 + nameLen + extraLen;
   const data = buf.subarray(start, start + e.compSize);
-  if (e.method === 0) return Buffer.from(data);
-  if (e.method === 8) return zlib.inflateRawSync(data);
+  if (e.method === 0) {
+    if (data.length > MAX_ZIP_ENTRY_BYTES) throw new Error('压缩包单条内容过大（超过 32MB 上限）：' + name);
+    return Buffer.from(data);
+  }
+  if (e.method === 8) return zlib.inflateRawSync(data, { maxOutputLength: MAX_ZIP_ENTRY_BYTES });
   throw new Error('压缩包里用了不支持的压缩方式(' + e.method + ')：' + name);
 }
 

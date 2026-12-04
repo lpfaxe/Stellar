@@ -7,6 +7,37 @@
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { assertPublicHttpUrl } from '../../../../src/file-read-guard.js'
+
+function isAllowedBiliHost(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || '').trim())
+    if (!/^https?:$/.test(u.protocol)) return false
+    const host = u.hostname.toLowerCase()
+    return host === 'b23.tv' || host.endsWith('.b23.tv')
+      || host === 'bilibili.com' || host.endsWith('.bilibili.com')
+      || host === 'bili2233.cn' || host.endsWith('.bili2233.cn')
+  } catch {
+    return false
+  }
+}
+
+async function safeFetchBiliShort(rawUrl) {
+  let cur = String(rawUrl || '').trim()
+  for (let hop = 0; hop < 5; hop += 1) {
+    if (!isAllowedBiliHost(cur)) throw new Error('只允许解析 B站 域名链接（b23.tv / bilibili.com）')
+    await assertPublicHttpUrl(cur)
+    const res = await fetch(cur, { redirect: 'manual', headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(15000) })
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get('location')
+      if (!loc) return { url: cur, text: '' }
+      cur = new URL(loc, cur).toString()
+      continue
+    }
+    return { url: cur, text: (await res.text()).slice(0, 200000) }
+  }
+  return { url: cur, text: '' }
+}
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const DEBRIEF = path.join(here, 'debrief.mjs')
@@ -32,9 +63,9 @@ let resolved = ''
 if (!bv && /^https?:\/\//i.test(input.trim())) {
   const url = input.trim()
   try {
-    const res = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0' } })
-    resolved = res.url || ''
-    bv = bvFrom(resolved) || bvFrom(await res.text())
+    const got = await safeFetchBiliShort(url)
+    resolved = got.url || ''
+    bv = bvFrom(resolved) || bvFrom(got.text)
   } catch (err) {
     console.error(`短链解析失败: ${err.message}`)
   }

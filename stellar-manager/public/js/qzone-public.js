@@ -79,9 +79,9 @@ function renderQzonePublic(d) {
     if (it.note) marks.push('<span class="qzp-meta">她的话：' + qzpEsc(it.note) + '</span>');
     var meta = [];
     if (it.nick) meta.push(qzpEsc(it.nick));
-    if (it.pictures) meta.push('图 ' + it.pictures);
-    if (it.likes) meta.push('赞 ' + it.likes);
-    if (it.comments) meta.push('评 ' + it.comments);
+    if (Number(it.pictures) > 0) meta.push('图 ' + Number(it.pictures));
+    if (Number(it.likes) > 0) meta.push('赞 ' + Number(it.likes));
+    if (Number(it.comments) > 0) meta.push('评 ' + Number(it.comments));
     var body = it.text ? qzpEsc(it.text) : '<span class="muted">（只留了开头）</span>';
     // 她当时看到的截图（每天清空；清掉之后这里自然就没有了，文字还在）
     var shots = Array.isArray(it.scanShots) ? it.scanShots : [];

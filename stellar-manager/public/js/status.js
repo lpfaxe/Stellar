@@ -138,16 +138,36 @@ function renderDshRestart(s) {
     head = '<span class="rdot busy"></span><b>上次重启结果没记录到</b><span class="rw">' + at + ' 点的 · 旧版本没留步骤</span>';
     hint = '控制台正在按现在的进程补全记录，几秒后刷新；现在 DSH ' + (running ? '在运行' : '没在运行') + '。想要完整过程就再点一次「重启 DSH」。';
   } else if (r.phase === 'ok') {
+    var stEsc = function (s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+        return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+      });
+    };
+    var safeUrl = function (u) {
+      var s = String(u || '').trim();
+      return /^https?:\/\//i.test(s) ? s : '';
+    };
     cls = 'ok';
     var secs = Math.round((r.durationMs || 0) / 1000);
     var took = r.legacy ? ' · 旧版本补全的记录' : (r.reconciled ? ' · 当时没跟完，复查补记' : ' · 用时 ' + secs + ' 秒');
-    head = '<span class="rdot ok"></span><b>重启成功</b><span class="rw">' + at + ' 点的' + took + ' · 界面进程 pid ' + (r.pid || '?') + '</span>';
-    hint = (r.note ? '<span class="rnote-inline">' + r.note + '</span><br>' : '') + '新界面：' + (r.url ? '<a href="' + r.url + '" target="_blank" rel="noopener">' + r.url + '</a>' : '（端口未知）') + '。窗口没弹出来就双击桌面的 DeepSeek Harness；页面地址变了是正常的，每次重启都会换端口。';
+    head = '<span class="rdot ok"></span><b>重启成功</b><span class="rw">' + stEsc(at) + ' 点的' + took + ' · 界面进程 pid ' + stEsc(r.pid || '?') + '</span>';
+    var safeRUrl = safeUrl(r.url);
+    hint = (r.note ? '<span class="rnote-inline">' + stEsc(r.note) + '</span><br>' : '') + '新界面：' + (safeRUrl ? '<a href="' + stEsc(safeRUrl) + '" target="_blank" rel="noopener">' + stEsc(safeRUrl) + '</a>' : '（端口未知）') + '。窗口没弹出来就双击桌面的 DeepSeek Harness；页面地址变了是正常的，每次重启都会换端口。';
   } else {
+    var stEscFail = function (s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+        return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+      });
+    };
     cls = 'fail';
-    head = '<span class="rdot fail"></span><b>这次重启没成功</b><span class="rw">' + at + ' 点的</span>';
-    hint = (r.reason || '原因不明') + '　当前 DSH ' + (running ? '还在运行' : '没在运行') + '。可以再点一次「重启 DSH」；还不行就看 日志 → 守护。';
+    head = '<span class="rdot fail"></span><b>这次重启没成功</b><span class="rw">' + stEscFail(at) + ' 点的</span>';
+    hint = stEscFail(r.reason || '原因不明') + '　当前 DSH ' + (running ? '还在运行' : '没在运行') + '。可以再点一次「重启 DSH」；还不行就看 日志 → 守护。';
   }
+  var stEscAll = function (s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  };
   var html = '<div class="rhead ' + cls + '">' + head + '</div>';
   var steps = Array.isArray(r.steps) ? r.steps : [];
   if (r.phase === 'ok') steps = steps.filter(function (st) { return st.key !== 'fail'; });
@@ -155,15 +175,15 @@ function renderDshRestart(s) {
     html += '<ol class="rsteps">';
     steps.forEach(function (st) {
       var k = st.key === 'fail' ? 'bad' : 'ok';
-      html += '<li class="' + k + '"><time>' + fmtClock(st.t) + '</time>' + String(st.text || '') + '</li>';
+      html += '<li class="' + k + '"><time>' + stEscAll(fmtClock(st.t)) + '</time>' + stEscAll(st.text || '') + '</li>';
     });
     if (pending) {
-      html += '<li class="wait"><time>…</time>' + (PENDING_PHASES[r.phase] || '进行中…') + '</li>';
+      html += '<li class="wait"><time>…</time>' + stEscAll(PENDING_PHASES[r.phase] || '进行中…') + '</li>';
     }
     html += '</ol>';
   }
   if (r.problems && r.problems.length) {
-    html += '<div class="rnote">脚本拉起方式有告警：' + r.problems.join('；') + '</div>';
+    html += '<div class="rnote">脚本拉起方式有告警：' + r.problems.map(stEscAll).join('；') + '</div>';
   }
   html += '<div class="rhint">' + hint + '</div>';
   box.innerHTML = html;

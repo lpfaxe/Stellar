@@ -9,7 +9,12 @@ export function loginPageHtml() {
     + '<div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.4l2.3 6.1 6.1 2.3-6.1 2.3L12 19.2l-2.3-6.1L3.6 10.8l6.1-2.3z" fill="currentColor"/><circle cx="19.2" cy="5" r="1.4" fill="currentColor"/><circle cx="5.2" cy="18.6" r=".95" fill="currentColor"/></svg></div>'
     + '<h1>Stellar 控制台</h1>'
     + '<p id="hint">输入访问口令（电脑上 panel-token.txt 里那 8 位字符），之后这台设备会记住。</p>'
-    + '<input id="code" inputmode="latin" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32" placeholder="访问口令" aria-label="访问口令">'
+    + '<div class="field">'
+    + '<input id="code" type="password" inputmode="latin" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="64" placeholder="访问口令" aria-label="访问口令">'
+    + '<button id="toggleCode" class="reveal" type="button" aria-label="显示口令" aria-pressed="false" title="显示口令">'
+    + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.2 12s3.6-6.2 9.8-6.2S21.8 12 21.8 12s-3.6 6.2-9.8 6.2S2.2 12 2.2 12z" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>'
+    + '<span id="toggleCodeText">显示</span>'
+    + '</button></div>'
     + '<button id="go" type="button">进入</button><div class="err" id="err" role="status"></div>'
     + '</div><script src="/login.js"></script></body></html>'
 }

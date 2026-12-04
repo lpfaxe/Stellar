@@ -119,12 +119,13 @@ export function spawnTunnel() {
     }
     const named = tunnel.mode === 'named' && tunnel.token
     const args = named
-      ? ['tunnel', '--no-autoupdate', 'run', '--token', tunnel.token]
+      ? ['tunnel', '--no-autoupdate', 'run']
       : ['tunnel', '--no-autoupdate', '--protocol', 'http2', '--url', 'http://127.0.0.1:' + PORT]
     const child = spawn(CLOUDFLARED, args, {
       detached: true,
       windowsHide: true,
       stdio: ['ignore', fd, fd],
+      ...(named ? { env: { ...process.env, TUNNEL_TOKEN: tunnel.token } } : {}),
     })
     child.unref()
     try { fs.closeSync(fd) } catch {}

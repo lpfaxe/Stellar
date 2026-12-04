@@ -165,6 +165,10 @@ ok(mcp.includes('TOWN_RESERVE_FAILED') && /if \(!\(await townActionReserve\(ctx/
 ok(mcp.includes('ctx.acts.settleAction'), '结果回来改成成功/失败，而不是再记一笔');
 ok(mcp.includes("guard.json") && mcp.includes("rec.code === 'daily'"), '动作前读本地熔断记录（镇里真钱，S5）');
 ok(mcp.includes('node:fs'), 'fs 真的 import 了（S13：以前用了没 import）');
+{
+  const recallAt = mcp.indexOf("'stellar_town_recall'");
+  ok(recallAt >= 0 && /ownerOnlyError\(key, token\)/.test(mcp.slice(recallAt, recallAt + 900)), 'stellar_town_recall 必须校验主人身份');
+}
 
 console.log(failed ? '\n❌ 小镇工具契约：' + passed + ' 通过 / ' + failed + ' 失败' : '\n🎉 小镇工具契约：' + passed + ' 项通过');
 process.exit(failed ? 1 : 0);

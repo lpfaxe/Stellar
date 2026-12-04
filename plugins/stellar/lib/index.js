@@ -2663,7 +2663,7 @@ ${body}`;
       const wscript = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe');
       if (!fs.existsSync(wscript)) return false;
       const esc = (value) => String(value ?? '').replace(/"/g, '""');
-      const body = String(text ?? '').replace(/\r?\n/g, '" & vbCrLf & "');
+      const body = esc(text).replace(/\r?\n/g, '" & vbCrLf & "');
       const vbs = [
         'Set sh = CreateObject("WScript.Shell")',
         // 64 = vbInformation，4096 = vbSystemModal：强制置顶，避免弹到 DSH 后面。
@@ -2792,21 +2792,27 @@ ${body}`;
       json(res, 200, { ok: false, error: '只有 Windows 支持原生选择框，请手动填路径' });
       return;
     }
-    const psQuote = (s) => `'${String(s).replace(/'/g, "''")}'`;
     const outFile = path.join(os.tmpdir(), `stellar-browse-${process.pid}-${randomUUID()}.txt`);
-    const writeOut = (expr) => `[System.IO.File]::WriteAllText(${psQuote(outFile)}, ${expr}, (New-Object System.Text.UTF8Encoding -ArgumentList $false))`;
+    // 不做 PowerShell 字符串插值（防 Windows PowerShell 5.1 把 Unicode 智能单引号当定界符导致命令注入），
+    // 所有动态文本通过子进程环境变量传入，脚本正文恒为常量。
     const ps = mode === 'file'
       ? `Add-Type -AssemblyName System.Windows.Forms;
 $d = New-Object System.Windows.Forms.OpenFileDialog;
-$d.Title = ${psQuote(title)};
-$d.Filter = ${psQuote(fileFilter)};
-if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$d.FileName')} }`
+$d.Title = $env:STELLAR_BROWSE_TITLE;
+$d.Filter = $env:STELLAR_BROWSE_FILTER;
+if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [System.IO.File]::WriteAllText($env:STELLAR_BROWSE_OUT, $d.FileName, (New-Object System.Text.UTF8Encoding -ArgumentList $false)) }`
       : `Add-Type -AssemblyName System.Windows.Forms;
 $d = New-Object System.Windows.Forms.FolderBrowserDialog;
-$d.Description = ${psQuote(title)};
+$d.Description = $env:STELLAR_BROWSE_TITLE;
 $d.ShowNewFolderButton = $true;
-if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$d.SelectedPath')} }`;
-    const child = execFile('powershell.exe', ['-STA', '-NoProfile', '-Command', ps], { windowsHide: true, timeout: 180_000 }, (error) => {
+if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [System.IO.File]::WriteAllText($env:STELLAR_BROWSE_OUT, $d.SelectedPath, (New-Object System.Text.UTF8Encoding -ArgumentList $false)) }`;
+    const childEnv = {
+      ...process.env,
+      STELLAR_BROWSE_TITLE: String(title).slice(0, 120),
+      STELLAR_BROWSE_FILTER: fileFilter,
+      STELLAR_BROWSE_OUT: outFile,
+    };
+    const child = execFile('powershell.exe', ['-STA', '-NoProfile', '-Command', ps], { windowsHide: true, timeout: 180_000, env: childEnv }, (error) => {
       let picked = '';
       try { picked = String(fs.readFileSync(outFile, 'utf8')).replace(/^\uFEFF/, '').trim(); } catch {}
       try { fs.unlinkSync(outFile); } catch {}

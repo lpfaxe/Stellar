@@ -57,6 +57,17 @@ input{
 }
 input::placeholder{letter-spacing:0;color:var(--muted)}
 input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.field{display:flex;gap:8px;align-items:stretch}
+.field input{flex:1;min-width:0}
+.reveal{
+  flex:none;width:64px;margin:0;padding:0;border:1px solid var(--line);border-radius:11px;
+  background:var(--card-2);box-shadow:none;color:var(--muted);
+  display:flex;align-items:center;justify-content:center;gap:4px;
+  font:600 12px/1 var(--font);letter-spacing:0;
+}
+.reveal:hover{background:var(--card-2);background-image:none;color:var(--text);border-color:var(--accent-line)}
+.reveal:focus-visible{outline:none;box-shadow:0 0 0 3px var(--accent-soft);color:var(--text)}
+.reveal svg{width:15px;height:15px;display:block;flex:none}
 button{
   width:100%;margin-top:12px;padding:13px;border-radius:11px;cursor:pointer;
   border:1px solid #5d79f2;background:linear-gradient(180deg,#5d79f2,#4155c4);

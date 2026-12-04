@@ -25,14 +25,16 @@ export function panelBaseUrl({ port = panelPort() } = {}) {
  * 问面板要一份远控入口表。code=true 时面板会顺手发一个一次性登录码。
  * 失败一律抛带人话的 Error（工具层直接把它回给模型，别再套一层「未知错误」）。
  */
-export async function requestRemoteLink({ port = panelPort(), code = false, fetchImpl = globalThis.fetch, timeoutMs = 8000 } = {}) {
+export async function requestRemoteLink({ port = panelPort(), code = false, consoleToken = '', fetchImpl = globalThis.fetch, timeoutMs = 8000 } = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('这个 Node 没有 fetch，取不到远控地址')
   const controller = typeof AbortController === 'function' ? new AbortController() : null
   const timer = controller ? setTimeout(() => { try { controller.abort() } catch {} }, timeoutMs) : null
   try {
+    const headers = { 'content-type': 'application/json', 'x-panel-request': 'panel' }
+    if (String(consoleToken || '').trim()) headers['x-console-token'] = String(consoleToken).trim()
     const res = await fetchImpl(panelBaseUrl({ port }) + '/api/remote-link', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-panel-request': 'panel' },
+      headers,
       body: JSON.stringify({ code: code === true }),
       signal: controller ? controller.signal : undefined
     })
@@ -102,6 +104,6 @@ export function formatRemoteLink(data) {
   return lines.join('\n')
 }
 
-export async function panelLinkText({ port = panelPort(), code = false, fetchImpl = globalThis.fetch } = {}) {
-  return formatRemoteLink(await requestRemoteLink({ port, code, fetchImpl }))
+export async function panelLinkText({ port = panelPort(), code = false, consoleToken = '', fetchImpl = globalThis.fetch } = {}) {
+  return formatRemoteLink(await requestRemoteLink({ port, code, consoleToken, fetchImpl }))
 }

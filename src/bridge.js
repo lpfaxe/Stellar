@@ -5047,28 +5047,29 @@ function maybeApproveImageRequest(text, key) {
           sendJson({ ok: false, error: 'agent token 不能为空' }, 403);
           return;
         }
-        // 暂停二代 AI 时，所有带 agent token 的 v2 工具调用一律拒绝
-        if (socialV2.paused && req.headers['x-agent-token'] && (url.pathname.startsWith('/api/socialV2/') || url.pathname.startsWith('/api/send/') || url.pathname.startsWith('/api/images/'))) {
+        const isAgentCall = Boolean(req.headers['x-agent-token'] || req.headers['x-agent-call'] !== undefined);
+        // 暂停二代 AI 时，所有 agent 调用（含无令牌兜底）的 v2 工具一律拒绝
+        if (socialV2.paused && isAgentCall && (url.pathname.startsWith('/api/socialV2/') || url.pathname.startsWith('/api/send/') || url.pathname.startsWith('/api/images/'))) {
           sendJson({ ok: false, error: 'AI 已暂停，当前不允许执行 v2 工具' }, 403);
           return;
         }
-        // 二代模式总开关：关闭后 agent token 调用的 v2 工具全部拒绝（控制台仍可管理）
-        if (cfg.socialV2?.enabled === false && req.headers['x-agent-token'] && (url.pathname.startsWith('/api/socialV2/') || url.pathname.startsWith('/api/send/') || url.pathname.startsWith('/api/images/'))) {
+        // 二代模式总开关：关闭后 agent 调用（含无令牌兜底）的 v2 工具全部拒绝（控制台仍可管理）
+        if (cfg.socialV2?.enabled === false && isAgentCall && (url.pathname.startsWith('/api/socialV2/') || url.pathname.startsWith('/api/send/') || url.pathname.startsWith('/api/images/'))) {
           sendJson({ ok: false, error: '二代模式已关闭，当前不允许执行 v2 工具' }, 403);
           return;
         }
-        // 模式隔离：带 agent token 的 v2 接口只允许在 reserved2 模式下使用
-        if (req.headers['x-agent-token'] && url.pathname.startsWith('/api/socialV2/') && currentMode !== 'reserved2') {
+        // 模式隔离：agent 调用的 v2 接口只允许在 reserved2 模式下使用
+        if (isAgentCall && url.pathname.startsWith('/api/socialV2/') && currentMode !== 'reserved2') {
           sendJson({ ok: false, error: '该接口仅 reserved2 模式可用' }, 403);
           return;
         }
-        // 管理端专用 v2 接口：带 agent token 的请求一律拒绝，防止 MCP 工具越权访问控制台功能
+        // 管理端专用 v2 接口：带 agent token 或 agent-call 的请求一律拒绝，防止 MCP 工具越权访问控制台功能
         // /api/socialV2/initial-prompt 也在这里：它是操作者写给 AI 的"环境背景"，
         // 让 AI 自己读/改等于把控制台的管理输入（以及未来可能写入的其它群信息）交给会话主体。
         // 本地判断统计：跨会话汇总（哪个群被拦了多少），属于管理信息，agent token 一律拒绝。
         // 不加这条的话它落在 /api/socialV2/ 前缀里，QQ 侧的模型能读到别的群的拦截统计。
-        const adminOnlyV2Paths = ['/api/socialV2/config', '/api/socialV2/activity', '/api/socialV2/reset', '/api/socialV2/states', '/api/socialV2/wake', '/api/socialV2/inject-owner', '/api/socialV2/initial-prompt', '/api/socialV2/history-catchup', '/api/socialV2/local-filter'];
-        if (req.headers['x-agent-token'] && (adminOnlyV2Paths.includes(url.pathname) || (url.pathname === '/api/socialV2/feedback' && req.method === 'GET') || (url.pathname === '/api/socialV2/tool-log' && req.method === 'GET'))) {
+        const adminOnlyV2Paths = ['/api/socialV2/config', '/api/socialV2/activity', '/api/socialV2/reset', '/api/socialV2/states', '/api/socialV2/wake', '/api/socialV2/inject-owner', '/api/socialV2/initial-prompt', '/api/socialV2/history-catchup', '/api/socialV2/group-policy', '/api/socialV2/limit-mute', '/api/socialV2/local-filter'];
+        if (isAgentCall && (adminOnlyV2Paths.includes(url.pathname) || (url.pathname === '/api/socialV2/feedback' && req.method === 'GET') || (url.pathname === '/api/socialV2/tool-log' && req.method === 'GET'))) {
           sendJson({ ok: false, error: '该接口仅控制台可用' }, 403);
           return;
         }
@@ -7342,6 +7343,10 @@ function maybeApproveImageRequest(text, key) {
           return;
         }
         if (url.pathname === '/api/socialV2/group-policy') {
+          if (req.headers['x-agent-token'] || req.headers['x-agent-call'] !== undefined) {
+            sendJson({ ok: false, error: '该接口仅控制台可用' }, 403);
+            return;
+          }
           if (req.method === 'GET') {
             const policy = readGroupPolicy();
             const groups = [];
@@ -7381,6 +7386,10 @@ function maybeApproveImageRequest(text, key) {
           return;
         }
         if (req.method === 'POST' && url.pathname === '/api/socialV2/limit-mute') {
+          if (req.headers['x-agent-token'] || req.headers['x-agent-call'] !== undefined) {
+            sendJson({ ok: false, error: '该接口仅控制台可用' }, 403);
+            return;
+          }
           const raw = await readBody();
           const body = typeof raw === 'string' ? JSON.parse(raw || '{}') : (raw || {});
           const code = String(body.code || '').trim();
@@ -9039,9 +9048,30 @@ function maybeApproveImageRequest(text, key) {
                 }
               }
             };
-            // 把本层出现的嵌套 forward id 登记为“本会话已见过”，AI 后续可直接再次读取。
+            // 把本层出现的嵌套 forward id 与媒体指纹登记为“本会话已见过”，防止 forward-media 越权抓取任意外部或跨会话媒体。
+            const rememberMedia = (items) => {
+              if (!Array.isArray(items) || !items.length) return;
+              let set = seenForwardMedia.get(key);
+              if (!set) {
+                set = new Set();
+                seenForwardMedia.set(key, set);
+              }
+              for (const it of items) {
+                if (!it || typeof it !== 'object') continue;
+                const fp = `${String(it.url ?? '')}|${String(it.file ?? '')}|${String(it.faceId ?? '')}`;
+                if (fp === '||') continue;
+                set.add(fp);
+              }
+              if (set.size > 1000) {
+                for (const old of set) {
+                  set.delete(old);
+                  if (set.size <= 1000) break;
+                }
+              }
+            };
             for (const m of formatted.messages || []) {
               for (const fid of m.nestedForwardIds || []) remember(fid);
+              rememberMedia(m.media);
             }
             // 这条转发里的文件也登记一份：她显式调 qq_get_forward_msg 时同样要能用
             // stellar_file_read(forwardId=..., name=...) 读到里面的 Word/PDF（2026-11-20）。
@@ -9072,6 +9102,7 @@ function maybeApproveImageRequest(text, key) {
                 const nfmt = formatForwardResponse(ndata, { maxMessages: 3, maxCharsPerMessage: 120 });
                 for (const nm of nfmt.messages || []) {
                   for (const nfid of nm.nestedForwardIds || []) remember(nfid);
+                  rememberMedia(nm.media);
                 }
                 // 嵌套那层里的文件也登记（forwardId 用嵌套 id）
                 {
@@ -9101,9 +9132,21 @@ function maybeApproveImageRequest(text, key) {
           if (!key) { sendJson({ ok: false, error: 'key 不能为空' }, 400); return; }
           if (req.headers['x-agent-token'] && !agentTokenOk(key, req.headers['x-agent-token'])) { sendJson({ ok: false, error: 'agent token 无效' }, 403); return; }
           if (req.headers['x-agent-token'] && !v2SessionAllowed(key)) { sendJson({ ok: false, error: '目标不在当前模式允许范围内' }, 403); return; }
-          if (req.headers['x-agent-token'] && !v2ToolEnabled('getForwardMsg')) { sendJson({ ok: false, error: '工具未启用：qq_get_forward_msg' }, 403); return; }
+          if (req.headers['x-agent-token'] && (!v2ToolEnabled('getForwardMsg') || !v2ToolEnabled('getImages'))) { sendJson({ ok: false, error: '工具未启用：qq_get_forward_msg / qq_get_images' }, 403); return; }
           if (currentMode !== 'reserved2') { sendJson({ ok: false, error: '转发媒体读取仅 reserved2 模式可用' }, 403); return; }
           if (!media.length) { sendJson({ ok: true, key, media: [], images: [] }); return; }
+          if (req.headers['x-agent-token'] || req.headers['x-agent-call'] !== undefined) {
+            const seenSet = seenForwardMedia.get(key);
+            const allObserved = Boolean(seenSet) && media.every((it) => {
+              if (!it || typeof it !== 'object') return false;
+              const fp = `${String(it.url ?? '')}|${String(it.file ?? '')}|${String(it.faceId ?? '')}`;
+              return fp !== '||' && seenSet.has(fp);
+            });
+            if (!allObserved) {
+              sendJson({ ok: false, error: '请求的转发媒体不在当前会话已展开的转发消息范围内，已拒绝' }, 403);
+              return;
+            }
+          }
           try {
             const images = await fetchMediaData(media);
             sendJson({ ok: true, key, media, images });
@@ -10202,6 +10245,10 @@ function maybeApproveImageRequest(text, key) {
       log(`发送内容包含会话令牌，已阻止发送 (${kind}:${id})`);
       throw new Error('发送内容包含会话令牌，已阻止发送');
     }
+    if (SECRET_TOKEN_RE.test(rawMessage)) {
+      log(`发送内容包含疑似密钥令牌，已阻止发送 (${kind}:${id})`);
+      throw new Error('发送内容包含疑似密钥令牌，已阻止发送');
+    }
     segments.push({ type: 'text', data: { text: escapeCqText(rawMessage) } });
     const action = kind === 'private' ? 'send_private_msg' : 'send_group_msg';
     const params = kind === 'private' ? { user_id: Number(id), message: segments } : { group_id: Number(id), message: segments };
@@ -10266,6 +10313,28 @@ function maybeApproveImageRequest(text, key) {
   // 这样限速、审计和会话守卫不被绕过。
   async function onebotSendSegments(kind, id, segments) {
     if (!Array.isArray(segments) || !segments.length) throw new Error('消息段为空');
+    // 统一在底层对所有文本消息段补齐隐私闸、会话令牌闸与裸密钥闸（含 qq_send_image 配文等）。
+    const segTexts = segments
+      .filter((s) => s && s.type === 'text' && typeof s.data?.text === 'string')
+      .map((s) => s.data.text)
+      .join('\n');
+    const isOwnerTarget = kind === 'private' && String(id) === String(cfg.ownerQQ ?? '');
+    if (!isOwnerTarget && segTexts) {
+      const privacy = checkPrivacy(segTexts, { audience: kind === 'private' ? 'private' : 'public', selfUin: kind === 'private' ? String(id) : '' });
+      if (!privacy.ok) {
+        log(`[privacy] 拦截消息段发送 (${kind}:${id})：${privacy.hits.map((h) => h.why).join('、')}`);
+        appendActivity(`${kind}:${id} 发送被隐私闸拦截（${privacy.hits.map((h) => h.why).join('、')}）`);
+        throw new Error(privacyRejectText(privacy.hits));
+      }
+    }
+    if (segTexts && [...KNOWN_AGENT_TOKENS].some((t) => t && segTexts.includes(t))) {
+      log(`消息段包含会话令牌，已阻止发送 (${kind}:${id})`);
+      throw new Error('发送内容包含会话令牌，已阻止发送');
+    }
+    if (segTexts && SECRET_TOKEN_RE.test(segTexts)) {
+      log(`消息段包含疑似密钥令牌，已阻止发送 (${kind}:${id})`);
+      throw new Error('发送内容包含疑似密钥令牌，已阻止发送');
+    }
     // 群聊不发 B站 视频链接（2026-11-22 主人要求）：B站 分享卡与图片配文都走这一层，
     // 所以在最底层再剥一次；剥完没有可发的段就报错，别让调用方以为发成功了。
     if (kind === 'group' && groupLinkPolicyOn()) {
@@ -10675,7 +10744,7 @@ function maybeApproveImageRequest(text, key) {
           if (end > buf.length) end = buf.length;
           const raw = buf.subarray(dataStart, end);
           try {
-            const data = method === 0 ? raw : zlib.inflateRawSync(raw);
+            const data = method === 0 ? raw : zlib.inflateRawSync(raw, { maxOutputLength: MAX_MEDIA_BYTES });
             if (looksLikeImageBuffer(data)) return data;
           } catch { /* 这一帧坏了，翻下一帧 */ }
         }
@@ -11367,6 +11436,7 @@ function maybeApproveImageRequest(text, key) {
   const messageMediaStore = new Map();
   // 二代会话见过的 forward id（有界，避免 recentMessages 滚动淘汰后无法读取刚见过的转发）
   const seenForwardIds = new Map(); // key -> Set<string>
+  const seenForwardMedia = new Map(); // key -> Set<string>
 
   // 归一化“指定群友发言唤醒”名单：
   // - 只保留正整数 QQ 号（字符串形式），拒绝 null/对象/“null”/非法字符等脏数据；
