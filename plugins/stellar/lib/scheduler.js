@@ -386,6 +386,18 @@ export function wakePrompt(st, tools = '') {
         ...(noFrames
           ? [`4) 这 ${watchCount} 条都看完 → 挑 2–3 条写下你最想接的一句话（**不抽帧**：只看标题、简介、弹幕和热评摘要）`]
           : ['4) 挑 2–3 条深读（完整 `debrief`，含抽帧）']),
+        // 2026-12-06（主人 m00188 拍板方案「A」）：sense-now 的 video_index 补 debrief 的两个盲区——
+        //   ① debrief 只读字幕文字：界面演示、图表、只把字幕烧进画面的视频，它看不到画面长什么样；
+        //   ② 一条视频追问一次就得重跑 debrief，而建过一次索引后追问只取 2–3 段。
+        //   本机实测（2026-12-06 · BV1V11MzCE75）：url 直接建索引 8.4 秒、只有画面（每段 1 帧）；
+        //   mp4 + 外挂 srt 1.9 秒、status=ready、字幕覆盖 96.8%、86 条原句；追问 0.1 秒 / 约 100 token。
+        //   索引是本地 ffprobe/ffmpeg/yt-dlp 跑的，**建索引不花 token**；花 token 的只有 query。
+        '4.1) ⭐ **要确认画面、或字幕覆盖不到时**（界面演示、图表、字幕烧进画面的视频）→ 用 DSH 的 `video_index` 把这条建成能追问的索引（建索引不花 token，只在真要问的时候才花）：',
+        '     · 有官方字幕：`node bili.mjs subtitles <BV> --out <目录>` 拿 `<BV>-ai-zh.srt` + `node bili.mjs watch-video <BV> 3x3 <目录> --keep-mp4` 留原片 → `video_index`（action=index, source=file, path=<mp4>, subtitlePath=<srt>）',
+        '     · 没有字幕：`video_index`（action=index, source=bilibili, url=<视频链接>, cacheMedia=true）——只有画面，烧进画面的字幕在帧里能看见',
+        '4.2) 追问用 `video_index`（action=query, videoKey=<上一步返回的 key>, question="…"）→ 只回 2–3 段带时间戳的原句 + 证据 id；要看画面加 mode=visual，返回的 frame.png 用 read_image 看',
+        '     ⚠️ 一条只建一次，之后追问不会重新解码；**别**拿它整篇复读、别每条都建（一条要下几 MB + 几秒）',
+        '     ⚠️ 它不替代 4)：debrief 给的是 5 分钟目录 + 热评，这里补的是「字幕之外那部分」和「画面到底长什么样」',
       ]),
     // 2026-10-20：收藏 ≠ 低配的分享 ✓ 它是「我想留着」（内向），和分享（外向）并列
     '4.5) 深读的那几条里，如果某条「我想留着」→ `fav <BV> --reason "…" --dry` → `--go`',

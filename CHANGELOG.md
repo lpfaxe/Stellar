@@ -2,6 +2,21 @@
 
 > 从 **1.0.0** 开始记。更早的开发迭代不在这里，也不代表现在的能力——以本文件和代码为准。
 
+## [1.4.4] - 2026-12-06
+
+这一版给「看视频」补上第二双眼睛：深读 B 站视频时可以建一次本地索引，之后按问题追问带时间戳的原句，必要时还能看画面帧；字幕命令顺带产出标准 `.srt`，正好作为索引入口。不新增 npm 依赖，记忆库 schema 不变。
+
+### 新增
+
+- B站深读接入 DSH 的 `video_index`：夜间/主动看视频的提示词在「挑 2–3 条深读」之后新增两步——**4.1 建索引**（有官方字幕的路线：`bili.mjs subtitles <BV>` 落盘字幕 + `bili.mjs watch-video <BV>` 保留 mp4，再用 `video_index`（`action=index`、`source=file`、`path=<mp4>`、`subtitlePath=<srt>`）；没有字幕：`video_index`（`action=index`、`source=bilibili`、`url=<链接>`、`cacheMedia=true`）），**4.2 追问**（`video_index`（`action=query`、`videoKey`、`question`）只回 2–3 段带时间戳原句与证据 id；看画面用 `mode=visual`，frame.png 用 `read_image` 看）。
+- `bili.mjs subtitles` 除 `.json` / `.txt` 外多写一份标准 `.srt`，可直接当 `video_index` 的 `subtitlePath`。
+
+### 变更
+
+- 深读仍以 `debrief` 为主：索引只用来补「字幕覆盖不到」和「要追问细节」两种场景；一条视频只建一次，不替代原有字幕/热评/评论流程。建索引不花 token，追问一次约 100 token。
+- 实测（本机 2026-12-06）：189 秒视频建索引 1.9 秒（字幕覆盖率 96.75%）、追问 0.1–0.2 秒；B站直连索引 8.4 秒，能返回带时间戳的画面帧。
+- 升级后需重启 DSH，夜间提示词才会换成新版；`ffprobe` / `yt-dlp` 需在 PATH 中（`video_index` 依赖它们）。
+
 ## [1.4.3] - 2026-12-04
 
 这一版是全项目安全加固版，同步补齐控制台口令页默认掩码与明文切换，系统性封堵了控制台鉴权/防爆破/路径穿越、桥接与 MCP 身份校验/SSRF/文件读取、插件命令注入与出站隐私闸等安全缺口。

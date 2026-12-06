@@ -1,7 +1,7 @@
 // 拉 B 站官方字幕（带时间戳）——"看视频"里最省的一条腿：先拿文字，再决定要不要抽帧看画面。
 //
 // 用法: node subtitles.mjs <BV> [--lan ai-zh] [--out 目录] [--print 12]
-//   产物: <out>/<BV>-<lan>.json（原始）/ .txt（带 [mm:ss] 时间戳）/ -plain.txt（纯文本，适合直接喂模型）
+//   产物: <out>/<BV>-<lan>.json（原始）/ .txt（带 [mm:ss] 时间戳）/ -plain.txt（纯文本，适合直接喂模型）/ .srt（标准字幕，可直接当 video_index 的 subtitlePath）
 //
 // ⚠️ 关键（2026-10-14 从 BiliSub / bilibili-video-summary 的实测笔记里学到的）：
 //   1. 必须走 WBI 签名的 `/x/player/wbi/v2`。用旧的 `/x/player/v2` 也能拿到 subtitle_url，
@@ -93,9 +93,23 @@ fs.writeFileSync(base + '.json', rawText)
 fs.writeFileSync(base + '.txt', `${title}\n${view.data.owner.name}  ${bvid}  ${duration}s\n\n` +
   body.map((l) => `[${fmt(l.from)}] ${l.content}`).join('\n'))
 fs.writeFileSync(base + '-plain.txt', body.map((l) => l.content).join('\n'))
+// 2026-12-06（主人 m00188 拍板方案「A」）：多写一份标准 srt ——
+//   sense-now 的 video_index 只认 srt/vtt 外挂字幕；有了它就不用再手工转格式：
+//   video_index({ action:'index', source:'file', path:<mp4>, subtitlePath:<这个 srt> })
+const srtTime = (s) => {
+  const total = Math.max(0, Math.round((Number(s) || 0) * 1000))
+  const h = Math.floor(total / 3600000)
+  const m = Math.floor((total % 3600000) / 60000)
+  const sec = Math.floor((total % 60000) / 1000)
+  const ms = total % 1000
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')},${String(ms).padStart(3, '0')}`
+}
+const srtText = body.map((l, i) => `${i + 1}\n${srtTime(l.from)} --> ${srtTime(l.to ?? Number(l.from) + 1)}\n${String(l.content).trim()}\n`).join('\n')
+fs.writeFileSync(base + '.srt', srtText)
 console.log(`\nJSON : ${base}.json（原始）`)
 console.log(`TXT  : ${base}.txt（带 [mm:ss] 时间戳，适合复述成时间线）`)
 console.log(`PLAIN: ${base}-plain.txt（纯文本，适合直接喂模型）`)
+console.log(`SRT  : ${base}.srt（标准字幕，可直接当 video_index 的 subtitlePath）`)
 
 const n = Number(opt.print ?? 12)
 console.log(`\n--- 前 ${n} 行 ---`)
