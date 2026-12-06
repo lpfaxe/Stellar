@@ -1954,7 +1954,7 @@ function withTimeout(promise, ms, label) {
  * 卡片里的 token/icon/preview 一律不进上下文。
  */
 async function segmentsToText(segments, options = {}) {
-  const { resolveAtName, resolveReply, includeReply = true } = options ?? {};
+  const { resolveAtName, resolveReply, includeReply = true, resolveRecord, resolveFile } = options ?? {};
   // 有些 OneBot 实现直接把纯文本消息放在 message 字段里（string）
   if (typeof segments === 'string') return segments.trim();
   const out = [];
@@ -1977,9 +1977,15 @@ async function segmentsToText(segments, options = {}) {
       // 市场表情（mface）在部分网关实现里出现：有 summary 就用它，别让模型只看到 "[mface]"。
       case 'mface': out.push(`[表情${d.summary ? `:${d.summary}` : ''}]`); break;
       case 'image': out.push('[图片]'); break;
-      case 'record': out.push('[语音]'); break;
+      // 2026-12-06 A 案：给了 resolveRecord 就落盘并写路径（她能用 audio_speech 转写），
+      // 没给就沿用老样子；失败也返回一句可见的原因，不静默丢。
+      case 'record': out.push(resolveRecord ? await resolveRecord(d) : '[语音]'); break;
       case 'video': out.push('[视频]'); break;
-      case 'file': out.push(`[文件${d.name ?? ''}]`); break;
+      case 'file': {
+        const landed = resolveFile ? await resolveFile(d) : null;
+        out.push(landed || `[文件${d.name ?? ''}]`);
+        break;
+      }
       case 'reply': {
         // 引用/回复段：默认解析成「被引用人 + 原文」，让 AI 能判断这句话是对谁说的；
         // includeReply=false 时跳过该段，得到“当前消息自己的文字”（用于指令/指向性判断）。
@@ -17820,6 +17826,318 @@ function saveSocialV2State() {
     log('[额度] ' + key + ' 最后一条已投递，今天不再回这个人');
   }
 
+  // ── QQ 语音落盘（2026-12-06 主人拍板 A 案）────────────────────────────────
+  // record 段以前只变成「[语音]」，她没有文件可转写。现在：下载 → ffmpeg 转 16k 单声道 wav
+  // → 把本地路径写进消息，她自己调 audio_speech(file=路径)。护栏与入站图片一致：
+  // safeFetchBuffer（禁内网、限 20MB）、只认网关给的音频文件名、ffmpeg 30 秒超时、
+  // 目录只留最近 VOICE_KEEP 条；失败也返回一句可见原因，不静默丢消息。
+  const VOICE_DIR = path.join(STATE_DIR, 'voice');
+  const VOICE_MAX_BYTES = 20 * 1024 * 1024;
+  const VOICE_KEEP = 80;
+  const VOICE_EXTS = ['.amr', '.silk', '.slk', '.mp3', '.m4a', '.aac', '.wav', '.ogg', '.opus', '.flac'];
+
+  function isHttpUrl(value) {
+    const v = String(value == null ? '' : value);
+    return v.indexOf('http://') === 0 || v.indexOf('https://') === 0;
+  }
+
+  function voiceExtOf(name, mime) {
+    const m = String(mime || '').toLowerCase();
+    if (m.indexOf('wav') >= 0) return '.wav';
+    if (m.indexOf('mpeg') >= 0 || m.indexOf('mp3') >= 0) return '.mp3';
+    if (m.indexOf('amr') >= 0) return '.amr';
+    if (m.indexOf('ogg') >= 0) return '.ogg';
+    if (m.indexOf('mp4') >= 0 || m.indexOf('m4a') >= 0) return '.m4a';
+    const lower = String(name || '').toLowerCase();
+    const hit = VOICE_EXTS.find((ext) => lower.endsWith(ext));
+    return hit || '.bin';
+  }
+
+  function voiceNameOk(name) {
+    const raw = String(name || '');
+    // 只接受网关给的「纯文件名」：带路径分隔符/盘符/上跳的字符串原样交给网关不安全。
+    if (!raw || /[\\/]|:|\.\./.test(raw)) return false;
+    const lower = raw.toLowerCase();
+    return VOICE_EXTS.some((ext) => lower.endsWith(ext));
+  }
+
+  function resolveFfmpegBin() {
+    const configured = cfg.socialV2 && cfg.socialV2.voice ? cfg.socialV2.voice.ffmpegPath : '';
+    const candidates = [process.env.DSH_FFMPEG_PATH, configured, 'ffmpeg'];
+    for (const candidate of candidates) {
+      const s = String(candidate == null ? '' : candidate).trim();
+      if (!s) continue;
+      if (s === 'ffmpeg' || fs.existsSync(s)) return s;
+    }
+    // 本机实测：ffmpeg 在 Python Scripts 下（DSH 宿主 PATH 里有，手动起的桥接可能没有）
+    const fallback = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python311', 'Scripts', 'ffmpeg.exe');
+    return fs.existsSync(fallback) ? fallback : 'ffmpeg';
+  }
+
+  function runFfmpeg(args, timeoutMs) {
+    return new Promise((resolve) => {
+      let child;
+      try {
+        child = spawn(resolveFfmpegBin(), args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+      } catch (error) {
+        resolve({ ok: false, error: error && error.message ? error.message : String(error) });
+        return;
+      }
+      let stderr = '';
+      let settled = false;
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(result);
+      };
+      const timer = setTimeout(() => {
+        try { child.kill(); } catch {}
+        finish({ ok: false, error: 'ffmpeg 超时（' + timeoutMs + 'ms）' });
+      }, timeoutMs);
+      if (child.stderr) {
+        child.stderr.on('data', (buf) => {
+          if (stderr.length < 2000) stderr += buf.toString();
+        });
+      }
+      child.on('error', (error) => {
+        finish({ ok: false, error: error && error.message ? error.message : String(error) });
+      });
+      child.on('close', (code) => {
+        if (code === 0) finish({ ok: true });
+        else {
+          const lines = stderr.trim().split(String.fromCharCode(10)).filter(Boolean);
+          finish({ ok: false, error: lines[lines.length - 1] || ('ffmpeg exit ' + code) });
+        }
+      });
+    });
+  }
+
+  function cleanupVoiceDir() {
+    try {
+      const names = fs.readdirSync(VOICE_DIR).filter((n) => n.indexOf('qq-') === 0);
+      if (names.length <= VOICE_KEEP) return;
+      const items = names.map((n) => {
+        try { return { n, m: fs.statSync(path.join(VOICE_DIR, n)).mtimeMs }; } catch { return { n, m: 0 }; }
+      }).sort((a, b) => b.m - a.m);
+      for (const item of items.slice(VOICE_KEEP)) {
+        try { fs.unlinkSync(path.join(VOICE_DIR, item.n)); } catch {}
+      }
+    } catch {}
+  }
+
+  function isSilkBuffer(buffer) {
+    try {
+      return Buffer.from(buffer).slice(0, 16).toString('latin1').indexOf('#!SILK') >= 0;
+    } catch { return false; }
+  }
+
+  function isWavBuffer(buffer) {
+    try {
+      const head = Buffer.from(buffer).slice(0, 12).toString('latin1');
+      return head.indexOf('RIFF') === 0 && head.indexOf('WAVE') >= 0;
+    } catch { return false; }
+  }
+
+  // 语音段里的 file 可能是纯文件名、本地路径或 http URL；网关只认它缓存里的文件名。
+  // 统一取基名去试，避免「明明是同一段语音，只因带了路径就被网关当成别的文件」。
+  function voiceGatewayCandidates(d) {
+    const out = [];
+    const push = (raw) => {
+      let s = String(raw == null ? '' : raw).trim();
+      if (!s || s.indexOf('base64://') === 0) return;
+      if (isHttpUrl(s)) {
+        try {
+          const p = new URL(s).pathname.split('/').filter(Boolean).pop() || '';
+          s = decodeURIComponent(p);
+        } catch { return; }
+      }
+      s = s.split(/[\\/]/).filter(Boolean).pop() || '';
+      if (/^[A-Za-z0-9._-]{1,256}$/.test(s) && !out.includes(s)) out.push(s);
+    };
+    push(d.file_id);
+    push(d.file);
+    push(d.url);
+    push(d.file_url);
+    return out;
+  }
+
+  // QQ 语音在网络上就是裸 SILK（扩展名却是 .amr），本机 ffmpeg 没有 SILK 解码器。
+  // 所以先请网关用自带的 SILK 转码器转 WAV（get_record 的 out_format 扩展），
+  // 失败才退回去下载——下载回来的若是 SILK 就直接报原因，不落一个坏文件骗她。
+  async function transcodeVoiceViaGateway(fileRef, failures) {
+    const name = String(fileRef == null ? '' : fileRef).trim();
+    if (!name || name.indexOf('base64://') === 0 || isHttpUrl(name)) return null;
+    if (!/^[A-Za-z0-9._-]{1,256}$/.test(name)) return null;
+    try {
+      const info = await bot.getRecord({ file: name, out_format: 'wav' });
+      const obj = info && typeof info === 'object' ? info : {};
+      const raw = typeof obj.base64 === 'string' ? obj.base64 : (typeof obj.data === 'string' ? obj.data : '');
+      if (!raw) { failures.push('网关没返回转码音频'); return null; }
+      const cleaned = raw.indexOf('base64://') === 0 ? raw.slice('base64://'.length) : raw;
+      if (cleaned.length * 3 / 4 > VOICE_MAX_BYTES) { failures.push('转码后音频过大'); return null; }
+      const buffer = Buffer.from(cleaned, 'base64');
+      if (!buffer.length) { failures.push('网关返回的转码音频为空'); return null; }
+      if (isSilkBuffer(buffer)) { failures.push('网关返回的仍是 SILK'); return null; }
+      return buffer;
+    } catch (error) {
+      failures.push('网关转码失败(' + (error && error.message ? error.message : error) + ')');
+      return null;
+    }
+  }
+
+  async function saveVoiceSegment(data) {
+    const d = data && typeof data === 'object' ? data : {};
+    const failures = [];
+    const rawRef = d.file != null && d.file !== '' ? d.file : d.file_id;
+    const fileRef = String(rawRef == null ? '' : rawRef).trim();
+    let buffer = null;
+    try {
+      // 第一优先：请网关把 SILK 转成 WAV（本机 ffmpeg 没有 SILK 解码器）
+      for (const candidate of voiceGatewayCandidates(d)) {
+        buffer = await transcodeVoiceViaGateway(candidate, failures);
+        if (buffer) break;
+      }
+      // 第二优先：直接下载（网关缓存过期/转码不可用时）；裸 SILK 不落盘
+      if (!buffer) {
+        const urls = [d.url, d.file_url].filter(isHttpUrl);
+        for (const url of [...new Set(urls)]) {
+          try {
+            const fetched = await safeFetchBuffer(url, VOICE_MAX_BYTES, { allowNonImage: true, timeoutMs: 20000 });
+            if (!fetched || !fetched.buffer || !fetched.buffer.length) continue;
+            if (isSilkBuffer(fetched.buffer)) {
+              failures.push('下载到的是 QQ 的 SILK 编码，ffmpeg 解不开');
+              continue;
+            }
+            buffer = fetched.buffer;
+            break;
+          } catch (error) {
+            failures.push('下载失败(' + (error && error.message ? error.message : error) + ')');
+          }
+        }
+      }
+      // 第三优先：base64 段
+      if (!buffer && fileRef.indexOf('base64://') === 0) {
+        const b64 = fileRef.slice('base64://'.length);
+        if (b64.length * 3 / 4 <= VOICE_MAX_BYTES) buffer = Buffer.from(b64, 'base64');
+        if (buffer && isSilkBuffer(buffer)) { failures.push('数据是 SILK 编码，ffmpeg 解不开'); buffer = null; }
+      }
+      if (!buffer || !buffer.length) {
+        const why = failures.length ? failures[0] : '网关没给音频地址';
+        logThrottled('voice-fail', 60000, '[语音] 落盘失败：' + why);
+        return '[语音：没能取到可转写的音频（' + why + '）。可以让对方重发，或请他打字。]';
+      }
+      fs.mkdirSync(VOICE_DIR, { recursive: true });
+      const stamp = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14);
+      const base = 'qq-' + stamp + '-' + crypto.randomBytes(3).toString('hex');
+      let finalPath;
+      let note = '';
+      if (isWavBuffer(buffer)) {
+        // 网关已经转好：直接落 wav，不必再跑 ffmpeg
+        finalPath = path.join(VOICE_DIR, base + '.wav');
+        fs.writeFileSync(finalPath, buffer, { mode: 0o600 });
+      } else {
+        const rawPath = path.join(VOICE_DIR, base + voiceExtOf(d.file, d.mime || d.contentType));
+        fs.writeFileSync(rawPath, buffer, { mode: 0o600 });
+        const wavPath = path.join(VOICE_DIR, base + '.wav');
+        const conv = await runFfmpeg(['-y', '-loglevel', 'error', '-i', rawPath, '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wavPath], 30000);
+        finalPath = rawPath;
+        if (conv.ok && fs.existsSync(wavPath) && fs.statSync(wavPath).size > 1024) {
+          finalPath = wavPath;
+        } else {
+          note = '（没转成 wav，原样保存：' + (conv.error || 'ffmpeg 无输出') + '）';
+        }
+      }
+      cleanupVoiceDir();
+      const sizeKB = Math.round(fs.statSync(finalPath).size / 1024);
+      log('[语音] 已落盘 ' + path.basename(finalPath) + ' ' + sizeKB + 'KB' + (isWavBuffer(buffer) ? '（网关直转 wav）' : ''));
+      return '[语音：' + finalPath + note + '｜用 audio_speech 转写，file 填这个路径；不要把路径发出去]';
+    } catch (error) {
+      return '[语音：落盘失败（' + (error && error.message ? error.message : error) + '）。可以让对方打字重发。]';
+    }
+  }
+
+  // 2026-12-06（主人问「有没有办法让她能读 mp3」并选「QQ 里发 mp3 文件」）：
+  // QQ 文件消息段原来只写一行 [文件 …]，音频文件不落地，audio_speech 拿不到输入。
+  // 这里只处理常见音频扩展名，下载到 state/voice（guard 允许她读这个目录）；
+  // 非音频文件不动，继续走原来的 [文件 …] 文本提示。
+  const AUDIO_FILE_EXTS = new Set(['.mp3', '.wav', '.m4a', '.aac', '.flac', '.ogg', '.opus', '.wma', '.amr', '.silk']);
+
+  function audioFileNameOf(d) {
+    return String(d && (d.name ?? d.file_name ?? d.fileName ?? d.file) || '').trim().slice(0, 200);
+  }
+
+  function audioFileExtOf(name, fallback) {
+    const m = /\.[A-Za-z0-9]{1,6}$/.exec(String(name || '').trim());
+    const ext = m ? m[0].toLowerCase() : '';
+    return AUDIO_FILE_EXTS.has(ext) ? ext : fallback;
+  }
+
+  async function saveAudioFile(data, meta) {
+    const d = data && typeof data === 'object' ? data : {};
+    const name = audioFileNameOf(d);
+    const ext = audioFileExtOf(name, '');
+    if (!ext) return null; // 不是音频：交回原来的 [文件 …]
+    const failures = [];
+    let buffer = null;
+    try {
+      for (const url of [...new Set([d.url, d.file_url].filter(isHttpUrl))]) {
+        try {
+          const fetched = await safeFetchBuffer(url, VOICE_MAX_BYTES, { allowNonImage: true, timeoutMs: 30000 });
+          if (fetched && fetched.buffer && fetched.buffer.length) { buffer = fetched.buffer; break; }
+        } catch (error) {
+          failures.push('下载失败(' + (error && error.message ? error.message : error) + ')');
+        }
+      }
+      const fileId = String(d.file_id ?? d.fileId ?? d.id ?? '').trim();
+      if (!buffer && fileId) {
+        try {
+          const info = meta && meta.kind === 'group'
+            ? await bot.getGroupFileUrl(Number(meta.id), fileId, { busid: d.busid })
+            : await bot.getPrivateFileUrl(Number(meta && meta.id), fileId, String(d.file_hash ?? d.fileHash ?? ''));
+          const url = info && (info.url ?? info.file_url ?? info.fileUrl);
+          if (isHttpUrl(url)) {
+            const fetched = await safeFetchBuffer(String(url), VOICE_MAX_BYTES, { allowNonImage: true, timeoutMs: 30000 });
+            if (fetched && fetched.buffer && fetched.buffer.length) buffer = fetched.buffer;
+          }
+        } catch (error) {
+          failures.push('取下载链接失败(' + (error && error.message ? error.message : error) + ')');
+        }
+      }
+      if (!buffer && isHttpUrl(d.file)) {
+        try {
+          const fetched = await safeFetchBuffer(String(d.file), VOICE_MAX_BYTES, { allowNonImage: true, timeoutMs: 30000 });
+          if (fetched && fetched.buffer && fetched.buffer.length) buffer = fetched.buffer;
+        } catch (error) {
+          failures.push('下载失败(' + (error && error.message ? error.message : error) + ')');
+        }
+      }
+      if (!buffer && String(d.file ?? '').indexOf('base64://') === 0) {
+        const b64 = String(d.file).slice('base64://'.length);
+        if (b64.length * 3 / 4 <= VOICE_MAX_BYTES) buffer = Buffer.from(b64, 'base64');
+      }
+      if (!buffer || !buffer.length) {
+        const why = failures.length ? failures[0] : '网关没给音频地址';
+        logThrottled('audiofile-fail', 60000, '[文件] 音频落盘失败：' + why);
+        return null;
+      }
+      if (buffer.length > VOICE_MAX_BYTES) {
+        logThrottled('audiofile-big', 60000, '[文件] 音频超过单文件上限，忽略：' + (name || '未命名'));
+        return null;
+      }
+      fs.mkdirSync(VOICE_DIR, { recursive: true });
+      const stamp = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14);
+      const outPath = path.join(VOICE_DIR, 'file-' + stamp + '-' + crypto.randomBytes(3).toString('hex') + ext);
+      fs.writeFileSync(outPath, buffer, { mode: 0o600 });
+      cleanupVoiceDir();
+      log('[文件] 已落盘 ' + path.basename(outPath) + ' ' + Math.round(buffer.length / 1024) + 'KB');
+      return '[文件：' + outPath + '（' + (name || '未命名') + '，' + Math.round(buffer.length / 1024) + 'KB）｜用 audio_speech 转写，file 填这个路径；不要把路径发出去]';
+    } catch (error) {
+      logThrottled('audiofile-error', 60000, '[文件] 音频落盘异常：' + (error && error.message ? error.message : error));
+      return null;
+    }
+  }
+
   // QQ 消息 → DSH prompt
   async function handleIncoming(kind, id, event, cfg) {
     // 硬隔离：私聊 key 只能用消息发送者本人的 QQ，群 key 只能用群号。
@@ -17906,7 +18224,10 @@ function saveSocialV2State() {
     const resolveReply = (messageId) => resolveReplyInfo(kind, id, messageId, event.self_id);
     // textContent 带引用对象信息，供 DSH 判断“这句话在对谁说”；
     // plainContent 只保留当前消息自己的文字，用于命令/指向性判断，避免被引用原文干扰。
-    const textContent = await segmentsToText(event.message ?? [], { resolveAtName, resolveReply });
+    const textContent = await segmentsToText(event.message ?? [], {
+      resolveAtName, resolveReply, resolveRecord: saveVoiceSegment,
+      resolveFile: (d) => saveAudioFile(d, { kind, id }),
+    });
     const plainContent = await segmentsToText(event.message ?? [], { resolveAtName, includeReply: false });
     const mediaList = extractMediaFromSegments(event.message ?? []);
     const fileList = extractFilesFromSegments(event.message ?? []);

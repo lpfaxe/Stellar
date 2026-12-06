@@ -191,6 +191,9 @@ const SCHEMA_SLIM_GLOBAL_TOOLS = [
   // 会诱导模型去调（2026-11-26 她误把 diagram_apply 当画图工具，被拒后才发现没工具）。
   // 精确函数图/思维导图用 mcp__diagram__*，画布编辑只属于本地开发会话。
   'diagram_apply', 'diagram_export', 'diagram_read',
+  // 本地音频分析五件（2026-12-06）：QQ 只开 audio_speech / audio_status，
+  // 这五个名字从工具清单里隐藏，避免诱导她拿它分析任意本地音频。
+  'audio_read', 'audio_rhythm', 'audio_tonal', 'audio_structure', 'audio_probe',
   // 远程会话（11）
   'remote_create_session', 'remote_download_file', 'remote_get_operation', 'remote_interrupt_session',
   'remote_list_hosts', 'remote_list_sessions', 'remote_list_workspaces', 'remote_read_session',
@@ -329,6 +332,12 @@ const SAFE_EXACT = new Set([
   // 注意：read_image 不能放——它在 LOCAL_EXECUTION_TOOLS 里（能读任意本地文件）。
   // 画完要让主人看到，用 qq_send_image 发到聊天、stellar_qzone_post 发空间。
   'image_generate',
+  // 本地音频（2026-12-06 主人拍板 A 案，卡片 voice-scope）：只开「转写」和「状态」两件。
+  // audio_speech 只读桥接落盘的 QQ 语音（执行期另有路径闸，见下面 guard）；audio_status
+  // 只探测 ffmpeg/模型状态。其余五个（read/rhythm/tonal/structure/probe）进 SCHEMA_SLIM 隐藏——
+  // 她能分析任意本地音频，等于给自己开了一条读文件的侧门，超出「听 QQ 语音」的范围。
+  'audio_speech',
+  'audio_status',
   // 本地绘图（2026-11-26 主人拍板）：函数图/曲线/思维导图由 stellar 自绘 SVG，
   // 不联网、不读任意本地文件，只写 generate/diagram/。非主人有每日/窗口硬闸。
   'mcp__diagram__plot_function',
@@ -589,6 +598,22 @@ export function apply(ctx) {
       }
       if (FISHBOWL_PLAY_TOOLS.includes(name) && stopActive()) {
         return '已紧急停止：主人按了停止键，现在暂停小镇互动。等主人在控制台恢复。'
+      }
+      // 2026-12-06 A 案：QQ 语音转写只允许桥接自己落盘的文件（state/voice 下），
+      // 防止她（或被注入的提示词）拿 audio_speech 去转写主人电脑上的任意音频。
+      if (name === 'audio_speech') {
+        const fileArg = String(argOf(exec, 'file') ?? '').trim()
+        if (!fileArg) return 'audio_speech 需要 file 参数：填桥接写进消息里的语音/音频文件路径（state/voice 下那串）。'
+        let real = ''
+        try {
+          real = fs.realpathSync(path.resolve(fileArg))
+        } catch {
+          return 'audio_speech 找不到这个文件：' + fileArg + '。只转写桥接落盘的 QQ 语音/音频文件。'
+        }
+        const voiceDir = path.join(__dirname, '..', '..', 'state', 'voice')
+        if (real !== voiceDir && !real.startsWith(voiceDir + path.sep)) {
+          return 'audio_speech 只允许转写 QQ 收到的语音/音频文件（state/voice 下的文件），别的音频不要转写。'
+        }
       }
       return
     }
