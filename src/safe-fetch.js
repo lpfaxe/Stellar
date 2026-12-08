@@ -2,6 +2,7 @@
 // 设计目标与 mcp-web-search-safe 一致：
 // - 仅 http/https
 // - 禁止 localhost / .local / 私有 IP / 环回 / 链路本地 / CGNAT 等内网地址
+//   例外：https 目标被本机加速器（hosts 指向 127.0.0.1）映射、且 c-ares 复核真实解析全是公网时，允许走本地代理
 // - 域名先 DNS 解析并检查全部解析结果，避免 DNS rebinding
 // - 手动跟随重定向，每一跳重新校验
 // - 响应体限量读取，每次请求有包含响应体的总时限
@@ -10,8 +11,81 @@ import net from 'node:net';
 import http from 'node:http';
 import https from 'node:https';
 import { StringDecoder } from 'node:string_decoder';
+import tls from 'node:tls';
 
 const dnsLookup = dns.promises.lookup;
+
+// ---- 本机加速器（Steam++ / hosts 映射到 127.0.0.1 + 本地 TLS 代理）支持 ----
+// 现象：装了 Steam++ 的机器上，hosts 把 github.com 等指到 127.0.0.1，本机 443 端口做 TLS
+// 中间人；Node 自带 CA 不认识它的根证书，SSRF 守卫也不认这种「解析到环回」的公开域名。
+// 处理：① 进程内把系统根证书并入默认 CA（等价于 node --use-system-ca，老版本 Node 静默跳过）；
+//      ② 只对 https、且「所有解析结果都是环回 + c-ares 复核真实解析全是公网」的公开域名放行。
+
+let systemCaApplied = false;
+
+/** 把系统根证书并入 Node 默认 CA（进程内一次）。返回是否真正生效。 */
+export function trustSystemCertificates() {
+  if (systemCaApplied) return false;
+  systemCaApplied = true;
+  try {
+    if (typeof tls.getCACertificates !== 'function' || typeof tls.setDefaultCACertificates !== 'function') return false;
+    const system = tls.getCACertificates('system');
+    if (!Array.isArray(system) || !system.length) return false;
+    const bundled = tls.getCACertificates('default') || [];
+    tls.setDefaultCACertificates([...bundled, ...system]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+trustSystemCertificates();
+
+/** 环回地址（127.0.0.0/8 与 ::1，含 IPv4-mapped 写法）。 */
+export function isLoopbackIp(ip) {
+  const h = String(ip || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!net.isIP(h)) return false;
+  if (net.isIP(h) === 4) return h.split('.')[0] === '127';
+  const canonical = new URL('http://[' + h + ']/').hostname.slice(1, -1);
+  if (canonical === '::1') return true;
+  const embedded = parseEmbeddedIpv4(canonical);
+  return embedded ? isLoopbackIp(embedded) : false;
+}
+
+const REAL_DNS_CACHE = new Map();
+const REAL_DNS_TTL_MS = 60000;
+
+/** 用 c-ares 复核域名的真实解析（不读 hosts 文件），带 60 秒缓存。 */
+async function resolveRealDns(hostname) {
+  const hit = REAL_DNS_CACHE.get(hostname);
+  if (hit && Date.now() - hit.at < REAL_DNS_TTL_MS) return hit.ips;
+  const ips = [];
+  for (const query of [dns.promises.resolve4, dns.promises.resolve6]) {
+    try {
+      const list = await withTimeout(query(hostname), 3000, 'DNS 复核 ' + hostname);
+      if (Array.isArray(list)) ips.push(...list.map((item) => String(item || '')));
+    } catch {
+      // 复核失败按「没有真实解析」处理：不放行本机映射。
+    }
+  }
+  REAL_DNS_CACHE.set(hostname, { ips, at: Date.now() });
+  return ips;
+}
+
+/**
+ * 判断「本机代理映射」是否可信：域名是像样的公网域名、所有系统解析结果都是环回、
+ * 而 c-ares 复核到的真实地址全是公网。三个条件同时成立才放行。
+ */
+export function isProxyMappedLoopback(hostname, addresses, realAddresses) {
+  if (!isLikelyPublicDomain(hostname)) return false;
+  if (!Array.isArray(addresses) || !addresses.length) return false;
+  if (!addresses.every((item) => isLoopbackIp(item && item.address))) return false;
+  const real = (Array.isArray(realAddresses) ? realAddresses : []).filter((ip) => net.isIP(String(ip || '')) !== 0);
+  if (!real.length) return false;
+  return real.every((ip) => !isPrivateIp(ip));
+}
+
+
 
 function withTimeout(promise, ms, label) {
   let timer;
@@ -169,7 +243,7 @@ function orderAddresses(addresses) {
 }
 
 /** 解析主机名并校验**全部**解析结果，返回可尝试的地址列表（IPv4 优先）。 */
-export async function resolveSafeAddresses(hostname) {
+export async function resolveSafeAddresses(hostname, { allowLoopbackProxy = false } = {}) {
   const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
   if (!h) throw new Error('主机名为空');
   if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) {
@@ -187,15 +261,25 @@ export async function resolveSafeAddresses(hostname) {
   }
   if (!addresses.length) throw new Error('域名没有解析结果');
   const allowFakeIp = isLikelyPublicDomain(h);
-  for (const { address } of addresses) {
-    if (isPrivateIp(address)) {
-      if (allowFakeIp && isTunFakeIp(address)) continue;
-      throw new Error('域名解析到内网/本机地址，已阻止');
+  const privateAddresses = addresses.filter(({ address }) => isPrivateIp(address));
+  if (privateAddresses.length) {
+    const onlyFakeIp = privateAddresses.every(({ address }) => allowFakeIp && isTunFakeIp(address));
+    if (!onlyFakeIp) {
+      const loopbackOnly = privateAddresses.length === addresses.length
+        && privateAddresses.every(({ address }) => isLoopbackIp(address));
+      const proxyMapped = allowLoopbackProxy && loopbackOnly && isProxyMappedLoopback(h, addresses, await resolveRealDns(h));
+      if (!proxyMapped) {
+        if (!allowLoopbackProxy && loopbackOnly && isLikelyPublicDomain(h)) {
+          throw new Error('域名解析到内网/本机地址，已阻止（该域名被本机 hosts 指到 127.0.0.1，是本机加速器的代理；只有 https 能走这条代理）');
+        }
+        throw new Error('域名解析到内网/本机地址，已阻止');
+      }
     }
   }
   const ordered = orderAddresses(addresses);
   return ordered.length ? ordered : [addresses[0].address];
 }
+
 
 export async function resolveSafeHost(hostname) {
   const [first] = await resolveSafeAddresses(hostname);
@@ -211,7 +295,7 @@ export async function validateFetchUrl(raw) {
   }
   if (!['http:', 'https:'].includes(url.protocol)) throw new Error('仅允许 http/https');
   if (url.username || url.password) throw new Error('URL 不能包含凭据');
-  const addresses = await resolveSafeAddresses(url.hostname);
+  const addresses = await resolveSafeAddresses(url.hostname, { allowLoopbackProxy: url.protocol === 'https:' });
   return { url, ip: addresses[0], addresses };
 }
 

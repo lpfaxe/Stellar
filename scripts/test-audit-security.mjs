@@ -16,6 +16,8 @@ dns.promises.lookup = async (host) => {
   if (host === 'mixed.test') return [{ address: '93.184.216.34', family: 4 }, { address: '::1', family: 6 }];
   if (host === 'expanded.test') return [{ address: '0:0:0:0:0:ffff:7f00:1', family: 6 }];
   // 双栈主机：IPv6 在前（真实 DNS 的常见顺序），用于验证「IPv4 优先 + 失败切换」。
+  if (host === 'mapped.test') return [{ address: '127.0.0.1', family: 4 }];
+  if (host === 'mapped-evil.test') return [{ address: '127.0.0.1', family: 4 }];
   if (host === 'dual.test') return [
     { address: '2606:4700:4700::1111', family: 6 },
     { address: '93.184.216.34', family: 4 },
@@ -25,7 +27,7 @@ dns.promises.lookup = async (host) => {
 let fetchModule;
 try { fetchModule = await import('../src/safe-fetch.js'); }
 finally { dns.promises.lookup = originalLookup; }
-const { isPrivateIp, safeFetch, safeFetchBuffer, validateFetchUrl } = fetchModule;
+const { isPrivateIp, safeFetch, safeFetchBuffer, validateFetchUrl, isLoopbackIp, isProxyMappedLoopback } = fetchModule;
 
 function mockTransport(t, scripts) {
   const requests = [];
@@ -194,3 +196,37 @@ test('invalid resource limits are rejected before network access', async (t) => 
     await assert.rejects(safeFetchBuffer('http://93.184.216.34/', limit), /正整数/);
   }
 });
+
+test('hosts 映射到本机加速器代理：https 放行、http 与内网真实解析仍拒绝', async (t) => {
+  t.mock.method(dns.promises, 'resolve4', async (host) => {
+    if (host === 'mapped.test') return ['93.184.216.34'];
+    if (host === 'mapped-evil.test') return ['192.168.1.5'];
+    throw new Error('ENOTFOUND');
+  });
+  t.mock.method(dns.promises, 'resolve6', async () => { throw new Error('ENODATA'); });
+
+  assert.equal(isLoopbackIp('127.0.0.1'), true);
+  assert.equal(isLoopbackIp('::1'), true);
+  assert.equal(isLoopbackIp('::ffff:127.0.0.1'), true);
+  assert.equal(isLoopbackIp('10.0.0.1'), false);
+  assert.equal(isProxyMappedLoopback('github.com', [{ address: '127.0.0.1', family: 4 }], ['20.205.243.166']), true);
+  assert.equal(isProxyMappedLoopback('github.com', [{ address: '127.0.0.1', family: 4 }], ['192.168.1.5']), false);
+  assert.equal(isProxyMappedLoopback('github.com', [{ address: '127.0.0.1', family: 4 }], []), false);
+  assert.equal(isProxyMappedLoopback('printer.local', [{ address: '127.0.0.1', family: 4 }], ['20.205.243.166']), false);
+
+  const allowed = await validateFetchUrl('https://mapped.test/page');
+  assert.equal(allowed.ip, '127.0.0.1');
+  assert.deepEqual(allowed.addresses, ['127.0.0.1']);
+
+  await assert.rejects(validateFetchUrl('http://mapped.test/'), /只有 https/);
+  await assert.rejects(validateFetchUrl('https://mapped-evil.test/'), /内网\/本机地址/);
+
+  // 走代理时 Host / SNI 必须是原域名（证书按原域名校验），连接目标是本机代理。
+  const { requests } = mockTransport(t, [{ body: 'ok' }]);
+  const res = await safeFetch('https://mapped.test/page');
+  assert.equal(res.statusCode, 200);
+  assert.equal(requests[0].options.hostname, '127.0.0.1');
+  assert.equal(requests[0].options.servername, 'mapped.test');
+  assert.equal(requests[0].options.headers.host, 'mapped.test');
+});
+
