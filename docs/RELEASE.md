@@ -89,3 +89,43 @@ CHANGELOG 只写`## [x.y.z] - YYYY-MM-DD` 一个新段，分「新增 / 修复 /
 | 1.0.8 | 2026-11-20 | `v1.0.8` | `stellar_file_save` 存进文件柜（同名不覆盖、512 MB 上限） |
 | 1.0.9 | 2026-11-21 | `v1.0.9` | 控制台看得见「她现在在跑什么、什么时候结束」 |
 | 1.1.0 | 2026-11-22 | `v1.1.0` | 小镇按需取信息（`now`/`album`）+ 相册镜像、B站 `find`、记忆日切与备注名、空间 7 条/周、参考库停用 |
+
+## 九、以后同步：一条命令
+
+### 一次性配置（每台机器做一次）
+
+1. **存 token**（GitHub → Settings → Developer settings → Personal access tokens，勾 `repo`；或沿用 `gh auth login` 拿到的令牌）：
+   ```bash
+   node .tools/save-token.mjs <token>
+   ```
+   令牌用 Windows DPAPI（CurrentUser）加密写进 `.tools/github-token.dpapi`，**不进仓库**（`.tools/` 在 `.gitignore` 里），换机器/换 Windows 账户解不开是预期行为。
+2. **让 git 用它**：
+   ```bash
+   git config --global credential.https://github.com.helper '!node "<仓库绝对路径>/.tools/git-credential-stellar.mjs"'
+   ```
+   之后 `git push` 不再问用户名密码。`.tools/README.md` 里有同样的说明。
+3. **Release 需要 `gh`**：放到 `.tools/bin/gh.exe`（免安装 zip 解出来即可），或装进 PATH，或设 `GH_BIN`。
+
+### 平时就这一条
+
+```bash
+node scripts/sync-github.mjs            # 生成清单 → 校验 → 隐私扫描 → 推 main → 打 tag → 建 Release（附 Stellar.exe）
+node scripts/sync-github.mjs --dry-run  # 只跑到门禁，不动远端
+node scripts/sync-github.mjs --no-release
+```
+
+Windows 上也可以直接双击 `同步到GitHub.bat`（就是把上面这条包了一层，失败会停住给你看）。
+
+脚本自己会做的事与失败时的下一步：
+
+| 情况 | 脚本行为 |
+| --- | --- |
+| 工作区有未提交改动 | 拒绝发布，列出前 15 个脏文件（先提交，**别用 `git add -A`**） |
+| 清单与 HEAD 不一致 | 先重新生成清单；若清单有变化会自动补一个「release: 重新生成安装清单」提交 |
+| 隐私扫描命中 | 停下来打印命中，提示「真泄露改占位符 / 误报进 privacy-rules.json」 |
+| `v<版本>` 标签已存在 | 指向当前 HEAD 就跳过；指向旧提交则拒绝（先去 `node scripts/version.mjs bump patch`） |
+| 没有 `dist/Stellar.exe` | 自动 `node scripts/build-windows-exe.mjs` 构建 |
+| Release 已存在 | 追加/覆盖资产（`gh release upload --clobber`），不动说明 |
+| 收尾 | 再跑 `--verify-ref origin/main`，必须「问题 0 个」 |
+
+> 发布纪律没变：三条门禁还是硬门槛，`sync-github.mjs` 只是把它们串起来，不能跳。
