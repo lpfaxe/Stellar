@@ -115,12 +115,12 @@ if (!notesFile) {
   fs.writeFileSync(notesFile, cl.slice(start, start + 5 + nextRel).trim() + '\n')
   notesGenerated = true
 }
+// 每次都重建：dist/ 里的旧 exe 可能还是上一个版本的载荷，直接传会把旧包当新版本发出去（1.5.0 → 1.5.1 踩过）。
 const exe = path.join(ROOT, 'dist', 'Stellar.exe')
-if (!fs.existsSync(exe)) {
-  say('dist/Stellar.exe 不存在，先构建…')
-  const b = run(process.execPath, ['scripts/build-windows-exe.mjs'])
-  if (!ok(b)) fail('构建 Stellar.exe 失败：' + (b.stderr || b.stdout).slice(-400), 'node scripts/build-windows-exe.mjs 单独跑一遍看报错')
-}
+say('构建 dist/Stellar.exe（载荷含当前提交）…')
+const b = run(process.execPath, ['scripts/build-windows-exe.mjs'])
+if (!ok(b)) fail('构建 Stellar.exe 失败：' + (b.stderr || b.stdout).slice(-400), 'node scripts/build-windows-exe.mjs 单独跑一遍看报错')
+say('✅ ' + path.relative(ROOT, exe) + ' ' + fs.statSync(exe).size + ' 字节')
 
 const env = { ...process.env }
 if (!env.GH_TOKEN && !env.GITHUB_TOKEN) {
