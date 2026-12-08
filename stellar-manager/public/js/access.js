@@ -93,6 +93,14 @@ function renderTunnel(t) {
   var p = document.createElement('p');
   p.className = 'muted';
   if (!t) { box.appendChild(p); return; }
+  if (t.disabled) {
+    p.textContent = '远程隧道已停用：面板只走局域网，远程请用 Tailscale（上面「Tailscale 内网地址」那段）。';
+    box.appendChild(p);
+    ['tunnelStart', 'tunnelStop', 'tnSave', 'tnQuick'].forEach(function (id) {
+      var b = el(id); if (b) { b.disabled = true; b.title = t.hint || '远程隧道已停用'; }
+    });
+    return;
+  }
   if (!t.binary) {
     p.textContent = '远程通道没装好（缺 cloudflared.exe），只能用同一 WiFi。';
     box.appendChild(p);

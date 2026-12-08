@@ -185,7 +185,7 @@ try {
     }));
 
     const component = {
-      id: 'pet', name: '桌宠', dir: petDir, kind: 'release',
+      id: 'surfpet', name: '桌宠', dir: petDir, kind: 'release',
       versionUrl: `file://${manifest.replace(/\\/g, '/')}`, versionFile: 'package.json',
     };
     const checked = await inspectComponent(component, { fetch: true });
@@ -219,7 +219,7 @@ try {
     fs.mkdirSync(path.join(base, 'state-pet'), { recursive: true });
     fs.writeFileSync(path.join(petDir, 'package.json'), JSON.stringify({ name: 'feiyu-pet', version: '0.2.0' }));
     await svc.check({ fetch: true });
-    const applied = await svc.apply(['pet']);
+    const applied = await svc.apply(['surfpet']);
     ok(applied.ok === true && applied.updated === 1, `release 更新成功（updated=${applied.updated}）`);
     ok(receivedExisted && receivedBytes === 'fake-zip-bytes', '安装器收到的就是下载好的包');
     ok(received && !fs.existsSync(received), '安装完成后临时包被清理');
@@ -241,14 +241,14 @@ try {
     const svc = createUpdatesService({
       stateDir: path.join(base, 'state-bad'),
       components: () => [{
-        id: 'pet', name: '桌宠', dir: dir, kind: 'release',
+        id: 'surfpet', name: '桌宠', dir: dir, kind: 'release',
         versionUrl: `file://${manifest.replace(/\\/g, '/')}`,
         installZip: async () => { called = true; return { ok: true }; },
       }],
     });
     fs.mkdirSync(path.join(base, 'state-bad'), { recursive: true });
     await svc.check({ fetch: true });
-    const applied = await svc.apply(['pet']);
+    const applied = await svc.apply(['surfpet']);
     ok(applied.ok === false && /校验失败/.test(applied.results[0].error), `校验失败被拒（${applied.results[0].error}）`);
     ok(called === false, '校验没过就不会调用安装器');
   }

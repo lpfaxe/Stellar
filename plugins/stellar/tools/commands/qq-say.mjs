@@ -11,13 +11,13 @@
 //
 // 用法:
 //   node bili.mjs say --to 测试员A --text "…" --dry
-//   node bili.mjs say --to 1000000003 --text "…" --go
+//   node bili.mjs say --to 2493502782 --text "…" --go
 //   node bili.mjs say --list            # 今天还能给谁发、各剩几条
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { readStop } from '../../../../src/emergency-stop.js'
+import { readStop } from '../../lib/emergency-stop.js'
 import { assertOutboundIdentitySafe } from '../lib/outbound-guard.mjs'
 
 const args = new Map()
@@ -34,8 +34,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, '../../../..')   // stellar 仓库根（与 qzone.mjs 同一套推导）
 const CFG_FILE = path.join(ROOT, 'config.json')
 const DSH_HOME = process.env.DSH_HOME || path.join(process.env.USERPROFILE || os.homedir(), '.dsh')
-const STELLAR_HOME = path.join(DSH_HOME, 'stellar')
-const STATE_DIR = path.join(STELLAR_HOME, 'state')
+const SURF = path.join(DSH_HOME, 'stellar')
+const STATE_DIR = path.join(SURF, 'state')
 const FRIENDS_FILE = path.join(STATE_DIR, 'friends.json')
 const LOG_FILE = path.join(STATE_DIR, 'qq-say.jsonl')
 

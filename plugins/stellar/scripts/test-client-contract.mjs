@@ -77,7 +77,7 @@ const source = fs.readFileSync(path.join(import.meta.dirname, '..', 'lib', 'clie
 assert.ok(source.includes('"/bili/automation"'), '设置页没有调用 /bili/automation');
 assert.ok(source.includes('AutomationCard'), '设置页没有今天用量卡片');
 assert.ok(source.includes('QqShareSection'), '设置页没有 QQ 分享段');
-// 历史踩坑记录：QQ 分享段以前藏在 B站 页最底部、还是折叠的，用户找不到。
+// PITFALLS #21：QQ 分享段以前藏在 B站 页最底部、还是折叠的，用户找不到。
 assert.ok(source.includes('定时分享视频到群'), 'QQ 分享段标题必须写人话（含「定时分享视频到群」）');
 assert.ok(source.includes('"/bili/share-now"'), '缺少「立即分享一次」接口调用');
 assert.ok(source.includes('goTab'), 'QQ 页缺少跳转到 B站 页的入口');
@@ -85,7 +85,7 @@ const cardModeField = client.QQ_BILI_SHARE_FIELDS.find((f) => f.path.join('.') =
 assert.equal(cardModeField?.kind, 'select', '分享形式必须是下拉，不是布尔开关');
 assert.deepEqual((cardModeField.options ?? []).map(([v]) => v), ['text', 'miniapp', 'off']);
 
-// QQ 白名单必须在设置页有一张常驻卡片（历史踩坑记录：以前只藏在折叠的「白名单与权限」组里）。
+// QQ 白名单必须在设置页有一张常驻卡片（PITFALLS #27：以前只藏在折叠的「白名单与权限」组里）。
 assert.ok(source.includes('WhitelistCard'), 'QQ 页缺少白名单卡片');
 assert.ok(source.includes('QQ 白名单（群 / 人）'), '白名单卡片标题必须写人话');
 assert.ok(source.includes('allow.groups') && source.includes('allow.private'), '白名单卡片没有绑定 allow.groups / allow.private');
@@ -255,7 +255,7 @@ for (const wanted of ['socialV2.tokenGuard.enabled', 'socialV2.tokenGuard.maxWak
 }
 // 2026-11-11 Stellar：独立的「Token 额度」页随桌宠/语音一起下线，
 // 花费上限只保留 QQ 页「Token 防爆破」的说明 + 控制台（stellar-manager）的花费卡，
-// 不允许再出现第二个可改入口（历史踩坑记录：同一份数据只留一处可改）。
+// 不允许再出现第二个可改入口（PITFALLS #27：同一份数据只留一处可改）。
 assert.ok(!qqTokenPaths.includes('socialV2.tokenGuard.maxDailyCostCNY'), 'QQ 页不应再有旧的近 24h 花费上限字段');
 const qqTokenNote = client.QQ_FIELDS.find((g) => g.group === 'Token 防爆破')?.note ?? '';
 assert.ok(qqTokenNote.includes('全部参数'), 'Token 防爆破组应把每日花费/额度指向「全部参数」');
@@ -293,7 +293,7 @@ assert.ok(source.includes('不读浏览器登录的账号'), '抓取说明没有
 assert.ok(source.includes('function BiliQrModal'), '缺少扫码登录弹窗');
 assert.ok(source.includes('"/bili/qr/start"'), '扫码弹窗没有调用 /bili/qr/start');
 assert.ok(source.includes('/bili/qr/poll'), '扫码弹窗没有轮询 /bili/qr/poll');
-assert.ok(source.includes('扫码登录示例账号'), 'B站 凭据卡缺少「扫码登录示例账号」');
+assert.ok(source.includes('扫码登录小肥鱼'), 'B站 凭据卡缺少「扫码登录小肥鱼」');
 assert.ok(source.includes('扫码登录主人的 B站 账号'), '主人扫码弹窗标题缺失');
 assert.ok(source.includes('抓取主人'), '抓取目标缺少「抓取主人」');
 assert.ok(source.includes('["preferences", "weights"]'), '口味权重没有落到 preferences.weights');
@@ -304,7 +304,7 @@ assert.ok(tasteGroup.fields.some((f) => f.path.join('.') === 'preferences.like')
 
 // ── 跨平台互认 + 微博下线（2026-10-23）────────────────────────────────────────
 // B站 侧唤醒必须先注入「自己是谁」：QQ 昵称/号（桥接落盘）+ B站 昵称/UID。
-// 没有它，别人递来她的 QQ 主页截图，她只会当陌生人。
+// 没有它，别人递来她的 QQ 主页截图，她只会当陌生人（PITFALLS #40）。
 const schedulerSource = fs.readFileSync(path.join(import.meta.dirname, '..', 'lib', 'scheduler.js'), 'utf8');
 assert.ok(schedulerSource.includes("from '../../../src/self-identity.js'"), 'B站 侧没有引用统一自我卡模块');
 assert.ok(schedulerSource.includes('selfIdentityBlockForBili'), 'B站 唤醒缺少自我锚点块');
@@ -315,7 +315,7 @@ const platformsSource = fs.readFileSync(path.join(import.meta.dirname, '..', 'li
 assert.ok(!/weibo/.test(platformsSource), 'platforms.js 里还留着 weibo 占位');
 assert.ok(!/微博/.test(source), '设置页还在提微博（用户明确不做）');
 
-// 2026-10-23 用户要求：设置页「早安」处要写明「示例账号需要与问候对象互为 QQ 好友」。
+// 2026-10-23 用户要求：设置页「早安」处要写明「小肥鱼需要与问候对象互为 QQ 好友」。
 // QQ 对陌生人/单向好友的私聊会直接拒绝（result=16），不写清楚就会重演「到点没收到」。
 assert.ok(source.includes('互为 QQ 好友'), '早安卡片没有写明「必须互为 QQ 好友」');
 assert.ok(source.includes('result=16'), '早安卡片没有说明非好友私聊会被 QQ 拒绝（result=16）');
@@ -344,7 +344,7 @@ assert.ok(!source.includes('set("allowAllWhenEmpty"'), '「白名单为空时全
 // 记忆页 B站→QQ 开关：checked 必须读可编辑草稿，不能读服务端快照 qq.biliBridge。
 assert.ok(source.includes('const biliToQqDraft ='), '记忆页 B站→QQ 开关缺少可编辑草稿');
 assert.ok(source.includes('checked: biliToQqDraft'), '记忆页 B站→QQ 开关没有绑定可编辑草稿（点了会弹回）');
-// 「只同步这些群」必须用允许逗号的列表编辑器，不能每次按键 split/join。
+// 「只同步这些群」必须用允许逗号的列表编辑器，不能每次按键 split/join（PITFALLS #49）。
 assert.ok(/只同步这些群[\s\S]{0,400}h\(IdListEditor/.test(source), '「只同步这些群」没有使用 IdListEditor');
 assert.ok(!source.includes('(qqToBili.includeGroups ?? []).join("，")'), '「只同步这些群」还在用 split/join 绑输入框（逗号会被吞）');
 assert.ok(source.includes('onChange: (list) => setQqToBili("includeGroups", list)'), '「只同步这些群」没有接线到 includeGroups');
@@ -362,7 +362,7 @@ assert.ok(source.includes('const [toastText, setToastText]'), '浮层文案状�
 assert.ok(!source.includes('VoiceTab'), '语音页已删除，不应再有 VoiceTab');
 
 // ── 网盘离线包入口已下线（2026-11-14 侧边栏重构）──
-// 两个失效链接 + 一个「待补链」的弹窗属于过期入口，整段删掉。
+// 用户要求「把奇奇怪怪的功能删了」：两个失效链接 + 一个「待补链」的弹窗属于过期入口，整段删掉。
 // 向量记忆模型的使用说明还留在「记忆」页，不再从这里走。
 assert.ok(!source.includes('获取网盘资源（向量记忆模型）'), '网盘资源按钮应已删除');
 assert.ok(!source.includes('RESOURCE_LINKS'), 'RESOURCE_LINKS 应已删除');

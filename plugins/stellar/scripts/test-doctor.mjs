@@ -13,7 +13,7 @@ const base = {
   snow: { wsUrl: 'ws://127.0.0.1:3001', httpUrl: 'http://127.0.0.1:3000' },
   snowState: { state: 'connected' },
   bridgeSrc: true,
-  bridgeMasked: 'C:/Projects/stellar/src/bridge.js',
+  bridgeMasked: 'D:/stellar/src/bridge.js',
   profile: 'web',
   token: 'abc123',
 };

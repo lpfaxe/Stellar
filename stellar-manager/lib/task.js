@@ -3,7 +3,7 @@
  * 这样 socialV2 的定时器、暂停标记、唤醒流程都由桥接自己维护。 */
 import fs from 'node:fs'
 import path from 'node:path'
-import { BRIDGE_CFG, BRIDGE_CONSOLE, REPO } from './paths.js'
+import { BRIDGE_CFG, BRIDGE_CONSOLE, SURF } from './paths.js'
 import { readJson } from './util.js'
 
 function config() {
@@ -15,8 +15,7 @@ function consoleToken() {
   const t = String(c.consoleToken || '').trim()
   if (t) return t
   try {
-    // 桥接没在 config.json 里配 consoleToken 时，会自己生成一个写到 <仓库>/state/console-token
-    const alt = String(fs.readFileSync(path.join(REPO, 'state', 'console-token'), 'utf8')).trim()
+    const alt = String(fs.readFileSync(path.join(SURF, 'state', 'console-token'), 'utf8')).trim()
     return alt
   } catch { return '' }
 }
@@ -66,13 +65,13 @@ export async function wakeOwner() {
   return { ok: true, key: data.key || ('private:' + owner), reason: data.reason || '' }
 }
 
-/** 立即补发桥接出站队列（面板「待发消息 → 立即补发」）。 */
+/** 以主人身份注入一句话（不出现在主人手机上，直接进入她的会话）。 */
+/** 让桥接立刻处理待发队列（不等 30 秒定时器）；控制台只触发，不改队列内容。 */
 export async function flushBridgeOutbox() {
   const data = await bridgeApi('/api/console/outbox/flush', { method: 'POST', body: {} })
   return { ok: true, sent: Number(data.sent) || 0, retried: Number(data.retried) || 0, dropped: Number(data.dropped) || 0, left: Number(data.left) || 0, stats: data.stats || null }
 }
 
-/** 以主人身份注入一句话（不出现在主人手机上，直接进入她的会话）。 */
 export async function sendOwnerCommand(text) {
   const t = String(text || '').trim()
   if (!t) throw new Error('内容不能为空')

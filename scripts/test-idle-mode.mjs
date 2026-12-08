@@ -82,15 +82,12 @@ ok(!/runModeNow\(\) === 'idle' \? 1 : want/.test(townJobs), '不再把 idle 压�
 
 // ── 4. 唤醒提示：摸鱼日多一句 ────────────────────────────────────────────
 const tp = await load(path.join(root, 'src', 'town-prompt.js'));
-// 发布版默认关：这里自己造一个显式打开的小镇目录，不依赖仓库根有没有配置。
-const onDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stellar-idle-on-'));
-fs.writeFileSync(path.join(onDir, 'bili.config.json'), JSON.stringify({ town: { enabled: true } }), 'utf8');
-const idleLine = tp.townPromptLine({ stellarDir: onDir, mode: 'idle' });
-const normalLine = tp.townPromptLine({ stellarDir: onDir, mode: 'normal' });
+const idleLine = tp.townPromptLine({ stellarDir: root, mode: 'idle' });
+const normalLine = tp.townPromptLine({ stellarDir: root, mode: 'normal' });
 ok(idleLine.includes('【小镇】') && !idleLine.includes('摸鱼日'), 'idle 的唤醒指针不带整句');
 ok(!normalLine.includes('摸鱼日'), 'normal 的唤醒提示不带这句');
-const idleGuide = tp.townGuideText({ stellarDir: onDir, mode: 'idle' });
-const normalGuide = tp.townGuideText({ stellarDir: onDir, mode: 'normal' });
+const idleGuide = tp.townGuideText({ stellarDir: root, mode: 'idle' });
+const normalGuide = tp.townGuideText({ stellarDir: root, mode: 'normal' });
 ok(idleGuide.includes('摸鱼日'), 'idle 的按需文件带「摸鱼日」');
 ok(!normalGuide.includes('摸鱼日'), 'normal 的按需文件不带这句');
 ok(idleGuide.length > normalGuide.length && idleGuide.length - normalGuide.length < 200, '只多一句（差值 < 200 字）');
@@ -99,7 +96,6 @@ fs.writeFileSync(path.join(offDir, 'bili.config.json'), JSON.stringify({ town: {
 ok(tp.townPromptLine({ stellarDir: offDir, mode: 'idle' }) === '', '小镇关着时一行都不注入');
 
 fs.rmSync(sandbox, { recursive: true, force: true });
-fs.rmSync(onDir, { recursive: true, force: true });
 fs.rmSync(offDir, { recursive: true, force: true });
 
 console.log((failed === 0 ? '✅' : '❌') + ' idle-mode: ' + passed + ' passed, ' + failed + ' failed');

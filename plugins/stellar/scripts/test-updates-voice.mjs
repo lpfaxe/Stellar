@@ -28,7 +28,7 @@ try {
   // 1) 有 meta（sha 故意写错）→ 应可查，且提示有新提交
   writeInstalledMeta(dir, { version: '0.1.0', sha: 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef' });
   const withMeta = await inspectComponent({
-    id: 'voice-local', name: '语音包（本地）', dir, kind: 'auto', versionRepo: 'owner/voice-local',
+    id: 'surfvoice-local', name: '语音包（本地）', dir, kind: 'auto', versionRepo: 'Mieksido/surfvoicelocal',
   }, { fetch: true });
   console.log('withMeta:', JSON.stringify({ available: withMeta.available, status: withMeta.status, reason: withMeta.reason, update: withMeta.updateAvailable }));
   assert.equal(withMeta.available, true, '有 meta 时应可查');
@@ -38,7 +38,7 @@ try {
   // 2) 没有 meta → 仍可查（按版本号比对），不应报"读不到 package.json"
   fs.rmSync(path.join(dir, '.installed-meta.json'), { force: true });
   const noMeta = await inspectComponent({
-    id: 'voice-local', name: '语音包（本地）', dir, kind: 'auto', versionRepo: 'owner/voice-local',
+    id: 'surfvoice-local', name: '语音包（本地）', dir, kind: 'auto', versionRepo: 'Mieksido/surfvoicelocal',
   }, { fetch: true });
   console.log('noMeta:', JSON.stringify({ available: noMeta.available, status: noMeta.status, reason: noMeta.reason }));
   assert.equal(noMeta.available, true, '没有 meta 也应可查');
@@ -49,7 +49,7 @@ try {
   const empty = path.join(tmp, 'empty');
   fs.mkdirSync(empty, { recursive: true });
   const none = await inspectComponent({
-    id: 'voice-cloud', name: '语音包（云端）', dir: empty, kind: 'auto', versionRepo: 'owner/voice-cloud',
+    id: 'surfvoice-cloud', name: '语音包（云端）', dir: empty, kind: 'auto', versionRepo: 'Mieksido/surfvoicecloud',
   }, { fetch: true });
   console.log('empty:', JSON.stringify({ available: none.available, reason: none.reason }));
   assert.equal(none.available, false, '空目录应不可查');
@@ -60,7 +60,7 @@ try {
 
 // 语音包是离线运行时/模型/vendor 包，不得再进通用自动更新列表（否则 updateFromZip 必然失败）。
 const indexSource = fs.readFileSync(path.resolve('lib/index.js'), 'utf8');
-assert.ok(!/id: 'voice-local'/.test(indexSource), '语音包不得再登记为自动更新组件');
+assert.ok(!/id: 'surfvoice-local'/.test(indexSource), '语音包不得再登记为自动更新组件');
 const clientSource = fs.readFileSync(path.resolve('lib/client.js'), 'utf8');
 assert.ok(clientSource.includes('语音包不参与 Stellar 的「检查更新」'), '语音页必须说明手动重新导入');
 

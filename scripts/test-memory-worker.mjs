@@ -24,9 +24,9 @@ const base = Date.parse('2026-11-13T10:00:00+08:00');
 
 function add(role, text, at, extra = {}) {
   return db.append({
-    conversationKey: 'private:1000000003',
-    ownerId: '1000000003',
-    speakerId: role === 'self' ? '1000000002' : '1000000003',
+    conversationKey: 'private:2493502782',
+    ownerId: '2493502782',
+    speakerId: role === 'self' ? '2601728971' : '2493502782',
     speakerName: role === 'self' ? '' : '测试员A',
     role,
     kind: 'text',
@@ -47,7 +47,7 @@ test('双方交替的一段 → 建一个话题，标题取首条用户消息', 
   add('user', '对，就是那个', base + 120000);
   const res = worker.runSplit({});
   assert.equal(res.topics.length, 1);
-  const list = db.catalog({ ownerId: '1000000003' });
+  const list = db.catalog({ ownerId: '2493502782' });
   assert.equal(list.rows.length, 1);
   assert.ok(list.rows[0].title.includes('帮我看看'));
   const read = db.readTopic(list.rows[0].id, { full: true });
@@ -58,11 +58,11 @@ test('双方交替的一段 → 建一个话题，标题取首条用户消息', 
 test('单边独白（够长）→ 零碎记忆，不建话题', () => {
   const t2 = base + 3 * HOUR;
   for (let i = 0; i < 3; i += 1) add('user', '我就是随便说说今天天气不错外面太阳很大懒得动', t2 + i * 1000);
-  const before = db.catalog({ ownerId: '1000000003' }).rows.length;
+  const before = db.catalog({ ownerId: '2493502782' }).rows.length;
   const res = worker.runSplit({});
   assert.equal(res.topics.length, 0, '只有一方说话不能建话题');
   assert.equal(res.fragments, 1);
-  assert.equal(db.catalog({ ownerId: '1000000003' }).rows.length, before);
+  assert.equal(db.catalog({ ownerId: '2493502782' }).rows.length, before);
 });
 
 test('太短的单边段先 held，不会立刻丢', () => {
@@ -104,7 +104,7 @@ test('窗口清理只动 D-2，且不碰 important', async () => {
   add('user', '两天前的旧对话内容', D2);
   add('self', '两天前的回复内容', D2 + 60000);
   worker.runSplit({});
-  const all = db.catalog({ ownerId: '1000000003' });
+  const all = db.catalog({ ownerId: '2493502782' });
   const oldTopic = all.rows.find((t) => t.day_key === '2026-11-11');
   if (oldTopic) db.promoteTopic(oldTopic.id, { reason: 'manual' });
 
@@ -115,7 +115,7 @@ test('窗口清理只动 D-2，且不碰 important', async () => {
   assert.ok(trashFiles.length > 0, '删之前必须先导出');
   assert.ok(fs.readFileSync(path.join(root, 'trash', trashFiles[0]), 'utf8').trim().length > 0, '恢复副本不能是空的');
 
-  const after = db.catalog({ ownerId: '1000000003' });
+  const after = db.catalog({ ownerId: '2493502782' });
   assert.ok(after.rows.every((t) => t.day_key !== '2026-11-11' || t.tier === 'important'),
     'D-2 的日常话题要清掉，important 必须留着');
 });

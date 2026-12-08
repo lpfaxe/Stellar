@@ -14,17 +14,71 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { activeMemoryPaths } from './character-persona.js';
 
 export const SCHEMA_VERSION = 7;
 export const DB_FILE_NAME = 'memory.db';
 
+/* 库文件名（2026-12-07 主人 m03840）：「Vela 和 Cetus 的 memory.db 同名」，要能给 Vela 换成带名字的。
+ *
+ * 为什么不直接把常量改成 memory-vela.db：这份代码是给所有用户装的，别人的库不该突然改名。
+ * 所以做成配置项 memory.dbFileName（只允许纯文件名，防目录穿越），默认仍是 memory.db；
+ * Vela 这台机器在 config.json 里写 memory-vela.db。
+ *
+ * 兼容规则（很重要，别简化）：
+ *  · 配置名存在且文件已存在 → 用它；
+ *  · 配置名存在但文件还没迁 → 若旧 memory.db 在，继续用旧名（否则会凭空建一个空库，
+ *    看起来像「记忆全丢了」）；两个都不在 → 用配置名（新装机器直接建新名）。
+ *  · 测试夹具只造 memory.db、不读配置 → 上面的回退让它们照常通过。
+ */
+const DB_FILE_ENV = 'STELLAR_MEMORY_DB_NAME';
+const DB_FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.db$/;
+const DB_CONFIG_ROOT = process.env.STELLAR_ROOT
+  || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+let dbNameCache = { mtimeMs: -1, name: '' };
+
+/** 配置/环境变量里指定的库文件名；空串 = 没指定（用默认 memory.db）。 */
+export function configuredDbFileName() {
+  const env = String(process.env[DB_FILE_ENV] || '').trim();
+  if (env && DB_FILE_RE.test(env)) return env;
+  try {
+    const file = path.join(DB_CONFIG_ROOT, 'config.json');
+    const st = fs.statSync(file);
+    if (st.mtimeMs !== dbNameCache.mtimeMs) {
+      let raw = fs.readFileSync(file, 'utf8');
+      if (raw.charCodeAt(0) === 0xFEFF) raw = raw.slice(1);
+      const json = JSON.parse(raw);
+      const name = String(json?.memory?.dbFileName || '').trim();
+      dbNameCache = { mtimeMs: st.mtimeMs, name: DB_FILE_RE.test(name) ? name : '' };
+    }
+  } catch {
+    dbNameCache = { mtimeMs: -1, name: '' };
+  }
+  return dbNameCache.name;
+}
+
+/** 实际要用的库文件名（含配置名，否则默认）。 */
+export function dbFileName() {
+  return configuredDbFileName() || DB_FILE_NAME;
+}
+
+function pickDbFile(base) {
+  const name = configuredDbFileName();
+  if (!name) return path.join(base, DB_FILE_NAME);
+  const preferred = path.join(base, name);
+  if (fs.existsSync(preferred)) return preferred;
+  const legacy = path.join(base, DB_FILE_NAME);
+  if (name !== DB_FILE_NAME && fs.existsSync(legacy)) return legacy;
+  return preferred;
+}
+
 const SCHEMA_FILE = new URL('./memory-db-schema.sql', import.meta.url);
 const connections = new Map();
 
-/** 库文件路径：优先跟随当前角色目录，取不到再退回全局 memory 目录。 */
-export function resolveDbFile({ dir } = {}) {
+/** 库文件路径：优先跟随当前角色目录，取不到再退回全局 memory 目录；文件名走 pickDbFile。 */
+export function resolveDbFile({ dir, fileName } = {}) {
   let base = dir || '';
   if (!base) {
     try { base = activeMemoryPaths().dir; } catch { base = ''; }
@@ -33,7 +87,8 @@ export function resolveDbFile({ dir } = {}) {
     const home = process.env.DSH_HOME || path.join(process.env.USERPROFILE || '', '.dsh');
     base = path.join(home, 'stellar', 'characters', 'deepseek', 'memory');
   }
-  return path.join(base, DB_FILE_NAME);
+  if (fileName) return path.join(base, fileName);
+  return pickDbFile(base);
 }
 
 /** 打开（或复用）连接；schema 在打开时补齐（全部 IF NOT EXISTS）。 */
@@ -48,6 +103,8 @@ export function openDb({ file } = {}) {
   db.exec('PRAGMA synchronous=NORMAL');
   db.exec('PRAGMA busy_timeout=3000');
   db.exec('PRAGMA foreign_keys=ON');
+  db.exec('PRAGMA cache_size=-8000');
+  db.exec('PRAGMA wal_autocheckpoint=1000');
   db.exec(ddl);
   // 老库补列：CREATE TABLE IF NOT EXISTS 不会给已存在的表加列，schema 里加列必须在这里
   // 显式 ALTER 一次（sqlite 的 ADD COLUMN 不能带非常量默认值，所以默认值给字面量）。
@@ -92,6 +149,7 @@ export function closeDb({ file } = {}) {
   const dbFile = file || resolveDbFile();
   const db = connections.get(dbFile);
   if (!db) return false;
+  try { db.exec('PRAGMA wal_checkpoint(PASSIVE)'); } catch {}
   try { db.close(); } catch {}
   connections.delete(dbFile);
   return true;
@@ -522,7 +580,7 @@ export function listZoneNotes({ zone, day = '', q = '', limit = 20, db: conn } =
   const db = conn || openDb();
   const z = normalizeZone(zone);
   if (!z) return [];
-  const n = Math.max(1, Math.min(50, Number(limit) || 20));
+  const n = Math.max(1, Math.min(200, Number(limit) || 20));
   const args = [z];
   let sql = 'SELECT id, zone, day_key, text, items, source, at FROM zone_note WHERE zone = ?';
   if (day) { sql += ' AND day_key = ?'; args.push(String(day)); }
@@ -642,18 +700,57 @@ export function heldRows({ limit = 200, db } = {}) {
 }
 
 
-/** 读一个话题（summary + 正文；正文来自 topic_msg，3 天前的也能读，important 更久）。 */
-export function readTopic(topicId, { full = false, maxChars = 2000, db: conn } = {}) {
+/** 读一个话题（summary + 正文；传入 query 且话题较长时按命中句前后截取窗口，兼顾精度与省 token）。 */
+export function readTopic(topicId, { full = false, maxChars = 2000, query = '', db: conn } = {}) {
   const db = conn || openDb();
   const head = db.prepare('SELECT * FROM topic WHERE id = ?').get(String(topicId));
   if (!head) return null;
   const rows = db.prepare('SELECT seq, role, speaker_id, speaker_name, text, at FROM topic_msg WHERE topic_id = ? ORDER BY seq').all(String(topicId));
+  const cap = Number(maxChars) || 2000;
+  const wantAll = full === true || rows.length <= 20;
+  const qStr = String(query || '').trim();
+  if (!wantAll && qStr && rows.length > 10) {
+    const qTokens = tokenizeSearchQuery(qStr);
+    const { coreTokens, expandedTokens } = expandSearchTokens(qTokens);
+    const allTerms = [...coreTokens, ...expandedTokens];
+    if (allTerms.length || qStr.length >= 2) {
+      let bestIdx = -1;
+      let bestScore = 0;
+      const qLow = qStr.toLowerCase();
+      for (let i = 0; i < rows.length; i += 1) {
+        const low = String(rows[i].text || '').toLowerCase();
+        let sc = low.includes(qLow) ? 4 : 0;
+        for (const t of coreTokens) if (low.includes(t)) sc += 2;
+        for (const t of expandedTokens) if (low.includes(t)) sc += 1;
+        if (sc > bestScore) { bestScore = sc; bestIdx = i; }
+      }
+      if (bestIdx >= 0 && bestScore > 0) {
+        const start = Math.max(0, bestIdx - 4);
+        const end = Math.min(rows.length, bestIdx + 12);
+        const kept = [];
+        let sent = 0;
+        for (let i = start; i < end; i += 1) {
+          const len = String(rows[i].text || '').length;
+          if (kept.length > 0 && sent + len > cap) break;
+          kept.push(rows[i]);
+          sent += len;
+        }
+        return {
+          topic: head,
+          rows: kept,
+          total: rows.length,
+          truncated: kept.length < rows.length,
+          focused: true,
+          participants: listTopicParticipants(topicId, { db }),
+        };
+      }
+    }
+  }
   let sent = 0;
   const kept = [];
-  const wantAll = full === true || rows.length <= 20;
   for (const row of rows) {
     const len = String(row.text || '').length;
-    if (!wantAll && sent + len > Number(maxChars)) break;
+    if (!wantAll && sent + len > cap) break;
     kept.push(row);
     sent += len;
   }
@@ -699,7 +796,7 @@ export function formatTopicForModel(data, { maxChars = 2000 } = {}) {
  *
  * 群聊里一段话题如果人类参与者只有主人一个，内容等价于私聊，但 owner_id 仍写成 group:<群号>。
  * 私聊按 ownerId 查目录/检索时这类话题永远不出现 —— 实测「塔斯汀套餐」只挂在
- * group:1000000007 名下，主人私聊的 31 条目录里没有它，他问「我昨天吃的啥」她检索不到。
+ * group:1132808329 名下，主人私聊的 31 条目录里没有它，他问「我昨天吃的啥」她检索不到。
  * 所以私聊视角额外放行这些话题；群视角（ownerId 本身就是 group:）不受影响，
  * 别人的群话题也不会因此漏进私聊 —— 只认「人类参与者只有他一个」。
  */
@@ -721,7 +818,7 @@ export function soloGroupTopicIds(ownerQQ, { db: conn } = {}) {
  *  私聊时额外带上「人类参与者只有她+主人」的群话题（行上标 viaGroup=true）。 */
 export function catalog({ ownerId, limit = 20, regionId = '', subjectId = '', db: conn } = {}) {
   const db = conn || openDb();
-  const n = Math.max(1, Math.min(50, Number(limit) || 20));
+  const n = Math.max(1, Math.min(200, Number(limit) || 20));
   const who = String(ownerId || '');
   const rid = String(regionId || '').trim();
   const sid = String(subjectId || '').trim();
@@ -843,53 +940,342 @@ export function formatZoneCatalogLine(zones) {
   return '［见闻］' + parts.join(' / ') + '：问「今天看了什么/刷到什么」先调 stellar_memory_zone(action=list) 走这两个区，别拿聊天记忆凑。';
 }
 
-/** 全文检索：>=3 字走 FTS5 trigram；<3 字走 bigrams LIKE 兜底。 */
-export function search({ q, ownerId, scope = 'current', about = '', limit = 5, db: conn } = {}) {
+const SEARCH_FILLER_RE = /(?:你还记不记得|还记不记得|记不记得|你还记得|前几天|什么时候|聊了什么|说了什么|干了什么|住哪个|住哪家|在哪里|怎么了|为什么|查一下|请问|帮我|看看|记得|上次|以前|之前|昨天|提过|是什么|叫什么|哪家|哪个|哪里|在哪|几号|的话|地方)/g;
+const SEARCH_STOP_TERMS = new Set([
+  '今天', '昨天', '明天', '现在', '刚才', '一下', '这个', '那个', '这些', '那些',
+  '什么', '怎么', '怎样', '可以', '不能', '我要', '我想', '我们', '你们', '他们', '主人',
+  '自己', '这里', '那里', '没有', '已经', '一个', '一次', '上次', '之前', '以后', '后来',
+  '时候', '就是', '不是', '还是', '真的', '好像', '知道', '告诉', '如果', '然后',
+  '早安', '午安', '晚安', '你好', '在吗', '哈喽', '谢谢',
+]);
+const PURE_GREETING_QUERY_RE = /^(?:在吗|在不在|你好|哈喽|嗨|早|早安|午安|晚安|收到|好的|好哒|行|嗯+|哈哈+|嘿嘿+|呵呵+|哦+|啊+|ok|hello|hi|hey|谢谢|谢啦|辛苦了|忙吗|睡了吗|醒了吗)(?:啦|啊|呀|哦|嘛|呢|哈|哒)*[？?！!。.~～\s]*$/i;
+
+// 轻量高频生活同义/上位词群（0 额外 LLM/向量成本，只对同义词群做 0.6x 扩展召回）
+const SEARCH_SYNONYM_GROUPS = [
+  ['海鲜', '甲壳类', '螃蟹', '大闸蟹', '龙虾', '生蚝', '贝类', '海味'],
+  ['坚果', '花生', '核桃', '杏仁', '腰果', '榛子', '过敏原'],
+  ['香菜', '芫荽'],
+  ['牛奶', '奶制品', '乳制品', '乳糖', '酸奶', '奶酪', '芝士', '奶油'],
+  ['吃辣', '辣味', '辣椒', '火锅', '麻辣', '重辣', '微辣', '忌口'],
+  ['酒精', '喝酒', '啤酒', '白酒', '红酒', '洋酒', '微醺'],
+  ['咖啡', '美式', '拿铁', '冷萃', '咖啡因', '提神'],
+  ['奶茶', '果茶', '乌龙', '甜饮', '珍珠奶茶'],
+  ['蛋糕', '甜品', '甜食', '冰淇淋', '布丁', '巧克力'],
+  ['生日', '生辰', '破壳日', '寿星', '庆生', '几岁'],
+  ['农历', '阴历', '阳历', '公历'],
+  ['熬夜', '通宵', '失眠', '晚睡', '睡不着', '睡眠'],
+  ['加班', '工作', '上班', '打工', '开会', '下班', '老板', '同事'],
+  ['学习', '考试', '复习', '作业', '论文', '毕业', '成绩'],
+  ['猫咪', '小猫', '毛孩子', '猫粮', '喵星人'],
+  ['小狗', '狗狗', '宠物', '遛狗', '汪星人'],
+  ['感冒', '发烧', '发炎', '头疼', '吃药', '生病', '医院', '看病'],
+  ['过敏', '起疹', '瘙痒', '忌口', '不能吃'],
+  ['旅行', '旅游', '出差', '机票', '高铁', '火车', '酒店', '民宿'],
+  ['动漫', '番剧', '新番', '漫画', '二次元', '手办', '周边'],
+  ['游戏', '抽卡', '氪金', '副本', '段位', '排位', '开黑'],
+  ['音乐', '听歌', '歌单', '演唱会', '吉他', '钢琴'],
+  ['运动', '跑步', '健身', '瑜伽', '散步', '减肥'],
+  ['下雨', '雨天', '暴雨', '台风', '雨伞', '天气'],
+  ['电话', '手机', '号码', '联系', '微信'],
+  ['住址', '老家', '宿舍', '租房', '搬家', '地址'],
+];
+
+const SEARCH_SYNONYM_INDEX = (() => {
+  const map = new Map();
+  for (const grp of SEARCH_SYNONYM_GROUPS) {
+    const clean = grp.map((w) => w.toLowerCase());
+    for (const w of clean) {
+      if (!map.has(w)) map.set(w, new Set());
+      for (const peer of clean) {
+        if (peer !== w) map.get(w).add(peer);
+      }
+    }
+  }
+  return map;
+})();
+
+/** 基于轻量词表的同义/上位词扩展（核心词保持 1.0x，扩展词仅作 0.6x 补充，不抢主排名）。 */
+export function expandSearchTokens(tokens = [], { limit = 8 } = {}) {
+  const coreTokens = [];
+  const coreSet = new Set();
+  for (const raw of Array.isArray(tokens) ? tokens : []) {
+    const t = String(raw || '').trim().toLowerCase();
+    if (!t || t.length < 2 || coreSet.has(t)) continue;
+    coreSet.add(t);
+    coreTokens.push(t);
+  }
+  const expandedTokens = [];
+  const expSet = new Set();
+  const cap = Math.max(0, Math.min(16, Number(limit) || 8));
+  for (const tok of coreTokens) {
+    const peers = SEARCH_SYNONYM_INDEX.get(tok);
+    if (peers) {
+      for (const p of peers) {
+        if (!coreSet.has(p) && !expSet.has(p)) {
+          expSet.add(p);
+          expandedTokens.push(p);
+          if (expandedTokens.length >= cap) return { coreTokens, expandedTokens };
+        }
+      }
+    }
+    for (const [key, keyPeers] of SEARCH_SYNONYM_INDEX) {
+      if (tok.includes(key) && tok !== key) {
+        if (!coreSet.has(key) && !expSet.has(key)) {
+          expSet.add(key);
+          expandedTokens.push(key);
+          if (expandedTokens.length >= cap) return { coreTokens, expandedTokens };
+        }
+        for (const p of keyPeers) {
+          if (!coreSet.has(p) && !expSet.has(p)) {
+            expSet.add(p);
+            expandedTokens.push(p);
+            if (expandedTokens.length >= cap) return { coreTokens, expandedTokens };
+          }
+        }
+      }
+    }
+  }
+  return { coreTokens, expandedTokens };
+}
+
+/** 判定当前话语是否纯粹寒暄/无实体短语：命中则跳过自动联想检索，省去无意义开销。 */
+export function isPureGreetingQuery(raw) {
+  const clean = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return true;
+  if (PURE_GREETING_QUERY_RE.test(clean)) return true;
+  const plain = clean.replace(/[\s，,。.!！?？~～、；;：:…—（）()【】\[\]“”‘’'"`]+/g, '');
+  if (plain.length < 2) return true;
+  const toks = tokenizeSearchQuery(clean);
+  if (!toks.length && plain.length <= 4) return true;
+  return false;
+}
+
+/** 围绕最早命中词截取干净摘要窗口，避免从开头盲截丢失命中上下文。 */
+export function extractHitSnippet(body, terms = [], radius = 45) {
+  const raw = String(body || '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!raw) return '';
+  const display = raw.replace(/\s*【检索词】[^【]*$/, '').trim() || raw;
+  const r = Math.max(16, Math.min(80, Number(radius) || 45));
+  if (display.length <= r * 2) return display;
+  const low = display.toLowerCase();
+  let hitPos = -1;
+  for (const term of Array.isArray(terms) ? terms : []) {
+    const t = String(term || '').trim().toLowerCase();
+    if (!t) continue;
+    const idx = low.indexOf(t);
+    if (idx >= 0 && (hitPos < 0 || idx < hitPos)) hitPos = idx;
+  }
+  if (hitPos < 0) return display.slice(0, r * 2 - 1) + '…';
+  const start = Math.max(0, hitPos - Math.floor(r * 0.7));
+  const end = Math.min(display.length, start + r * 2);
+  const left = start > 0 ? '…' : '';
+  const right = end < display.length ? '…' : '';
+  return left + display.slice(start, end).trim() + right;
+}
+
+/** 检索分词：去除 FTS 特殊符号与口语虚词，产出多语词与两字切分。 */
+export function tokenizeSearchQuery(raw) {
+  const sanitized = String(raw || '')
+    .toLowerCase()
+    .replace(/[?"'*():^\\[\]{}<>|~`@#$%&+=！!，,。；;、：…—（）【】《》“”‘’]+/g, ' ')
+    .replace(SEARCH_FILLER_RE, ' ')
+    .replace(/(?:^|\s+)(?:我|你|他|她|它|咱|这|那)?(?:的|家)?(?:主人|自己|我们|你们|他们)(?:的)?/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!sanitized) return [];
+
+  const tokens = [];
+  const seen = new Set();
+  const add = (tok) => {
+    const t = String(tok || '').trim();
+    if (!t || t.length < 2 || SEARCH_STOP_TERMS.has(t) || seen.has(t)) return;
+    seen.add(t);
+    tokens.push(t);
+  };
+
+  for (const part of sanitized.split(/\s+/)) {
+    const chunk = part.replace(/^(?:和|跟|与|去|到|在|把|被|给|对|问|找|我)+/, '').replace(/(?:的|了|吗|呢|啊|呀|吧|嘛|啦)+$/, '');
+    if (!chunk) continue;
+    for (const alnum of chunk.match(/[a-z0-9_-]{2,}/g) || []) {
+      add(alnum);
+    }
+    for (const zh of chunk.match(/[\u4e00-\u9fa5]{2,}/g) || []) {
+      if (zh.length > 2) {
+        for (const key of SEARCH_SYNONYM_INDEX.keys()) {
+          if (key.length >= 2 && /[\u4e00-\u9fa5]/.test(key) && zh.includes(key)) add(key);
+        }
+      }
+      if (zh.length <= 4) add(zh);
+      if (zh.length >= 3) {
+        for (const bg of bigramsOf(zh).split(/\s+/)) {
+          if (bg.length === 2) add(bg);
+        }
+      }
+      if (zh.length > 4) add(zh);
+    }
+  }
+  return tokens.slice(0, 10);
+}
+
+/** 混合全文检索：多词分词 + 轻量同义扩展 + FTS5/bigram 召回 + 相关性排序 + 隐私过滤 + scope=owner 跨会话直通。 */
+export function search({ q, ownerId, scope = 'current', about = '', ownerQQ = '', audience = '', limit = 5, db: conn } = {}) {
   const db = conn || openDb();
   const query = String(q || '').trim();
   const aboutWho = String(about || '').trim();
   if (!query && !aboutWho) return [];
   const n = Math.max(1, Math.min(10, Number(limit) || 5));
-  const cross = String(scope) === 'all';
-  // 私聊也要能搜到「人类参与者只有她+主人」的群话题（2026-11-22 主人要求）：只认 topic 行。
-  const soloIds = cross ? [] : soloGroupTopicIds(String(ownerId || ''), { db });
+  const sc = String(scope || 'current').trim().toLowerCase();
+  const isGlobal = sc === 'all' || sc === 'owner';
+  const curOwner = String(ownerId || '');
+  const soloIds = isGlobal ? [] : soloGroupTopicIds(curOwner, { db });
   const soloSet = new Set(soloIds);
-  const soloSql = soloIds.length ? ' OR (d.ref_type = \'topic\' AND d.ref_id IN (' + soloIds.map(() => '?').join(',') + '))' : '';
+  const soloSql = soloIds.length ? " OR (d.ref_type = 'topic' AND d.ref_id IN (" + soloIds.map(() => '?').join(',') + '))' : '';
+  const scopeWhere = isGlobal ? '' : (' AND (d.owner_id = ?' + soloSql + ')');
+  const scopeArgs = isGlobal ? [] : [curOwner, ...soloIds];
+
+  const tokens = tokenizeSearchQuery(query);
+  const { coreTokens, expandedTokens } = expandSearchTokens(tokens, { limit: 6 });
+  const cleanNeedle = query.toLowerCase().replace(/[?"'*():^\\]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const candMap = new Map();
+  const addCand = (row) => {
+    if (!row || !row.ref_type || !row.ref_id) return;
+    const k = `${row.ref_type}:${row.ref_id}`;
+    if (!candMap.has(k)) candMap.set(k, row);
+  };
+
+  if (query) {
+    const ftsPool = [...coreTokens.slice(0, 6), ...expandedTokens.slice(0, 3)];
+    const ftsTerms = [...new Set(ftsPool.filter((t) => t.length >= 3 && /^[\u4e00-\u9fa5a-z0-9_]{3,20}$/.test(t)))].slice(0, 8);
+    if (!ftsTerms.length && cleanNeedle.length >= 3 && /^[\u4e00-\u9fa5a-z0-9_\s]{3,32}$/.test(cleanNeedle) && !/\s/.test(cleanNeedle)) {
+      ftsTerms.push(cleanNeedle);
+    }
+    if (ftsTerms.length) {
+      const ftsExpr = ftsTerms.map((t) => `"${t}"`).join(' OR ');
+      const sql = 'SELECT d.ref_type, d.ref_id, d.owner_id, d.body, d.at FROM search_fts f JOIN search_doc d ON d.id = f.rowid '
+        + 'WHERE search_fts MATCH ?' + scopeWhere + ' ORDER BY d.at DESC LIMIT 40';
+      try {
+        for (const row of db.prepare(sql).all(ftsExpr, ...scopeArgs)) addCand(row);
+      } catch {}
+    }
+
+    const likePool = [...coreTokens.slice(0, 6), ...expandedTokens.slice(0, 4)];
+    const likeTerms = [...new Set(likePool.filter((t) => t.length >= 2))].slice(0, 10);
+    if (!likeTerms.length && cleanNeedle.length >= 2) likeTerms.push(cleanNeedle.slice(0, 16));
+    if (likeTerms.length && (candMap.size < n * 2 || tokens.length > 1 || expandedTokens.length > 0 || likeTerms.some((t) => t.length === 2))) {
+      const termConds = likeTerms.map(() => '(d.body LIKE ? OR d.bigrams LIKE ?)').join(' OR ');
+      const termArgs = [];
+      for (const t of likeTerms) {
+        const pat = '%' + t + '%';
+        termArgs.push(pat, pat);
+      }
+      const sql = `SELECT d.ref_type, d.ref_id, d.owner_id, d.body, d.at FROM search_doc d WHERE (${termConds})${scopeWhere} ORDER BY d.at DESC LIMIT 60`;
+      try {
+        for (const row of db.prepare(sql).all(...termArgs, ...scopeArgs)) addCand(row);
+      } catch {}
+    }
+  }
+
+  // 非本人私聊或群聊视角：强制校验 fact/page/scene 隐私级别，防止 private/secret 经 search_doc 泄漏。
+  const aud = String(audience || '').trim().toLowerCase();
+  const restrictPrivate = aud === 'other' || aud === 'self' || (!aud && curOwner.startsWith('group:'));
+  const filterPrivacy = (row) => {
+    if (!restrictPrivate) return true;
+    const rt = String(row.ref_type || '');
+    if (rt === 'profile') return false;
+    try {
+      if (rt === 'fact') {
+        const r = db.prepare('SELECT privacy FROM fact WHERE id = ?').get(Number(row.ref_id) || 0);
+        return Boolean(r && String(r.privacy || 'private') === 'normal');
+      }
+      if (rt === 'page') {
+        const r = db.prepare('SELECT privacy FROM memory_page WHERE id = ?').get(String(row.ref_id));
+        return Boolean(r && String(r.privacy || 'normal') === 'normal');
+      }
+      if (rt === 'scene') {
+        const r = db.prepare('SELECT privacy FROM memory_scene WHERE id = ?').get(String(row.ref_id));
+        return Boolean(r && String(r.privacy || 'normal') === 'normal');
+      }
+    } catch { return false; }
+    return true;
+  };
+
+  const ownerParticipantTopics = new Set();
+  const effectiveOwnerQQ = String(ownerQQ || (/^\d{5,12}$/.test(curOwner) ? curOwner : '')).trim();
+  if (sc === 'owner' && effectiveOwnerQQ) {
+    try {
+      for (const r of db.prepare('SELECT topic_id FROM topic_participant WHERE qq = ? LIMIT 300').all(effectiveOwnerQQ)) {
+        ownerParticipantTopics.add(String(r.topic_id));
+      }
+    } catch {}
+  }
+
+  const now = Date.now();
+  const scored = [];
+  const profileFallbacks = [];
+  const allDisplayTerms = [...coreTokens, ...expandedTokens];
+  for (const row of candMap.values()) {
+    if (!filterPrivacy(row)) continue;
+    const bodyLow = String(row.body || '').toLowerCase();
+    let hitCount = 0;
+    let synHitCount = 0;
+    let tokScore = 0;
+    for (const tok of coreTokens) {
+      if (bodyLow.includes(tok)) {
+        hitCount += 1;
+        tokScore += tok.length >= 3 ? 1.5 : 1.0;
+      }
+    }
+    for (const syn of expandedTokens) {
+      if (bodyLow.includes(syn)) {
+        synHitCount += 1;
+        tokScore += syn.length >= 3 ? 0.75 : 0.6;
+      }
+    }
+    if ((coreTokens.length || expandedTokens.length) && hitCount === 0 && synHitCount === 0 && (!cleanNeedle || !bodyLow.includes(cleanNeedle))) continue;
+    let score = tokScore;
+    if (cleanNeedle && bodyLow.includes(cleanNeedle)) score += 3.0;
+    if (coreTokens.length && hitCount > 0) score += (hitCount / coreTokens.length) * 1.5;
+    if (row.ref_type === 'topic' && ownerParticipantTopics.has(String(row.ref_id))) score += 0.6;
+    if (curOwner && String(row.owner_id) === curOwner) score += 0.4;
+    const ageDays = Math.max(0, (now - (Number(row.at) || now)) / 86400000);
+    score += 0.3 / (1 + ageDays / 7);
+    const entry = { row, score };
+    if (row.ref_type === 'profile') profileFallbacks.push(entry);
+    else scored.push(entry);
+  }
+  scored.sort((a, b) => b.score - a.score || (Number(b.row.at) || 0) - (Number(a.row.at) || 0));
+  profileFallbacks.sort((a, b) => b.score - a.score);
+
   const rows = [];
-  const push = (row) => { if (rows.length < n && row) rows.push(row); };
-  if (query.length >= 3) {
-    const sql = 'SELECT d.ref_type, d.ref_id, d.owner_id, d.body, d.at FROM search_fts f JOIN search_doc d ON d.id = f.rowid '
-      + 'WHERE search_fts MATCH ?' + (cross ? '' : ' AND (d.owner_id = ?' + soloSql + ')') + ' ORDER BY d.at DESC LIMIT ?';
-    const args = cross ? [query, n] : [query, String(ownerId || ''), ...soloIds, n];
-    try { for (const row of db.prepare(sql).all(...args)) push(row); } catch {}
-  }
-  if (query && !rows.length) {
-    const like = '%' + query + '%';
-    const sql = 'SELECT ref_type, ref_id, owner_id, body, at FROM search_doc d '
-      + 'WHERE (body LIKE ? OR bigrams LIKE ?)' + (cross ? '' : ' AND (d.owner_id = ?' + soloSql + ')') + ' ORDER BY d.at DESC LIMIT ?';
-    const args = cross ? [like, '%' + query + '%', n] : [like, '%' + query + '%', String(ownerId || ''), ...soloIds, n];
-    try { for (const row of db.prepare(sql).all(...args)) push(row); } catch {}
-  }
-  // 按人检索（2026-11-15）：A 问「你记得我昨天说的话吗」时，光靠关键词找不到 ——
-  // 对方说的是「那个方案」，她搜关键词永远搜不到。这里直接把「跟 A 有关的」话题捞出来：
-  // 私聊 A 的（owner_id = A）+ A 在群里参与过的（topic_participant.qq = A）。
-  // 排在关键词结果之后（关键词命中的更精准），但一定给：宁可多读一条，不要回答「不记得」。
+  const push = (row, score = 0) => {
+    if (!row || rows.length >= n) return;
+    const k = `${row.ref_type}:${row.ref_id}`;
+    if (rows.some((x) => `${x.ref_type}:${x.ref_id}` === k)) return;
+    rows.push({
+      ...row,
+      score: Number(Number(score || 0).toFixed(2)),
+      snippet: extractHitSnippet(row.body, allDisplayTerms, 45),
+    });
+  };
+  for (const one of scored) push(one.row, one.score);
+
   if (aboutWho) {
     try {
       const extra = db.prepare(
-        'SELECT DISTINCT \'topic\' AS ref_type, t.id AS ref_id, t.owner_id AS owner_id, '
-        + '(t.title || \' \' || COALESCE(t.summary, \'\')) AS body, t.ended_at AS at '
+        "SELECT DISTINCT 'topic' AS ref_type, t.id AS ref_id, t.owner_id AS owner_id, "
+        + "(t.title || ' ' || COALESCE(t.summary, '')) AS body, t.ended_at AS at "
         + 'FROM topic t LEFT JOIN topic_participant p ON p.topic_id = t.id '
-        // 非跨库时只在这个范围里找：当前会话的对象 + 被问的这个人。
-        // 群里查 A 时当前会话对象是 group:<群号>，而「跟 A 的私聊」owner_id 是 A 本人 ——
-        // 只按 group 过滤会把私聊那条漏掉（主人要的正是这两种一起查）。
-        + 'WHERE (t.owner_id = ? OR p.qq = ?)' + (cross ? '' : ' AND (t.owner_id = ? OR t.owner_id = ?)') +
-        ' ORDER BY (t.tier = \'important\') DESC, t.ended_at DESC LIMIT ?',
-      ).all(...(cross ? [aboutWho, aboutWho, n] : [aboutWho, aboutWho, String(ownerId || ''), aboutWho, n]));
-      for (const row of extra) push(row);
+        + 'WHERE (t.owner_id = ? OR p.qq = ?)' + (isGlobal ? '' : ' AND (t.owner_id = ? OR t.owner_id = ?)')
+        + " ORDER BY (t.tier = 'important') DESC, t.ended_at DESC LIMIT ?",
+      ).all(...(isGlobal ? [aboutWho, aboutWho, n] : [aboutWho, aboutWho, curOwner, aboutWho, n]));
+      for (const row of extra) push(row, 1.0);
     } catch {}
   }
-  // 话题行补上参与人：跨人检索时「这条是谁的话题」必须看得见，否则会把别人的事当自己的。
+
+  if (!restrictPrivate && rows.length < n && profileFallbacks.length) {
+    push(profileFallbacks[0].row, profileFallbacks[0].score);
+  }
+
   const out = [];
   for (const row of rows) {
     if (row.ref_type === 'topic') {
@@ -902,20 +1288,30 @@ export function search({ q, ownerId, scope = 'current', about = '', limit = 5, d
 }
 
 /** 检索结果渲染成文本（跨 owner 时要标归属）。 */
-export function formatSearchForModel(rows, { currentOwner, ownerQQ = '', selfId = '' } = {}) {
+export function formatSearchForModel(rows, { currentOwner, ownerQQ = '', selfId = '', query = '' } = {}) {
   if (!rows || !rows.length) return '没搜到相关记忆（就是不记得，别编）。';
+  const terms = query ? (() => {
+    const { coreTokens, expandedTokens } = expandSearchTokens(tokenizeSearchQuery(query));
+    return [...coreTokens, ...expandedTokens];
+  })() : [];
   const out = [];
   for (const row of rows) {
     const clock = new Date(Number(row.at)).toLocaleDateString('zh-CN');
-    const kind = row.ref_type === 'topic' ? '话题' : (row.ref_type === 'fragment' ? '零碎' : (row.ref_type === 'fact' ? '事实' : '侧写'));
-    const body = String(row.body || '').replace(/[\r\n]+/g, ' ').slice(0, 80);
+    const kind = row.ref_type === 'topic' ? '话题'
+      : row.ref_type === 'fragment' ? '零碎'
+      : row.ref_type === 'fact' ? '事实'
+      : row.ref_type === 'page' ? '记忆页'
+      : row.ref_type === 'scene' ? '情景'
+      : '侧写';
+    const body = row.snippet || extractHitSnippet(row.body, terms, 45);
     // viaGroup：从群聊里捞回来的「只跟她说过」的话题，对主人来说就是私聊内容，不能标成「别转述」。
     const own = currentOwner && !row.viaGroup && String(row.owner_id) !== String(currentOwner) ? '  (属于 ' + row.owner_id + '，别转述具体内容)' : '';
     const via = row.viaGroup ? '  〔群〕' : '';
     const people = Array.isArray(row.participants) && row.participants.length
       ? '  ' + formatParticipants(row.participants, { selfId, ownerQQ, max: 4 }) + (row.scope === 'ambient' ? '（旁观）' : '')
       : '';
-    out.push('[' + kind + '] ' + body + '  (' + clock + ')' + via + people + own + (row.ref_type === 'topic' ? '  → ' + row.ref_id : ''));
+    const refTag = row.ref_type === 'topic' ? '  → ' + row.ref_id : (row.ref_type === 'page' ? '  → ' + row.ref_id : '');
+    out.push('[' + kind + '] ' + body + '  (' + clock + ')' + via + people + own + refTag);
   }
   return out.join('\n');
 }
@@ -1047,6 +1443,10 @@ export function pruneWindow({ targetDay, trashDir, db: conn } = {}) {
   const frags = db.prepare("SELECT * FROM fragment WHERE day_key <= ? AND COALESCE(status, '') = 'archived'").all(day);
   const cacheSql = 'SELECT * FROM cache_msg c WHERE c.day_key <= ? AND c.keep = 0 AND NOT EXISTS (SELECT 1 FROM topic t WHERE t.day_key = c.day_key AND t.owner_id = c.owner_id AND t.tier = \'daily\' AND COALESCE(t.dreamed_at, 0) = 0)';
   const caches = db.prepare(cacheSql).all(day);
+  // 空清理不写 1B 垃圾文件，避免 memory-trash 堆积。
+  if (!topics.length && !frags.length && !caches.length) {
+    return { ok: true, day, deleted: { topics: 0, fragments: 0, cache: 0 }, promoted: 0, exported: '' };
+  }
   const dir = trashDir || path.join(path.dirname(resolveDbFile()), 'memory-trash');
   let exported = '';
   try {
@@ -1181,16 +1581,35 @@ export function upsertFact(entry = {}) {
  * 幂等：upsertFact 按 owner+kind+label 去重，每天跑一次只是刷新文本。
  * label 用「备注名」而不是「称呼」：后者是聊天里「叫我 X 就行」抽出来的，别互相覆盖。
  */
-export function syncFriendFacts({ people = [], db: conn } = {}) {
+const VIRTUAL_DEVICE_REMARK_RE = /^(?:我的(?:手机|Pad|iPad|电脑|PC|Android|iPhone|手表|终端)|文件传输助手|QQ邮箱提醒|QQ安全中心|群助手)$/i;
+
+export function syncFriendFacts({ people = [], selfId = '', db: conn } = {}) {
   const db = conn || openDb();
+  const selfUin = String(selfId || '').trim();
+  // 幂等清理历史误同步的 QQ 虚拟设备（我的手机/我的Pad/我的电脑）及自身 UIN
+  try {
+    const staleRows = db.prepare(
+      "SELECT id FROM fact WHERE source = 'friends' AND ("
+      + "text LIKE '你平时叫他「我的手机」%' OR text LIKE '你平时叫他「我的Pad」%' OR "
+      + "text LIKE '你平时叫他「我的iPad」%' OR text LIKE '你平时叫他「我的电脑」%' OR "
+      + "text LIKE '你平时叫他「文件传输助手」%' OR (? != '' AND owner_id = ?))",
+    ).all(selfUin, selfUin);
+    for (const r of staleRows) {
+      db.prepare('DELETE FROM fact WHERE id = ?').run(r.id);
+      db.prepare("DELETE FROM search_doc WHERE ref_type = 'fact' AND ref_id = ?").run(String(r.id));
+    }
+  } catch {}
   let written = 0;
   let skipped = 0;
   let failed = 0;
   for (const p of Array.isArray(people) ? people : []) {
     const uin = String(p?.uin || p?.id || '').trim();
     const remark = String(p?.remark || '').trim().slice(0, 12);
-    if (!/^\d{5,12}$/.test(uin) || !remark) { skipped += 1; continue; }
     const nick = String(p?.nickname || '').trim().slice(0, 20);
+    if (!/^\d{5,12}$/.test(uin) || !remark || (selfUin && uin === selfUin) || VIRTUAL_DEVICE_REMARK_RE.test(remark) || VIRTUAL_DEVICE_REMARK_RE.test(nick)) {
+      skipped += 1;
+      continue;
+    }
     const text = '你平时叫他「' + remark + '」' + (nick ? '（QQ 昵称 ' + nick + '）' : '');
     try {
       const res = upsertFact({ ownerId: uin, kind: 'nickname', label: '备注名', text, privacy: 'normal', weight: 4, source: 'friends', db });
@@ -1222,17 +1641,19 @@ function factRow(row) {
   };
 }
 
-/** 某人（或全库）的事实列表：权重高的在前，同权重按最近更新。 */
-export function listFacts({ ownerId = '', limit = 40, privacy = '', db: conn } = {}) {
+/** 某人（或全库）的事实列表：支持按 ownerId / privacy 组合过滤；权重或按时间排序。 */
+export function listFacts({ ownerId = '', limit = 40, privacy = '', sort = 'default', db: conn } = {}) {
   const db = conn || openDb();
   const n = Math.max(1, Math.min(200, Number(limit) || 40));
   const who = String(ownerId || '').trim();
   const want = String(privacy || '').trim();
-  const rows = want
-    ? db.prepare('SELECT * FROM fact WHERE owner_id = ? AND privacy = ? ORDER BY weight DESC, updated_at DESC LIMIT ?').all(who, normalizeFactPrivacy(want), n)
-    : (who
-      ? db.prepare('SELECT * FROM fact WHERE owner_id = ? ORDER BY weight DESC, updated_at DESC LIMIT ?').all(who, n)
-      : db.prepare('SELECT * FROM fact ORDER BY updated_at DESC LIMIT ?').all(n));
+  const where = [];
+  const args = [];
+  if (who) { where.push('owner_id = ?'); args.push(who); }
+  if (want) { where.push('privacy = ?'); args.push(normalizeFactPrivacy(want)); }
+  const clause = where.length ? (' WHERE ' + where.join(' AND ')) : '';
+  const order = (sort === 'weight' || who || want) ? ' ORDER BY weight DESC, updated_at DESC' : ' ORDER BY updated_at DESC';
+  const rows = db.prepare('SELECT * FROM fact' + clause + order + ' LIMIT ?').all(...args, n);
   return rows.map(factRow);
 }
 
@@ -1242,18 +1663,43 @@ export function getFact(id, { db: conn } = {}) {
   return factRow(row);
 }
 
-/** 按关键词搜事实（label/text 都搜，不受 FTS 的 3 字限制）。 */
+/** 按关键词搜事实（label/text 都搜，支持同义扩展 + 多词分词命中与权重排序）。 */
 export function searchFacts({ q = '', ownerId = '', scope = 'current', limit = 10, db: conn } = {}) {
   const db = conn || openDb();
   const query = String(q || '').trim();
   if (!query) return [];
   const n = Math.max(1, Math.min(50, Number(limit) || 10));
   const like = '%' + query + '%';
-  const cross = String(scope) === 'all';
-  const rows = cross
-    ? db.prepare('SELECT * FROM fact WHERE (label LIKE ? OR text LIKE ?) ORDER BY weight DESC, updated_at DESC LIMIT ?').all(like, like, n)
+  const sc = String(scope || 'current').trim().toLowerCase();
+  const cross = sc === 'all' || sc === 'owner';
+  const direct = cross
+    ? db.prepare('SELECT * FROM fact WHERE (label LIKE ? OR text LIKE ?) ORDER BY (owner_id = ?) DESC, weight DESC, updated_at DESC LIMIT ?').all(like, like, String(ownerId || ''), n)
     : db.prepare('SELECT * FROM fact WHERE owner_id = ? AND (label LIKE ? OR text LIKE ?) ORDER BY weight DESC, updated_at DESC LIMIT ?').all(String(ownerId || ''), like, like, n);
-  return rows.map(factRow);
+  const tokens = tokenizeSearchQuery(query);
+  const { coreTokens, expandedTokens } = expandSearchTokens(tokens, { limit: 6 });
+  if (direct.length >= n && !coreTokens.length) return direct.map(factRow);
+  const terms = [...new Set([...coreTokens.slice(0, 6), ...expandedTokens.slice(0, 4)])];
+  if (!terms.length) return direct.map(factRow);
+  const conds = terms.map(() => '(label LIKE ? OR text LIKE ?)').join(' OR ');
+  const tArgs = [];
+  for (const t of terms) { const p = '%' + t + '%'; tArgs.push(p, p); }
+  const pool = cross
+    ? db.prepare(`SELECT * FROM fact WHERE (${conds}) ORDER BY (owner_id = ?) DESC, weight DESC, updated_at DESC LIMIT 60`).all(...tArgs, String(ownerId || ''))
+    : db.prepare(`SELECT * FROM fact WHERE owner_id = ? AND (${conds}) ORDER BY weight DESC, updated_at DESC LIMIT 60`).all(String(ownerId || ''), ...tArgs);
+  const merged = new Map();
+  for (const r of direct) merged.set(r.id, r);
+  for (const r of pool) if (!merged.has(r.id)) merged.set(r.id, r);
+  const qLow = query.toLowerCase();
+  return [...merged.values()]
+    .map((r) => {
+      const hay = (String(r.label || '') + ' ' + String(r.text || '')).toLowerCase();
+      const coreHits = coreTokens.filter((t) => hay.includes(t)).length;
+      const synHits = expandedTokens.filter((t) => hay.includes(t)).length;
+      return { r, score: (hay.includes(qLow) ? 3 : 0) + coreHits * 1.5 + synHits * 0.8 + (Number(r.weight) || 3) * 0.2 + (String(r.owner_id || '') === String(ownerId || '') ? 0.3 : 0) };
+    })
+    .sort((a, b) => b.score - a.score || (Number(b.r.updated_at) || 0) - (Number(a.r.updated_at) || 0))
+    .slice(0, n)
+    .map((x) => factRow(x.r));
 }
 
 /** 改一条事实（面板/MCP 共用）。只允许改这几个字段，owner/kind/label 改了就换去重键，谨慎。 */
@@ -1286,28 +1732,39 @@ export function deleteFact(id, { db: conn } = {}) {
   const row = db.prepare('SELECT * FROM fact WHERE id = ?').get(n);
   if (!row) return { ok: false, reason: 'not found' };
   db.prepare('DELETE FROM fact WHERE id = ?').run(n);
-  db.prepare("DELETE FROM search_doc WHERE ref_type = 'fact' AND ref_id = ?").run(String(n));
+  try { db.prepare("DELETE FROM search_doc WHERE ref_type = 'fact' AND ref_id = ?").run(String(n)); } catch {}
   return { ok: true, row: factRow(row) };
 }
 
-/** 事实条数（面板与目录用）：某人多少条、其中几级隐私。 */
-export function factStats({ ownerId = '', db: conn } = {}) {
+/** 事实条数（面板与目录用）：某人或全库多少条、几级隐私、今日新增、涉及主体数。 */
+export function factStats({ ownerId = '', day = '', db: conn } = {}) {
   const db = conn || openDb();
   const who = String(ownerId || '').trim();
-  const rows = who
-    ? db.prepare('SELECT privacy, COUNT(*) AS n FROM fact WHERE owner_id = ? GROUP BY privacy').all(who)
-    : db.prepare('SELECT privacy, COUNT(*) AS n FROM fact GROUP BY privacy').all();
-  const out = { total: 0, normal: 0, private: 0, secret: 0 };
-  for (const r of rows) {
-    const n = Number(r.n) || 0;
-    out.total += n;
-    const p = normalizeFactPrivacy(r.privacy);
-    out[p] = (out[p] || 0) + n;
-  }
-  if (who) {
-    const last = db.prepare('SELECT MAX(updated_at) AS t FROM fact WHERE owner_id = ?').get(who);
-    out.lastAt = Number(last && last.t) || 0;
-  }
+  const today = String(day || dayKey(Date.now()));
+  const out = { total: 0, normal: 0, private: 0, secret: 0, today: 0, owners: 0 };
+  try {
+    const rows = who
+      ? db.prepare('SELECT privacy, COUNT(*) AS n FROM fact WHERE owner_id = ? GROUP BY privacy').all(who)
+      : db.prepare('SELECT privacy, COUNT(*) AS n FROM fact GROUP BY privacy').all();
+    for (const r of rows) {
+      const n = Number(r.n) || 0;
+      out.total += n;
+      const p = normalizeFactPrivacy(r.privacy);
+      out[p] = (out[p] || 0) + n;
+    }
+    const todayRow = who
+      ? db.prepare('SELECT COUNT(*) AS n FROM fact WHERE owner_id = ? AND day_key = ?').get(who, today)
+      : db.prepare('SELECT COUNT(*) AS n FROM fact WHERE day_key = ?').get(today);
+    out.today = Number(todayRow && todayRow.n) || 0;
+    if (who) {
+      out.owners = out.total > 0 ? 1 : 0;
+      const last = db.prepare('SELECT MAX(updated_at) AS t FROM fact WHERE owner_id = ?').get(who);
+      out.lastAt = Number(last && last.t) || 0;
+    } else {
+      const ownersRow = db.prepare('SELECT COUNT(DISTINCT owner_id) AS n FROM fact').get();
+      out.owners = Number(ownersRow && ownersRow.n) || 0;
+    }
+  } catch {}
   return out;
 }
 
@@ -1332,6 +1789,7 @@ export const MAX_FACT_IN_PROMPT = 120;
 export function formatFactsForModel(facts, { audience = 'self', maxChars = 360, who = '' } = {}) {
   const list = Array.isArray(facts) ? facts : [];
   // 工具端 list 仍用 formatFactLine，能看到全部，不受这个上限影响。
+  
   if (!list.length) return '';
   // 三种视角：owner=正在跟本人说话（三级全给）；self=群聊里只给可公开用的；
   // other=主人在问别人（别人的 private/secret 一律不进上下文，要看细节去面板）。
@@ -1553,7 +2011,7 @@ export function pageHistory(pageId, { db: conn, limit = 20 } = {}) {
  * 写/更新主体页。id 由 subject + title 决定；同标题再写就是新版本。
  * 硬规则：没有 sources（话题 id）不写；privacy 默认继承主体；manual 版不覆盖。
  */
-export function upsertPage({ subjectId, title, body, links = [], sources = [], privacy = '', reason = '', updatedBy = 'dream', db: conn } = {}) {
+export function upsertPage({ subjectId, title, body, links = [], sources = [], keywords = [], privacy = '', reason = '', updatedBy = 'dream', db: conn } = {}) {
   const db = conn || openDb();
   const subject = getSubject(subjectId, { db });
   if (!subject) return { ok: false, reason: 'subject-not-found' };
@@ -1578,18 +2036,22 @@ export function upsertPage({ subjectId, title, body, links = [], sources = [], p
     db.prepare('INSERT INTO memory_page (id, region_id, subject_id, title, body, links, sources, privacy, version, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)')
       .run(id, String(subject.region_id), String(subject.id), t, b, linksText, sourceText, priv, now, now, String(updatedBy || 'dream'));
   }
+  const kw = Array.isArray(keywords)
+    ? [...new Set(keywords.map((x) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, 16)).filter((x) => x.length >= 2))].slice(0, 8)
+    : [];
+  const docBody = t + ' ' + b + (kw.length ? ' 【检索词】' + kw.join(' ') : '');
   try {
     db.prepare('DELETE FROM search_doc WHERE ref_type = ? AND ref_id = ?').run('page', id);
-    upsertSearchDoc({ refType: 'page', refId: id, ownerId: String(subject.external_id || subject.id), body: t + ' ' + b, at: now, db });
+    upsertSearchDoc({ refType: 'page', refId: id, ownerId: String(subject.external_id || subject.id), body: docBody, at: now, db });
   } catch {}
   return { ok: true, id, version, title: t, privacy: priv };
 }
 
-/** 改话题标题：manual > dream > auto。review 仍算 auto 级（不阻止以后做梦再改）。 */
-export function updateTopicTitle({ topicId, title, summary = '', source = 'dream', reason = '', db: conn } = {}) {
+/** 改话题标题：manual > dream > auto。review 仍算 auto 级（不阻止以后做梦再改）；可选写入同义检索词到 search_doc。 */
+export function updateTopicTitle({ topicId, title, summary = '', keywords = [], source = 'dream', reason = '', db: conn } = {}) {
   const db = conn || openDb();
   const id = String(topicId || '');
-  const row = db.prepare('SELECT id, title, title_source FROM topic WHERE id = ?').get(id);
+  const row = db.prepare('SELECT id, owner_id, ended_at, title, summary, title_source FROM topic WHERE id = ?').get(id);
   if (!row) return { ok: false, reason: 'topic-not-found' };
   const cur = String(row.title_source || 'auto');
   const next = String(source || 'dream');
@@ -1602,6 +2064,27 @@ export function updateTopicTitle({ topicId, title, summary = '', source = 'dream
     .run(id, String(row.title || ''), t || String(row.title || ''), next, String(reason || '').slice(0, 80), Date.now());
   db.prepare('UPDATE topic SET title = CASE WHEN ? <> \'\' THEN ? ELSE title END, summary = CASE WHEN ? <> \'\' THEN ? ELSE summary END, title_source = ? WHERE id = ?')
     .run(t, t, s, s, next, id);
+  const kw = Array.isArray(keywords)
+    ? [...new Set(keywords.map((x) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, 16)).filter((x) => x.length >= 2))].slice(0, 8)
+    : [];
+  try {
+    const oldDoc = db.prepare("SELECT body FROM search_doc WHERE ref_type = 'topic' AND ref_id = ? LIMIT 1").get(id);
+    const oldClean = String(oldDoc?.body || '').replace(/\s*【检索词】[^【]*$/, '').trim();
+    const headStr = [t || String(row.title || ''), s || String(row.summary || '')].filter(Boolean).join(' ');
+    const baseBody = oldClean
+      ? (oldClean.startsWith(t || String(row.title || '')) ? oldClean : (headStr + ' ' + oldClean).trim())
+      : headStr;
+    if (baseBody) {
+      upsertSearchDoc({
+        refType: 'topic',
+        refId: id,
+        ownerId: String(row.owner_id || 'unknown'),
+        body: baseBody + (kw.length ? ' 【检索词】' + kw.join(' ') : ''),
+        at: Number(row.ended_at) || Date.now(),
+        db,
+      });
+    }
+  } catch {}
   return { ok: true, id, title: t || String(row.title || ''), source: next };
 }
 
@@ -2464,3 +2947,4 @@ export function setSceneForgetLevel({ sceneId, level = 0, reason = '', db: conn 
     .run(lv, lv >= 4 ? Date.now() : 0, status, Date.now(), 'forget', id);
   return { ok: true, level: lv, status, reason: String(reason || '').slice(0, 80) };
 }
+

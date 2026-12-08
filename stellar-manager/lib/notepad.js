@@ -1,4 +1,4 @@
-/* 记事本只读面板：~/.dsh/stellar/notepad/index.json + notes/<file>。
+/* 记事本只读面板：~/ .dsh/stellar/notepad/index.json + notes/<file>。
  * 写入仍由她的工具负责，这里只列和读，避免控制台和工具两边各写一套格式。 */
 import fs from 'node:fs'
 import path from 'node:path'

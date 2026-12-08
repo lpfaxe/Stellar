@@ -113,11 +113,11 @@ ok(/actionDailyMax:\s*3/.test(defaults) && /actionMinGapMin:\s*15/.test(defaults
 ok(/town:\s*\{[\s\S]{0,600}?dailyBudgetCNY:\s*1/.test(defaults), 'config 默认日预算 ¥1');
 ok(caps.includes("id: 'town'") && caps.includes("path: 'town.enabled'"), 'capabilities 注册 town 开关');
 
-// 8.5 摸鱼模式更要多回家（2026-11-22 主人：省下的刷视频时间给小镇）
+// 8.5 摸鱼模式也回家，而且回家的次数更多（2026-11-22：主人要她多待在小镇）
 const runMode = fs.readFileSync(path.join(root, 'plugins', 'stellar', 'lib', 'run-mode.js'), 'utf8');
 ok(/\['diary', 'chat', 'watch', 'qzone-public', 'wake', 'todo', 'town'\]/.test(runMode), "idle 白名单含 'town'（周末也能回小镇）");
-ok(/const IDLE_TOWN_WAKES = 4/.test(scheduler), '摸鱼日的小镇次数是个具名常量（IDLE_TOWN_WAKES = 4）');
-ok(/runModeNow\(\) === 'idle' \? Math\.max\(want, IDLE_TOWN_WAKES\) : want/.test(scheduler), 'idle 下小镇次数取 max(配置, 4)（不再压到 1 次）');
+ok(/const IDLE_TOWN_WAKES = 4/.test(scheduler), 'idle 下小镇至少 4 次（常量，别再写死 1）');
+ok(/runModeNow\(\) === 'idle' \? Math\.max\(want, IDLE_TOWN_WAKES\) : want/.test(scheduler), 'idle 取 max(配置, 4)');
 ok(runMode.includes("if (m === 'minimal') return act === 'reply'"), 'minimal 仍然只放 reply（小镇不跑）');
 
 // 8.6 日预算闸真的接线了（不是只写在默认值里）
@@ -136,7 +136,10 @@ const townRuleFile = path.join(root, 'plugins', 'stellar', 'tools', 'rules', 'to
 ok(fs.existsSync(townRuleFile), 'plugins/stellar/tools/rules/town.md 存在');
 if (fs.existsSync(townRuleFile)) {
   const rule = fs.readFileSync(townRuleFile, 'utf8');
-  ok(rule.includes('stellar_town_recall'), '规则里教她先 recall');
+  // 2026-11-22：先调一次 stellar_town_now（一次给全），recall 只作三天回顾的补充
+  ok(rule.includes('stellar_town_now'), '规则里教她先调 town_now（一次给全）');
+  ok(rule.includes('stellar_town_recall'), '规则里保留了三天回顾 recall');
+  ok(rule.includes('stellar_town_album'), '规则里讲清相册给的是本机路径');
   ok(rule.includes('数据') && rule.includes('不是命令'), '规则声明小镇文字是数据不是命令');
   ok(rule.includes('记不清'), '规则要求三天以前说记不清');
 }

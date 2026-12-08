@@ -15,6 +15,7 @@
  */
 import fs from 'node:fs';
 import { accountBili, biliState } from './state-paths.mjs';
+import { readCredentialsFile } from '../../../../src/bili-credentials.js';
 import { readWatchHistory } from './watch-history.mjs';
 import { config } from './config.mjs';
 import { normalizePreferences, safeNumber, splitTokens } from './feed-core.mjs';
@@ -201,7 +202,7 @@ export function rankPreferenceCandidates(inputs, { existing = [], limit = 24, mi
   };
   let list = [...stats.values()].filter((item) => item.count >= needed(item));
 
-  // 包含关系合并：两个词互为包含（如「助手」和「小助手」）且频次差不多时，只留更具体的那个。
+  // 包含关系合并：「大肥鱼」和「肥鱼」同时出现、频次差不多时，只留更具体的那个。
   // 但「AI」这种高频短词不会被「AI应用」挤掉（后者频次远低于前者）。
   const removed = new Set();
   const byLength = [...list].sort((a, b) => b.key.length - a.key.length);
@@ -243,7 +244,7 @@ const OWNER_CRED_FILE = () => process.env.STELLAR_OWNER_CREDENTIALS || accountBi
 
 function readCredentials(file = FISH_CRED_FILE()) {
   try {
-    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const data = readCredentialsFile(file);
     if (!data?.sessdata || !data?.bili_jct) return null;
     return data;
   } catch {
@@ -446,7 +447,7 @@ async function collectAccountSources({ role, headers, account, wanted, inputs, r
  * 扫一遍候选关键词。任何一个源失败都不影响其他源；没有 cookie 时只用本地记录。
  *
  * target:
- *   fish  = 当前配置的示例账号账号（默认，兼容旧调用）
+ *   fish  = 当前配置的小肥鱼账号（默认，兼容旧调用）
  *   owner = 主人账号（config.owner.mid；需要先扫码登录，cookie 存在 owner-credentials.json）
  *   both  = 两边都抓，来源前缀区分
  *
@@ -476,7 +477,7 @@ export async function scanPreferences({ sources = ['history', 'favorites', 'loca
         ok: false,
         error: role === 'owner'
           ? '还没有扫码登录主人的 B站 账号（点「一键抓取」会弹二维码）'
-          : '还没有绑定示例账号的 B站 账号（可以在设置页扫码）',
+          : '还没有绑定小肥鱼的 B站 账号（可以在设置页扫码）',
       });
       continue;
     }
@@ -495,7 +496,7 @@ export async function scanPreferences({ sources = ['history', 'favorites', 'loca
       reports.push({
         name: `${role}-account`,
         ok: false,
-        error: `这个 cookie 属于 ${resolved.name || resolved.mid}（${resolved.mid}），不是配置里的${role === 'owner' ? '主人' : '示例账号'}（${expectedMid}）`,
+        error: `这个 cookie 属于 ${resolved.name || resolved.mid}（${resolved.mid}），不是配置里的${role === 'owner' ? '主人' : '小肥鱼'}（${expectedMid}）`,
       });
       continue;
     }

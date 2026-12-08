@@ -88,4 +88,25 @@ function run(root, extra = []) {
   fs.rmSync(root, { recursive: true, force: true });
 }
 
-console.log('文档锚点门禁：5 组断言通过（干净通过 / 行号锚点 strict 拦 / 越界拦 / 失效代码路径拦 / 白名单豁免）');
+// 6) 归档兼容：docs/cases/YYYY-MM-*.md → docs/cases/archive/YYYY-MM/；scripts/*.mjs → scripts/legacy/
+{
+  const okRoot = makeRoot({
+    'docs/cases/archive/2026-10/2026-10-demo.md': '# archived case\n',
+    'scripts/legacy/old-job.mjs': 'console.log(1);\n',
+    'docs/x.md': '见 docs/cases/2026-10-demo.md 与 scripts/old-job.mjs。\n'
+  });
+  const okRes = run(okRoot, ['--strict']);
+  assert.equal(okRes.code, 0, '已归档的 case 与 legacy 脚本应当解析通过：' + okRes.out);
+  fs.rmSync(okRoot, { recursive: true, force: true });
+
+  const badRoot = makeRoot({
+    'docs/cases/archive/2026-10/2026-10-demo.md': '# archived case\n',
+    'docs/bad.md': '见 docs/cases/2026-10-missing.md。\n'
+  });
+  const badRes = run(badRoot, ['--strict']);
+  assert.equal(badRes.code, 1, '不存在的归档 case 仍应在 strict 下失败');
+  assert.match(badRes.out, /2026-10-missing\.md/);
+  fs.rmSync(badRoot, { recursive: true, force: true });
+}
+
+console.log('文档锚点门禁：6 组断言通过（干净通过 / 行号锚点 strict 拦 / 越界拦 / 失效代码路径拦 / 白名单豁免 / 归档兼容）');

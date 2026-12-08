@@ -24,8 +24,8 @@ const {
 const db = openDb({});
 const NOW = Date.now();
 const DAY = dayKey(NOW);
-const OWNER = '1000000007';
-const OTHER = '1000000027';
+const OWNER = '3025145051';
+const OTHER = '3909220047';
 
 const rows = (owner, text) => [
   { id: 1, conversation_key: 'private:' + owner, owner_id: owner, speaker_id: owner, speaker_name: '主人', role: 'user', kind: 'text', text, at: NOW - 60000, day_key: DAY },

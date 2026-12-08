@@ -29,6 +29,7 @@ import { capabilityEnabled } from './capabilities.js';
 import { addTodo, listTodos, getTodo, updateTodo, parseDueAt, formatTodo } from './todos.js';
 import { createQuestion } from './owner-questions.js';
 import { serializeModelData } from './qq-model-view.js';
+import { nowInfo } from './time-format.js';
 import { EMOTION_LABELS } from './sticker-semantics.js';
 import { cabinetDir, saveToCabinet, humanBytes, listCabinetNames, CABINET_MAX_BYTES } from './file-cabinet.js';
 import { panelLinkText, panelPort } from './panel-link.js';
@@ -372,6 +373,7 @@ const TOOL_CONFIG_FLAGS = {
   qq_set_wake_config: 'setWakeConfig',
   qq_send_message: 'sendMessage',
   qq_send_image: 'sendImage',
+  qq_send_voice: 'sendVoice',
   qq_wait_for_messages: 'waitMessages',
   qq_report_feedback: 'feedback',
   qq_get_my_recent_messages: 'getMyRecent',
@@ -583,7 +585,7 @@ server.tool(
   '查看当前二代仿真模式的提示词/角色/推荐值/可用工具/当前唤醒配置（只读）。',
   {
     key: z.string().describe('会话 key，格式 group:群号 或 private:QQ号'),
-    token: z.string().describe('会话令牌（见唤醒提示中的【会话令牌】）'),
+    token: z.string().optional().describe('会话令牌（见唤醒提示中的【会话令牌】）；实在没有可不传，桥接会在该会话正在唤醒回合时按 key 兜底'),
     mode: z.enum(['tone', 'full']).optional().describe('默认群聊 tone（只语气/场景/日常），私聊 full；需要完整核心时显式传 full'),
     sections: z.array(z.enum(['role', 'wake', 'memory', 'stickers', 'slang', 'closure', 'voices'])).optional().describe('默认 role/wake/memory；需要表情/黑话/收尾/语音库时显式加'),
   },
@@ -592,7 +594,7 @@ server.tool(
       const q = new URLSearchParams({ key });
       if (mode) q.set('mode', mode);
       if (Array.isArray(sections) && sections.length) q.set('sections', sections.join(','));
-      const data = await agentApi(`/api/socialV2/prompt?${q}`, { headers: { 'x-agent-token': token } });
+      const data = await agentApi(`/api/socialV2/prompt?${q}`, token ? { headers: { 'x-agent-token': token } } : {});
       return { content: [{ type: 'text', text: serializeModelData(data) }] };
     } catch (error) {
       return { content: [{ type: 'text', text: `获取提示词失败：${error?.message ?? error}` }], isError: true };
@@ -605,7 +607,7 @@ server.tool(
   '一次读取会话上下文：未读 + 最近 + 会话状态 + 活跃成员。默认只返回最近少量摘要，带 truncated/refs；需要精确正文再用 qq_get_message_detail。避免连续调用 unread/recent/social/activeMembers。',
   {
     key: z.string().describe('会话 key，格式 group:群号 或 private:QQ号'),
-    token: z.string().describe('会话令牌（见唤醒提示中的【会话令牌】）'),
+    token: z.string().optional().describe('会话令牌（见唤醒提示中的【会话令牌】）；实在没有可不传，桥接会在该会话正在唤醒回合时按 key 兜底'),
     include: z.array(z.enum(['unread', 'recent', 'social', 'activeMembers'])).optional().describe('默认四类都取；只取需要的可减少结果'),
     unreadLimit: z.number().int().min(1).max(100).optional().describe('未读最多返回条数，默认 12'),
     recentLimit: z.number().int().min(1).max(100).optional().describe('最近消息最多返回条数，默认 10'),
@@ -620,7 +622,7 @@ server.tool(
       if (recentLimit) q.set('recentLimit', String(recentLimit));
       if (afterSeq) q.set('afterSeq', String(afterSeq));
       if (textChars) q.set('textChars', String(textChars));
-      const data = await agentApi('/api/socialV2/snapshot?' + q.toString(), { headers: { 'x-agent-token': token } });
+      const data = await agentApi('/api/socialV2/snapshot?' + q.toString(), token ? { headers: { 'x-agent-token': token } } : {});
       return { content: [{ type: 'text', text: serializeModelData(data) }] };
     } catch (error) {
       return { content: [{ type: 'text', text: '获取上下文快照失败：' + String(error?.message ?? error) }], isError: true };
@@ -827,6 +829,31 @@ if (cfg.socialV2?.tools?.sendImage !== false) {
     }
   );
 }
+if (cfg.socialV2?.tools?.sendVoice !== false) {
+  server.tool(
+    'qq_send_voice',
+    '在聊天里发一条 QQ 语音（把 text 念出来，语音旁边会补一条同样文字的记录）。只在主人明确要听声音、或一句话更适合说出来时用；一次不超过 120 字（约 28 秒），别每条都发，别把路径/密钥/长段落念出来。失败就改用 qq_send_message 回文字，不要重试同一条。',
+    {
+      key: z.string().describe('会话 key，格式 group:群号 或 private:QQ号'),
+      token: z.string().describe('会话令牌（见唤醒提示中的【会话令牌】）'),
+      text: z.string().describe('要念出来的话，不超过 120 字；只写要说的话，不要写路径或说明'),
+      replyToMessageId: z.union([z.number(), z.string()]).optional().describe('要引用/回复的消息 id（非零整数，可为负数，可选）')
+    },
+    async ({ key, token, text, replyToMessageId }) => {
+      try {
+        const data = await agentApi('/api/socialV2/send-voice', {
+          method: 'POST',
+          body: JSON.stringify({ key, text, replyToMessageId: replyToMessageId ?? null }),
+          headers: { 'x-agent-token': token },
+          timeoutMs: 180000
+        });
+        return { content: [{ type: 'text', text: serializeModelData(data) }] };
+      } catch (error) {
+        return { content: [{ type: 'text', text: '发送语音失败：' + (error?.message ?? error) + '——这条改用 qq_send_message 回文字，不要重试同一条。' }], isError: true };
+      }
+    }
+  );
+}
 if (cfg.socialV2?.tools?.sendPoke !== false) {
   server.tool(
     'qq_send_poke',
@@ -853,11 +880,23 @@ if (cfg.socialV2?.tools?.sendPoke !== false) {
 }
 
 server.tool(
+  'qq_now',
+  '只读时钟：返回现在几点。没有参数。结果里有本地时间（北京时间）、日期、星期、昨天/前天是几号、UTC 偏移。拿不准「现在」或用户问几点/今天几号/星期几时用它；它只读，不发消息也不花钱。',
+  {},
+  async () => {
+    try {
+      return { content: [{ type: 'text', text: serializeModelData(nowInfo()) }] };
+    } catch (error) {
+      return { content: [{ type: 'text', text: '读取时间失败：' + String(error?.message ?? error) }], isError: true };
+    }
+  }
+);
+server.tool(
   'qq_wait_for_messages',
   '等待分两种用途。首答前已读消息、只想确认有没有补充：用 purpose="reply"，按最后来信时间补足 quietMs 静默，已安静足够就立即返回；读取/思考时新到的消息（含本轮开始后、调用前到的）也会返回，新消息重算静默。timeoutMs 是最长预算，不要求等满；预算到但 quiet=false 不代表对方已说完。此用途绝不代替沉睡前观察。等对方继续说、等回复或睡前观察：用默认 purpose="messages"；已有本轮没看过的消息会立即返回，没有才等新消息，收到后才按 quietMs 等静默，没有新消息会等到 timeoutMs，单传 quietMs 不会缩短总等待。静默下限由后台配置，默认 10000ms。直接看 newMessages、unreadCount 和 readThroughSeq，返回消息无需重复查询；仍有未展示未读才补读。决定潜水/收尾时才用默认用途加 timeoutMs=300000 完成沉睡前观察，不能把 5 分钟观察放在首答之前；短等待不能代替。全程无人说话返回 preSleepWaitSatisfied=true；观察期间来了新消息返回 preSleepWaitObserved=true，读后不需参与可收尾，参与回复则下次收尾重新观察。preSleepWaitRemainingMs 仅供准备收尾时参考。积压消息按配置有界交付（默认最多 20 条/4000 字）；超出部分用 foldedCount/foldedPreview 标记，不要要求一次性倒出全部历史。',
   {
     key: z.string().describe('会话 key，格式 group:群号 或 private:QQ号'),
-    token: z.string().describe('会话令牌（见唤醒提示中的【会话令牌】）'),
+    token: z.string().optional().describe('会话令牌（见唤醒提示中的【会话令牌】）；实在没有可不传，桥接会在该会话正在唤醒回合时按 key 兜底'),
     purpose: z.enum(['messages', 'reply']).optional().describe('默认 messages：等新消息/回复/睡前观察；reply：回复前短静默，计入最后来信后已过去的时间，绝不授予睡前观察资格'),
     timeoutMs: z.number().optional().describe('等待预算毫秒数，默认 30000、最大 600000；reply 达到静默即返回，不必等满；沉睡前观察用 messages 并传 300000'),
     minNewMessages: z.number().optional().describe('仅 messages 用途：至少等到多少条新消息才进入静默窗口，默认 1；reply 用途会忽略它'),
@@ -870,10 +909,12 @@ server.tool(
       const data = await agentApiLongPoll('/api/socialV2/wait', {
         method: 'POST',
         body: JSON.stringify({ key, purpose, timeoutMs, minNewMessages, quietMs }),
-        headers: { 'x-agent-token': token },
+        ...(token ? { headers: { 'x-agent-token': token } } : {}),
         timeoutMs: Math.min(725000, (Number(timeoutMs) || 30000) + Math.max(Number(quietMs) || 0, 10000) + 20000)
       });
-      return { content: [{ type: 'text', text: serializeModelData(data) }] };
+      // 2026-12-08：长等待结束把「现在」带回来 —— 等了 5 分钟，时间必须刷新。
+      const withNow = data && typeof data === 'object' ? { ...data, now: nowInfo() } : data;
+      return { content: [{ type: 'text', text: serializeModelData(withNow) }] };
     } catch (error) {
       return { content: [{ type: 'text', text: `等待失败：${error?.message ?? error}` }], isError: true };
     }
@@ -1481,7 +1522,7 @@ function runLocalScript(args, { timeoutMs = 240000 } = {}) {
 
 async function ownerOnlyError(key, token = '') {
   const owner = String(getConfig().ownerQQ ?? '').trim();
-  if (!owner) return '未配置 ownerQQ，无法确认主人身份，已拒绝。\n下一步：先在 config.json 的 admin.qq 填写主人 QQ，再重启 DSH。';
+  if (!owner) return '未配置 ownerQQ（管理员 QQ），无法确认主人身份：这个工具只有主人本人能用，这次没有执行。下一步：在 config.json 或控制台「访问与安全」页填上管理员 QQ 后重试。';
   if (!(await isOwnerRequest(key, token))) {
     // 失败必须可行动（AGENTS.md §1.7）：说清「为什么被拒」和「下一步怎么做」。
     // 不提令牌内容、不提具体会话，避免把身份信息带回群聊。
@@ -1775,7 +1816,7 @@ async function submitApproval({ key, action, args, summary }) {
 async function approvalGate({ key, token = '', action, args, summary, deniedMessage }) {
   const owner = String(getConfig().ownerQQ ?? '').trim();
   if (!owner) {
-    return { content: [{ type: 'text', text: deniedMessage || '未配置 ownerQQ，无法确认主人身份，已拒绝' }], isError: true };
+    return { content: [{ type: 'text', text: deniedMessage || '未配置 ownerQQ（管理员 QQ），无法确认主人身份：这个工具只有主人本人能用，这次没有执行。下一步：在 config.json 或控制台「访问与安全」页填上管理员 QQ 后重试。' }], isError: true };
   }
   // 身份只认令牌（理由见 isOwnerRequest 上方的注释）。没有令牌 = 不是主人 → 走审批。
   if (await isOwnerRequest(key, token)) return null;
@@ -3554,9 +3595,10 @@ server.tool(
     token: z.string().optional().describe('会话令牌（唤醒提示/调度提示里【会话令牌】那一行的值原样传入；没有就不传）'),
     topicId: z.string().describe('话题 id，形如 tp_20261113_0007'),
     full: z.boolean().optional().describe('true = 一定要完整对话；不填时超过 20 条只给摘要'),
-    chars: z.number().optional().describe('最多返回多少字（默认 2000，上限 4000）')
+    chars: z.number().optional().describe('最多返回多少字（默认 2000，上限 4000）'),
+    query: z.string().optional().describe('可选关键词：长话题时优先定位并截取命中句前后对话窗口，省 token')
   },
-  async ({ key, token, topicId, full, chars }) => {
+  async ({ key, token, topicId, full, chars, query }) => {
     try {
       const access = await memoryAccess(key, token, '');
       if (!access.ok) return { content: [{ type: 'text', text: access.text }], isError: true };
@@ -3564,7 +3606,7 @@ server.tool(
       if (!wantId) return { content: [{ type: 'text', text: '要给 topicId（形如 tp_20261113_0007），可以先调 stellar_memory_catalog 看目录' }], isError: true };
       const keep = Math.min(4000, Math.max(200, Number(chars) || 2000));
       const mod = await memoryDbModule();
-      const data = mod.readTopic(wantId, { full: full === true, maxChars: keep });
+      const data = mod.readTopic(wantId, { full: full === true, maxChars: keep, query: String(query || '').trim() });
       // 话题归属必须核对：否则非主人拿到 id 就能读别人的整段对话（id 是顺序号，很好猜）。
       const topicOwner = String(data?.topic?.owner_id ?? '');
       // 群会话的 access.owner 就是 group:<群号>，本群话题（含她旁观到的）都允许读；
@@ -3631,13 +3673,13 @@ server.tool(
 
 server.tool(
   'stellar_memory_search',
-  '在记忆库里搜关键词：命中话题标题/摘要、零碎记忆、侧写，按时间从新到旧。3 字以上走全文索引，2 字走模糊匹配。搜不到就是不记得，别编。',
+  '在记忆库里搜关键词：命中话题标题/摘要、零碎记忆、事实、侧写，按相关性与时间排序。3 字以上走全文索引，2 字及多词自动分词模糊匹配。搜不到就是不记得，别编。',
   {
     key: z.string().describe('当前会话 key，必须形如 private:<主人QQ>'),
     token: z.string().optional().describe('会话令牌（唤醒提示/调度提示里【会话令牌】那一行的值原样传入；没有就不传）'),
     q: z.string().describe('关键词（尽量给具体名词，如「绝区零」「抽卡」「生日」）'),
     ownerId: z.string().optional().describe('只在这个对象名下搜：数字QQ / group:<群号>；不填就是当前会话的对方'),
-    scope: z.string().optional().describe('current=只搜当前对象（默认）；all=跨所有对象搜（结果会标归属）'),
+    scope: z.string().optional().describe('current=只搜当前对象（默认）；owner/all=主人跨会话与群内参与话题联合检索'),
     about: z.string().optional().describe('按人搜：给这个人的 QQ，会同时搜「他跟我的私聊话题」和「他在群里参与过的话题」。群里被问「你记得我昨天说的吗」就用它'),
     limit: z.number().optional().describe('返回几条（默认 5，上限 10）')
   },
@@ -3645,9 +3687,10 @@ server.tool(
     try {
       const query = String(q ?? '').trim();
       if (query.length < 2) return { content: [{ type: 'text', text: '关键词至少 2 个字' }], isError: true };
-      const wantAll = String(scope ?? '').trim() === 'all';
+      const rawScope = String(scope ?? '').trim().toLowerCase();
+      const wantAll = rawScope === 'all' || rawScope === 'owner';
       const access = await memoryAccess(key, token, ownerId);
-      // 跨人搜只有主人能做：非主人 scope=all 会把别人说过的话一起端出来。
+      // 跨人搜只有主人能做：非主人 scope=all/owner 会把别人说过的话一起端出来。
       if (!access.ok) return { content: [{ type: 'text', text: access.text }], isError: true };
       if (wantAll && !access.actor.isOwner) {
         return { content: [{ type: 'text', text: '只有主人可以跨对象搜记忆。你可以搜自己的（不加 scope）。' }], isError: true };
@@ -3657,23 +3700,47 @@ server.tool(
       if (aboutWho && !access.actor.isOwner && aboutWho !== access.actor.ownerId) {
         return { content: [{ type: 'text', text: '只有主人可以按别人的号查记忆。要查就说你自己的号。' }], isError: true };
       }
-      const owner = wantAll ? '' : access.owner;
+      const ownerQQ = String(getConfig().ownerQQ ?? '').trim();
+      const owner = rawScope === 'all' ? '' : access.owner;
+      const inGroupContext = String(access.actor.actorKey || key || '').startsWith('group:');
+      const searchAudience = (access.actor.isOwner && !inGroupContext && access.audience === 'owner') ? 'owner' : 'other';
       const mod = await memoryDbModule();
+      const effScope = rawScope === 'owner' ? 'owner' : (rawScope === 'all' ? 'all' : 'current');
       const rows = mod.search({
         q: query,
         ownerId: owner,
-        scope: String(scope ?? '').trim() === 'all' ? 'all' : 'current',
+        scope: effScope,
         about: aboutWho,
+        ownerQQ,
+        audience: searchAudience,
         limit: Math.max(1, Math.min(10, Number(limit) || 5)),
       });
-      // 参与人里要标出「她」和「主人」：群里同名的人多，只给名字分不清谁是谁。
-      const text = mod.formatSearchForModel(rows, {
-        currentOwner: owner,
-        ownerQQ: String(getConfig().ownerQQ ?? ''),
-        // 她自己那一行靠 role='self' 标「她」，不用知道自己的号（MCP 侧拿不到）。
-        selfId: '',
-      });
-      return { content: [{ type: 'text', text }] };
+      // 合并 searchFacts 直搜（补全未被 search_doc 权重推到最前的高精度事实，仍严格按 searchAudience 隔离隐私）
+      const factRows = typeof mod.searchFacts === 'function'
+        ? mod.searchFacts({ q: query, ownerId: owner, scope: effScope, limit: 4 })
+            .filter((f) => searchAudience === 'owner' || String(f.privacy || 'private') === 'normal')
+        : [];
+      const seenFactIds = new Set(
+        (Array.isArray(rows) ? rows : []).filter((r) => r.ref_type === 'fact').map((r) => String(r.ref_id)),
+      );
+      const extraFacts = factRows.filter((f) => !seenFactIds.has(String(f.id))).slice(0, 3);
+      const text = rows.length
+        ? mod.formatSearchForModel(rows, {
+            currentOwner: owner,
+            ownerQQ,
+            // 她自己那一行靠 role='self' 标「她」，不用知道自己的号（MCP 侧拿不到）。
+            selfId: '',
+            query,
+          })
+        : '';
+      const factPrefix = extraFacts.length
+        ? extraFacts.map((f) => {
+            const ownTag = owner && String(f.owner_id) !== String(owner) ? `  (属于 ${f.owner_id}，别转述具体内容)` : '';
+            return `[事实] ${f.label}：${f.text}${ownTag}`;
+          }).join('\n')
+        : '';
+      const combined = [factPrefix, text].filter(Boolean).join('\n');
+      return { content: [{ type: 'text', text: combined || '没搜到相关记忆（就是不记得，别编）。' }] };
     } catch (error) {
       return { content: [{ type: 'text', text: '搜记忆失败：' + (error?.message ?? error) }], isError: true };
     }
@@ -5430,8 +5497,19 @@ server.tool(
     if (!['stickers', 'snapshot', 'town'].includes(wanted)) {
       return { content: [{ type: 'text', text: 'file 只能是 stickers、snapshot 或 town。' }], isError: true };
     }
-    // 只认令牌换来的身份，绝不按调用方给的 key 猜——否则谁都能读别人的快照。
-    const ident = await resolveAgentIdentity(token);
+    // 只认令牌换来的身份，或桥接实名确认该 key 此刻正处于活跃唤醒回合（绝不按调用方自报 key 放行）。
+    let ident = await resolveAgentIdentity(token);
+    if ((!ident || !ident.key) && !String(token ?? '').trim()) {
+      const claimedKey = String(key || '').trim();
+      if (/^(?:group|private):\d{4,15}$/.test(claimedKey)) {
+        try {
+          const chk = await agentApi(`/api/socialV2/waking-check?key=${encodeURIComponent(claimedKey)}`);
+          if (chk && chk.ok === true && chk.waking === true && chk.key === claimedKey) {
+            ident = { key: claimedKey };
+          }
+        } catch {}
+      }
+    }
     if (!ident || !ident.key) {
       return { content: [{ type: 'text', text: '需要会话令牌才能读提示词附件：把提示里【会话令牌】那一行的值原样传到 token。' }], isError: true };
     }

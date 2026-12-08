@@ -15,7 +15,7 @@ const ready = mapStatusPayload(
     dshReady: true,
     dshBaseUrl: 'http://127.0.0.1:42212',
     mode: 'reserved2',
-    root: 'C:\\work\\stellar',
+    root: 'D:\\deepseekwork\\stellar',
     snowluma: { connected: true, accountOnline: true, good: true },
     activity: '第一行\n第二行',
   },

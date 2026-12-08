@@ -5,8 +5,9 @@ var dirty = { clock: false, toggles: false };
 function el(id) { return document.getElementById(id); }
 
 // ── 底部标签栏：手机上一次只显示一组卡片 ────────────────────────────────────
-var TABS = ['overview', 'her', 'people', 'memory', 'town', 'ops', 'settings'];
+var TABS = ['overview', 'her', 'people', 'memory', 'town', 'settings', 'developer'];
 function switchTab(name) {
+  if (name === 'ops') name = 'developer';
   if (TABS.indexOf(name) < 0) name = 'overview';
   state.tab = name;
   try { localStorage.setItem('stellar-tab', name); } catch (e) {}
@@ -23,12 +24,15 @@ function switchTab(name) {
 document.querySelectorAll('#tabbar button').forEach(function (b) {
   b.onclick = function () { switchTab(b.dataset.tab); };
 });
+// 旧键 surfcore-tab 只读一次做迁移（历史上这个面板叫 surfcore-manager），之后只写 stellar-tab
 try {
-  state.tab = localStorage.getItem('stellar-tab') || 'overview';
+  state.tab = localStorage.getItem('stellar-tab') || localStorage.getItem('surfcore-tab') || 'overview';
+  if (state.tab === 'ops') state.tab = 'developer';
+  if (localStorage.getItem('surfcore-tab')) localStorage.removeItem('surfcore-tab');
 } catch (e) {}
 try {
   var qTab = new URLSearchParams(location.search).get('tab');
-  if (qTab) state.tab = qTab;
+  if (qTab) state.tab = qTab === 'ops' ? 'developer' : qTab;
 } catch (e) {}
 function setMsg(node, text, ok) {
   node.textContent = text || '';

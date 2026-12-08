@@ -24,7 +24,7 @@ fs.writeFileSync(path.join(root, 'stellar', 'characters', 'current.json'), JSON.
 const db = openDb({});
 const NOW = Date.now();
 const DAY = dayKey(NOW);
-const OWNER = '1000000007';
+const OWNER = '3025145051';
 const KEY = 'private:' + OWNER;
 const sub = ensureSubjectForOwner(OWNER, { db });
 

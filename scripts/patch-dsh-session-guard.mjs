@@ -3,9 +3,9 @@
 //
 // 背景（2026-10-22 真实事故）：
 //   ~/.dsh/sessions/<项目目录>/session-<id>/session.v4.jsonl.zstd 里有一个「身份错位」的
-//   会话文件（文件在旧项目目录，头部 cwd 却是当前工作区）。DSH 启动时
+//   会话文件（文件在 surface_core 目录，头部 cwd 却是 stellar）。DSH 启动时
 //   `@deepseek-ai/dsh-session-persistence-jsonl` 的 listArtifacts() 会逐个读取头部并校验
-//   「物理路径 == 头部 cwd/id 推出来的路径」。校验失败时它抛的是一般 Error，
+//   「物理路径 == 头部 cwd/id 推出来的路径」。校验失败时它抛的是**普通 Error**，
 //   而 listArtifacts 只吞 `SessionFormatUnsupportedError` / `SessionPersistenceCorruptionError`
 //   两类错误 —— 于是这一个坏文件让整个 list() 拒绝，workspace 服务起不来，
 //   连锁导致 workspace-controller / session-controller / schedule / 插件全部「服务不可用」。
@@ -17,12 +17,12 @@
 // 用法：
 //   node scripts/patch-dsh-session-guard.mjs --check          # 看本机是否已打补丁（默认 asar 路径）
 //   node scripts/patch-dsh-session-guard.mjs --apply          # 打补丁（自动备份 app.asar）
-//   node scripts/patch-dsh-session-guard.mjs --apply --asar "C:\deepseek\resources\app.asar"
+//   node scripts/patch-dsh-session-guard.mjs --apply --asar "D:\deepseek\resources\app.asar"
 //   DSH 更新后补丁会消失，重跑 --check / --apply 即可（幂等）。
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const ASAR_DEFAULT = 'C:\\deepseek\\resources\\app.asar';
+export const ASAR_DEFAULT = 'D:\\deepseek\\resources\\app.asar';
 export const TARGET = '/dsh/node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/index.js';
 
 const OLD = 'throw new Error(`corrupt session log "${path}": header id "${meta.id}" and cwd identify "${expectedPath}"`)';

@@ -13,7 +13,7 @@ const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const parserRoot = process.env.QQ_BRIDGE_TEST_YAML_ROOT || path.dirname(require.resolve('js-yaml/package.json'));
 const yaml = (await import(pathToFileURL(path.join(parserRoot, 'dist/js-yaml.mjs')).href)).default;
-const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'Stellar-audit-setup-'));
+const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'qq-bridge-audit-setup-'));
 // ComSpec 必须是反斜杠路径：宿主若注入 C:/Windows/System32/cmd.exe，cmd 一解析
 // argv 就报「命令语法不正确」（连 cmd /c echo hi 都失败），夹具里跑 dsh.cmd 会
 // 被伪装成「插件装不上」。真实 Windows 环境本来就是反斜杠，这里只是归一畸形值。
@@ -45,8 +45,6 @@ function fixture(name, patch = '') {
   fs.copyFileSync(path.join(root, 'scripts/setup-dsh.mjs'), path.join(repo, 'scripts/setup-dsh.mjs'));
   // setup-dsh.mjs 直接从仓库源生成 bundle patch，生成器必须一起进夹具。
   fs.copyFileSync(path.join(root, 'scripts/build-agent-preset-patches.mjs'), path.join(repo, 'scripts/build-agent-preset-patches.mjs'));
-  // setup-dsh 用 dsh-locate 找 DSH 自带 CLI（桌面版 dsh.cmd 不在 PATH），夹具也要带上。
-  fs.copyFileSync(path.join(root, 'scripts/dsh-locate.mjs'), path.join(repo, 'scripts/dsh-locate.mjs'));
   copyTreeSync(path.join(root, 'dsh'), path.join(repo, 'dsh'));
   copyTreeSync(path.join(root, 'plugins'), path.join(repo, 'plugins'));
   copyTreeSync(parserRoot, path.join(repo, 'node_modules/js-yaml'));

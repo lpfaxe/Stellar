@@ -1,5 +1,5 @@
 /**
- * Stellar 插件侧的「今日 token 用量」采集器（2026-11-11 从 Stellar 移植回来）。
+ * Stellar 插件侧的「今日 token 用量」采集器（2026-11-11 从 SurfCore 移植回来）。
  *
  * 为什么要插件自己采，而不是只读 QQ 桥接的账本：
  *   · 桥接只 follow QQ 会话，看不到 `bili-whale*`（B站 生物钟）和它们的子会话；
@@ -197,7 +197,7 @@ export function createTokenBudgetService({
     if (/^bili-whale(?:-|$)/.test(id)) return 'bili';
     // 好友爱看（QQ 空间公开推荐流）从 2026-11-20 起跑在自己的会话里，单独记一类账。
     if (/^feed-whale(?:-|$)/.test(id)) return 'feed';
-    // 小镇影子会话（每天 3 次只读）也是后台自己醒的，单独记一类。
+    // 鱼缸小镇影子会话（每天 3 次只读观察）单独记一类账。
     if (/^town-whale(?:-|$)/.test(id)) return 'town';
     const parent = header.parentSession ?? summary.parentSessionId;
     if (parent) {

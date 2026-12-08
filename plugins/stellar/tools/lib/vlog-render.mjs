@@ -63,7 +63,7 @@ function baseSvg(inner, { index = 0, total = 0, date = '' } = {}) {
     '  <rect x="96" y="88" width="' + (W - 192) + '" height="' + (H - 176) + '" fill="none" stroke="' + C.border + '" stroke-width="2"/>',
     '  <rect x="96" y="84" width="120" height="4" fill="' + C.mint + '"/>',
     inner,
-    '  <text x="112" y="62" font-family="Consolas" font-size="22" fill="' + C.dust + '" letter-spacing="3">STELLAR / VLOG</text>',
+    '  <text x="112" y="62" font-family="Consolas" font-size="22" fill="' + C.dust + '" letter-spacing="3">SURF CORE / VLOG</text>',
     '  <text x="' + (W - 112) + '" y="62" text-anchor="end" font-family="Consolas" font-size="22" fill="' + C.dust + '" letter-spacing="2">' + esc(date) + ' · ' + String(index + 1).padStart(2, '0') + '/' + String(total).padStart(2, '0') + '</text>',
     '</svg>',
   ].join('\n')
@@ -116,7 +116,7 @@ export function coverSvg(title, sub = '') {
   const inner = textBlock(lines, { x: 120, y: 300, size: 110, weight: 700, lh: 1.22 })
     + textBlock(wrapText(sub, 26).slice(0, 2), { x: 124, y: 760, size: 40, fill: C.dust })
     + '  <rect x="120" y="820" width="220" height="8" fill="' + C.mint + '"/>'
-    + '  <text x="120" y="900" font-family="Consolas" font-size="30" fill="' + C.mint + '" letter-spacing="4">STELLAR</text>'
+    + '  <text x="120" y="900" font-family="Consolas" font-size="30" fill="' + C.mint + '" letter-spacing="4">SURF CORE</text>'
   return baseSvg(inner, { index: 0, total: 1, date: new Date().toLocaleDateString('sv-SE') })
 }
 

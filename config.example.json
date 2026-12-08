@@ -310,31 +310,34 @@
     },
     "voice": {
       "enabled": false,
-      "dir": "audio",
-      "maxSeconds": 300,
-      "maxBytes": 20971520,
-      "maxPerMinute": 2,
-      "maxPerHour": 10,
-      "allowAbsolutePath": false,
-      "defaultVolume": 1,
-      "loudness": "normal",
-      "ffmpegPath": "",
-      "autoReadback": true,
-      "tts": {
-        "enabled": false,
-        "baseUrl": "http://127.0.0.1:8765",
-        "timeoutMs": 60000,
-        "maxChars": 120,
-        "character": "",
-        "route": "local",
-        "endpoints": {
-          "local": "http://127.0.0.1:8765",
-          "cloud": "http://127.0.0.1:8767"
-        }
+      "provider": "dsh-plugin-tts",
+      "engine": "edge",
+      "rvc": {
+        "baseUrl": "",
+        "model": "",
+        "index": "",
+        "baseVoice": "zh-CN-XiaoxuanNeural",
+        "launcher": "",
+        "autoStart": true,
+        "f0UpKey": 0,
+        "indexRate": 0.75,
+        "protect": 0.33
       },
+      "tts": {
+        "baseUrl": "",
+        "voice": "zh-CN-XiaoxuanNeural",
+        "maxChars": 120,
+        "timeoutMs": 45000
+      },
+      "maxSeconds": 60,
+      "maxBytes": 2097152,
+      "maxPerMinute": 2,
+      "maxPerHour": 6,
+      "maxPerDay": 20,
+      "autoReadback": true,
+      "ffmpegPath": "",
       "trigger": {
         "who": "owner",
-        "groups": [],
         "members": []
       }
     },
@@ -379,7 +382,11 @@
       "maxPixels": 64000000,
       "maxCount": 5
     },
-    "selfImage": ""
+    "selfImage": "",
+    "identity": {
+      "atOtherGuard": true,
+      "peerBots": []
+    }
   },
   "memory": {
     "engine": "db",

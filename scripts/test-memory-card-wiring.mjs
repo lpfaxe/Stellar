@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 
-const bridge = read('src/bridge.js');
+const bridge = read('src/bridge.js') + '\n' + read('src/bridge/routes/social-v2.js');
 const scheduler = read('plugins/stellar/lib/scheduler.js');
 const index = read('plugins/stellar/lib/index.js');
 const client = read('plugins/stellar/lib/client.js');

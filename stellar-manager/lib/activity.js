@@ -1,6 +1,5 @@
 /* 她此刻在做什么：综合 agent-state、最近工具调用、生物钟计划推断。
  * 只读，不上报、不触发任何动作；给控制台一个「现在」的短句。 */
-import fs from 'node:fs'
 import path from 'node:path'
 import { AGENT_STATE_FILE, REPO, SURF } from './paths.js'
 import { readJson, readTail, todayKey } from './util.js'

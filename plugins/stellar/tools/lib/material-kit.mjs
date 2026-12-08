@@ -8,7 +8,7 @@
 // 硬约束（改之前先读）：
 // · 只读：不写库、不删图、不动索引。唯一读的日志是 qzone-log.jsonl，用来统计兜底图用量。
 // · 不新增配置段：权重是模块常量。配置值已经有五个来源（tools DEFAULTS / bili.config.json /
-//   stellar/config.json / 面板回退 / 桥接）—— 再多一处，就没人说得清哪个值真的生效。
+//   stellar/config.json / 面板回退 / 桥接），PITFALLS #300 就是第六个来源惹的祸。
 // · 读不到就降级：某一段失败只记 warning，不能让日报/说说整体失败。
 // · 聊天记忆只给「标题 + 跟谁 + 几条」，不给正文：说说是公开的，正文一进上下文就有被转述的风险。
 import fs from 'node:fs'

@@ -16,6 +16,7 @@
 import * as STYLE from './style-refs.js';
 
 let modPromise = null;
+let loadedMod = null;
 let lastErrorAt = 0;
 
 function styleLogic() {
@@ -46,10 +47,15 @@ let styleInflight = null;
 
 function load() {
   if (!modPromise) {
-    modPromise = import('./memory-db.js').catch((error) => {
-      modPromise = null;
-      throw error;
-    });
+    modPromise = import('./memory-db.js')
+      .then((mod) => {
+        loadedMod = mod;
+        return mod;
+      })
+      .catch((error) => {
+        modPromise = null;
+        throw error;
+      });
   }
   return modPromise;
 }
@@ -76,6 +82,7 @@ export function resetMemoryReadCache() {
   sceneRecords.clear();
   sceneInflight.clear();
   sceneEngine = null;
+  loadedMod = null;
   styleRecord = null;
   styleInflight = null;
 }
@@ -185,6 +192,8 @@ export function warmFacts(ownerId, opts = {}) {
       const next = {
         ready: true,
         text: String(text || ''),
+        rows: Array.isArray(rows) ? rows : [],
+        who: String(opts.who || ''),
         total: Array.isArray(rows) ? rows.length : 0,
         audience,
         at: Date.now(),
@@ -210,6 +219,101 @@ export function warmFacts(ownerId, opts = {}) {
 /** 同步读事实快照：{ ready, text, total, audience, at, error } 或 null。 */
 export function factSnapshot(ownerId, audience = 'owner') {
   return factRecords.get(factKeyOf(ownerId, audience)) || null;
+}
+
+const PURE_GREETING_FALLBACK_RE = /^(?:在吗|在不在|你好|哈喽|嗨|早|早安|午安|晚安|收到|好的|好哒|行|嗯+|哈哈+|嘿嘿+|呵呵+|哦+|啊+|ok|hello|hi|hey|谢谢|谢啦|辛苦了|忙吗|睡了吗|醒了吗)(?:啦|啊|呀|哦|嘛|呢|哈|哒)*[？?！!。.~～\s]*$/i;
+
+/** 判断是否纯寒暄短句（同步，不依赖 sqlite 是否已加载）。 */
+export function isPureGreetingText(text = '') {
+  if (loadedMod && typeof loadedMod.isPureGreetingQuery === 'function') {
+    return loadedMod.isPureGreetingQuery(text);
+  }
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  return !clean || PURE_GREETING_FALLBACK_RE.test(clean);
+}
+
+/** 近 2 轮实体补全：当前话为代词追问或实词不足时，拼上最近 2 条非寒暄用户话语（纯内存）。 */
+export function expandFollowupQuery(query = '', recentUserTexts = []) {
+  const qText = String(query || '').replace(/\s+/g, ' ').trim();
+  if (!qText || isPureGreetingText(qText)) return qText;
+  const toks = (loadedMod && typeof loadedMod.tokenizeSearchQuery === 'function')
+    ? loadedMod.tokenizeSearchQuery(qText)
+    : qText.replace(/[\s，,。.!！?？~～]/g, '').match(/.{2,}/g) || [];
+  const isVagueFollowup = qText.length <= 16 && (/(?:那个|这个|刚才|上面|前面|后来|之后|结果|那家|这家)/.test(qText) || toks.length < 2);
+  if (!isVagueFollowup || !Array.isArray(recentUserTexts) || !recentUserTexts.length) return qText;
+  const ctxExtra = recentUserTexts
+    .map((t) => String(t || '').replace(/\s+/g, ' ').trim())
+    .filter((t) => t && t !== qText && !isPureGreetingText(t))
+    .slice(-2)
+    .join(' ')
+    .slice(0, 120);
+  return ctxExtra ? `${qText} ${ctxExtra}`.trim() : qText;
+}
+
+/** 按当前对话 query 动态置顶命中的硬事实，避免事实条数多后被 maxChars 截掉最相关那一条。 */
+export function factBlockForQuery(ownerId, audience = 'owner', query = '', opts = {}) {
+  const rec = factRecords.get(factKeyOf(ownerId, audience));
+  if (!rec || !rec.ready) return '';
+  if (!Array.isArray(rec.rows) || !rec.rows.length || !query || isPureGreetingText(query) || !loadedMod || typeof loadedMod.tokenizeSearchQuery !== 'function') {
+    return String(rec.text || '');
+  }
+  const tokens = loadedMod.tokenizeSearchQuery(query);
+  const { coreTokens, expandedTokens } = typeof loadedMod.expandSearchTokens === 'function'
+    ? loadedMod.expandSearchTokens(tokens, { limit: 6 })
+    : { coreTokens: tokens, expandedTokens: [] };
+  if (!coreTokens.length && !expandedTokens.length) return String(rec.text || '');
+  const qLow = String(query).toLowerCase();
+  const ranked = rec.rows.map((r, idx) => {
+    const hay = (String(r.label || '') + ' ' + String(r.text || '')).toLowerCase();
+    const coreHits = coreTokens.filter((t) => hay.includes(t)).length;
+    const synHits = expandedTokens.filter((t) => hay.includes(t)).length;
+    const bonus = (hay.includes(qLow) ? 10 : 0) + coreHits * 3 + synHits * 1.5;
+    return { r, bonus, idx };
+  });
+  if (!ranked.some((x) => x.bonus > 0)) return String(rec.text || '');
+  ranked.sort((a, b) => b.bonus - a.bonus || a.idx - b.idx);
+  return String(loadedMod.formatFactsForModel(ranked.map((x) => x.r), {
+    audience: rec.audience,
+    maxChars: Math.max(80, Math.min(1200, Number(opts.maxChars) || 360)),
+    who: String(opts.who || rec.who || ''),
+  }) || '');
+}
+
+/** 同步高分关键词预召回（最多 2 条、<=180 字）：只用已加载模块，不阻塞唤醒；未命中占 0 字。 */
+export function quickRecallBlock(ownerId, query = '', opts = {}) {
+  if (!loadedMod || typeof loadedMod.search !== 'function') return '';
+  const id = keyOf(ownerId);
+  const qText = String(query || '').trim();
+  if (!id || !qText || isPureGreetingText(qText)) return '';
+  const tokens = loadedMod.tokenizeSearchQuery(qText);
+  const { coreTokens, expandedTokens } = typeof loadedMod.expandSearchTokens === 'function'
+    ? loadedMod.expandSearchTokens(tokens, { limit: 4 })
+    : { coreTokens: tokens, expandedTokens: [] };
+  if (!coreTokens.length && !expandedTokens.length) return '';
+  try {
+    const hits = loadedMod.search({
+      q: qText,
+      ownerId: id,
+      scope: opts.scope || 'current',
+      ownerQQ: String(opts.ownerQQ || ''),
+      audience: opts.audience || 'other',
+      limit: Math.max(1, Math.min(3, Number(opts.limit) || 2)),
+    });
+    const picked = (Array.isArray(hits) ? hits : [])
+      .filter((r) => (r.ref_type === 'topic' || r.ref_type === 'page') && (Number(r.score) || 0) >= 1.8)
+      .slice(0, Math.max(1, Math.min(2, Number(opts.limit) || 2)));
+    if (!picked.length) return '';
+    const items = picked.map((r) => {
+      const dt = r.at ? new Date(Number(r.at)).toISOString().slice(5, 10) : '';
+      const snip = r.snippet || (typeof loadedMod.extractHitSnippet === 'function' ? loadedMod.extractHitSnippet(r.body, [...coreTokens, ...expandedTokens], 22) : String(r.body || '').slice(0, 42));
+      return `${r.ref_type === 'page' ? 'page:' : ''}${r.ref_id}${dt ? `(${dt})` : ''} ${String(snip || '').slice(0, 42)}`.trim();
+    });
+    const cap = Math.max(80, Math.min(300, Number(opts.maxChars) || 180));
+    const line = `［相关记忆索引］${items.join('；')}（细节调 stellar_memory_topic/page）`;
+    return line.length > cap ? line.slice(0, cap - 1) + '…' : line;
+  } catch {
+    return '';
+  }
 }
 
 /** 后台预热某人的侧写（persona）。opts: { ttlMs, log } */

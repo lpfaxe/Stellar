@@ -19,6 +19,8 @@
 | 记忆分区、主体页与「做梦」整理 | [features/MEMORY-REGIONS.md](guides/features/MEMORY-REGIONS.md) |
 | 让她画精确函数图 / 曲线 / 思维导图 | [features/DIAGRAM-TOOLS.md](guides/features/DIAGRAM-TOOLS.md) |
 | 按章读 PDF、截插图 | [features/PDF-TOOLS.md](guides/features/PDF-TOOLS.md) |
+| 让她发语音（出厂关闭、可选 RVC 音色） | [features/QQ-VOICE.md](guides/features/QQ-VOICE.md) |
+| 她怎么知道「现在几点」（北京时间、相对时间） | [features/TIME-AWARENESS.md](guides/features/TIME-AWARENESS.md) |
 | 上网找图怎么找得准（结构式 / 药品包装 / 预加载） | [features/WEB-IMAGE.md](guides/features/WEB-IMAGE.md) |
 | 她能读哪些文档（含扫描件 OCR） | [features/DOCUMENTS.md](guides/features/DOCUMENTS.md) |
 | 让它有脾气、有说话风格 | [features/CHARACTER_PERSONA.md](guides/features/CHARACTER_PERSONA.md) |
@@ -28,7 +30,7 @@
 | B站 那套（刷视频/发动态/评论） | [subsystems/SUBSYSTEM-BILI.md](guides/subsystems/SUBSYSTEM-BILI.md) |
 | 界面：插件设置页与浏览器面板 | [subsystems/UI-AND-CONSOLE.md](guides/subsystems/UI-AND-CONSOLE.md) |
 | 她说话的方式（鱼八股：原则 + 词条，面板可改） | [subsystems/SUBSYSTEM-VOICE-STYLE.md](guides/subsystems/SUBSYSTEM-VOICE-STYLE.md) |
-| 91 个工具、以及它们怎么被放进 DSH | [subsystems/AGENT-TOOLS-AND-PRESETS.md](guides/subsystems/AGENT-TOOLS-AND-PRESETS.md) |
+| 95 个工具、以及它们怎么被放进 DSH | [subsystems/AGENT-TOOLS-AND-PRESETS.md](guides/subsystems/AGENT-TOOLS-AND-PRESETS.md) |
 | 鱼缸小镇（可选，默认不启用） | [subsystems/SUBSYSTEM-TOWN.md](guides/subsystems/SUBSYSTEM-TOWN.md) |
 | 配置项、状态文件都在哪 | [operations/DATA-AND-CONFIG.md](guides/operations/DATA-AND-CONFIG.md) |
 | 它不该做什么（边界与硬闸） | [operations/BOUNDARIES.md](guides/operations/BOUNDARIES.md) |
@@ -48,7 +50,7 @@
 1. **记忆存在 `memory.db`（SQLite）。** 聊天进缓冲表 → 后台切成话题、抽出事实 → 每天 06:30「做梦」改标题、写主体页 → 唤醒只喂区域行、目录与事实。
    `memory.engine='db'` 时旧的记忆卡与向量记忆两条管线整体不启动（2026-11-22），数据保留、不再增长。
    详见 [features/MEMORY.md](guides/features/MEMORY.md)。
-2. **只发文字和图片。** 不合成语音，也不发图片以外的富媒体；设置页与面板里没有这类开关。
+2. **语音可选、出厂关闭。** 打开 `socialV2.voice.enabled` 与 `tools.sendVoice`、装好合成插件后才会发语音（默认 Edge，可选 RVC）；其余仍是文字、图片与文档。详见 [features/QQ-VOICE.md](guides/features/QQ-VOICE.md)。
 3. **形象图要自己放。** 仓库不带任何默认头像/立绘；把图片放 `assets/self-image.png`，
    或在 `config.json` 里配 `socialV2.selfImage`。没配时「发张自拍」会得到一条「还没有形象图片」的提示。
 

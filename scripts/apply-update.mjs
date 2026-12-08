@@ -13,7 +13,7 @@
  * pending.json:
  *   {
  *     "kind": "zip" | "git",
- *     "target": "C:/Projects/stellar",
+ *     "target": "D:/stellar",
  *     "staging": "~/.dsh/stellar/staging/stellar-1729...",   // zip 用
  *     "branch": "main",                                        // git 用
  *     "component": "stellar",

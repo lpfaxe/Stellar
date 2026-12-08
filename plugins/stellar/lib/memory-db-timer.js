@@ -56,7 +56,7 @@ function loadWorker() {
 }
 
 function workerPromiseUrl() {
-  // Windows 路径要转 file:// URL；工作区路径里有中文（C:/Desktop/...），
+  // Windows 路径要转 file:// URL；工作区路径里有中文（D:/桌面/...），
   // 必须走 pathToFileURL 才会正确百分号编码。
   return pathToFileURL(WORKER_FILE).href;
 }
@@ -133,8 +133,9 @@ async function tick(log, cfg, asker) {
     const res = await worker.runTick({
       log,
       ask: useModel ? asker.ask : null,
-      // 复核和做梦共用 runTick，但面板要能「只做梦」。两个都显式传布尔值，
+      // 2026-11-30：复核和做梦共用 runTick，但面板要能「只做梦」。两个都显式传布尔值，
       // 不能一个留 undefined —— worker 会拿旧的 force 兜底，复核请求就会顺手把做梦也拉起来。
+      // 旧 force 仍留给脚本/测试直接调 worker，不走这个定时器。
       forceReview: Boolean(wantReview),
       forceDream: Boolean(wantDream),
       window: sched.window,

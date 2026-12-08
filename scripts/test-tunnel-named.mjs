@@ -47,6 +47,8 @@ import test from 'node:test';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stellar-tunnel-'));
 process.env.DSH_HOME = root;
 process.env.STELLAR_DATA_DIR = path.join(root, 'stellar');
+// 2026-12-08：隧道默认硬关闭；这条测的是命名隧道逻辑本身，显式打开再跑。
+process.env.STELLAR_ALLOW_TUNNEL = '1';
 
 const tun = await import(pathToFileURL(pathProbe.join(panelRoot, 'lib', 'tunnel.js')).href);
 const acl = await import('../src/state-acl.mjs');

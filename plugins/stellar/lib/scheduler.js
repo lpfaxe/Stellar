@@ -190,7 +190,7 @@ function memoryCardBlockForBili() {
 function identityContextLines() {
   return [
     personaCardBlock(),
-    // 2026-11-22：「说话方式（鱼八股）」第二批 —— B站 / QQ空间 也吃同一份词表。
+    // 2026-11-22（主人 m03296）：「说话方式（鱼八股）」第二批 —— B站 / QQ空间 也吃同一份词表。
     //   放在人设后面：说的是「怎么讲话」，人格卡仍是第一个说话的（冲突时以人格卡为准，见 VOICE_HEAD）。
     voiceStyleBlockForBili(),
     selfIdentityBlockForBili(),
@@ -1090,7 +1090,7 @@ export function startScheduler(ctx, opts) {
 
     // ── 工具链绝对路径（2026-10-20）──────────────────────────────────
     //   她的会话 cwd 是用户主目录，`node bili.mjs` 在那里根本不存在 ✗
-    //   2026-10-20 实测：她在 C:\ / C:\ 里 glob 了一圈找 bili.mjs，还超时了 ✗ → 每条提示都带上路径 ✓
+    //   2026-10-20 实测：她在 D:\ / C:\ 里 glob 了一圈找 bili.mjs，还超时了 ✗ → 每条提示都带上路径 ✓
     const TOOL_CMD = `node "${biliMjs}"`
     const toolLine = () => `［工具］所有命令都用这一条：\`${TOOL_CMD} <子命令>\`（提示里写 "bili.mjs" 的都指它）—— 别去别处找 ✗`
 

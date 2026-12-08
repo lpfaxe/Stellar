@@ -28,7 +28,7 @@ const db = await import('../src/memory-db.js');
 
 const DAY = '2026-11-13';
 const T0 = new Date('2026-11-13T10:00:00+08:00').getTime();
-const OWNER = '1000000001';
+const OWNER = '3025145051';
 
 test.after(() => {
   try { db.closeDb({}); } catch {}
@@ -43,14 +43,14 @@ test('第一次读必须返回空（唤醒不能等库）', () => {
 test('预热之后能同步拿到目录：话题 id + 查法一行，且不含正文', async () => {
   const conn = db.openDb({});
   // 先落两条缓存消息拿到真实 id：insertTopic 会把对应 cache_msg 标成 split。
-  const cacheUser = db.append({ conversationKey: 'private:' + OWNER, speakerId: OWNER, speakerName: '示例主人', role: 'user', text: '你说我们算什么关系', at: T0, dayKey: DAY });
-  const cacheSelf = db.appendSelf({ conversationKey: 'private:' + OWNER, speakerId: '1000000002', speakerName: '她', text: '这个问题我先不接', at: T0 + 60000, dayKey: DAY });
+  const cacheUser = db.append({ conversationKey: 'private:' + OWNER, speakerId: OWNER, speakerName: '柳畔微风', role: 'user', text: '你说我们算什么关系', at: T0, dayKey: DAY });
+  const cacheSelf = db.appendSelf({ conversationKey: 'private:' + OWNER, speakerId: '2601728971', speakerName: '她', text: '这个问题我先不接', at: T0 + 60000, dayKey: DAY });
   db.insertTopic({
     db: conn,
     topic: { id: 'tp_20261113_0001', ownerId: OWNER, day: DAY, title: '主人问 AI 剪片子 / 关系话题', summary: '她借着 AI 能自己剪片子的话题问我们算什么关系', tier: 'daily', importance: 40, startedAt: T0, endedAt: T0 + 600000, msgCount: 2 },
     rows: [
-      { id: cacheUser.id, role: 'user', speaker_id: OWNER, speaker_name: '示例主人', text: '你说我们算什么关系', at: T0 },
-      { id: cacheSelf.id, role: 'self', speaker_id: '1000000002', speaker_name: '她', text: '这个问题我先不接', at: T0 + 60000 },
+      { id: cacheUser.id, role: 'user', speaker_id: OWNER, speaker_name: '柳畔微风', text: '你说我们算什么关系', at: T0 },
+      { id: cacheSelf.id, role: 'self', speaker_id: '2601728971', speaker_name: '她', text: '这个问题我先不接', at: T0 + 60000 },
     ],
   });
   db.upsertProfile({ ownerId: OWNER, persona: '喜欢被叫主人，讨厌长文，回复要短', db: conn });
@@ -62,6 +62,16 @@ test('预热之后能同步拿到目录：话题 id + 查法一行，且不含�
   assert.match(snap.text, /stellar_memory_catalog/);
   assert.ok(!snap.text.includes('这个问题我先不接'), '目录不能带正文');
   assert.ok(snap.text.length <= 600);
+});
+
+test('awaitCatalog 首轮就等到目录（重启后第一次唤醒不能再退旧卡）', async () => {
+  // 换一个从没预热过的 owner：同步读必然是空，awaitCatalog 必须等到 ready 才返回。
+  const OTHER = '2474013276';
+  assert.equal(read.catalogSnapshot(OTHER), null, '没预热过就该是空');
+  const snap = await read.awaitCatalog(OTHER, { titles: 8, maxChars: 600 });
+  assert.ok(snap && snap.ready, 'awaitCatalog 返回时必须已经 ready');
+  // 返回的同时也要写进缓存，后续同步读才能拿到同一份。
+  assert.equal(read.catalogSnapshot(OTHER).at, snap.at);
 });
 
 test('侧写单独可取（不混进目录块）', async () => {

@@ -266,7 +266,7 @@ if (qqMode) {
 }
 
 // ── 5b. session/projections：读会话队列的主路径 ──────────────────────────────
-const probeDir = path.join(os.tmpdir(), 'stellar-verify-020');
+const probeDir = path.join(os.tmpdir(), 'qq-bridge-verify-020');
 fs.rmSync(probeDir, { recursive: true, force: true });
 fs.mkdirSync(probeDir, { recursive: true });
 const api = new NodeApiClient(BASE, undefined, {});

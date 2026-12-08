@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const tests = [
-  'test-audit-bridge.mjs', 'test-audit-protocol.mjs', 'test-audit-protocol-helpers.mjs',
+  'test-audit-bridge.mjs', 'test-bridge-social-v2-routes.mjs', 'test-audit-protocol.mjs', 'test-audit-protocol-helpers.mjs',
   'test-audit-security.mjs', 'test-audit-security-mcp.mjs',
   // P0 身份闸（2026-11-11 方案 2）：stellar_* 主人工具只认会话令牌。旧实现用
   // state/turn-context.json 判断「最近说话的是不是主人」—— 主人在 15 分钟内说过话，
@@ -93,6 +93,8 @@ const tests = [
   'test-panel-memory.mjs',
   // 备份/恢复（P0，2026-11-30）：一致快照、逻辑恢复、schema 不一致拒绝、备份名不穿目录。
   'test-panel-backup.mjs',
+  // 控制台 v2（2026-12-08）：7 页签、开发者 4 组、概览提醒、动效入口的静态契约。
+  'test-panel-console-v2.mjs',
   'test-panel-bili-login.mjs',
   // 每日前沿 AI / DSH 插件选题（2026-12-03）：清洗/打分/双主题选题/完成度/接线。
   'test-focus.mjs',
@@ -261,6 +263,9 @@ const tests = [
   // 字幕「目录 + 命中窗口」：看视频不再把整篇字幕读进上下文（2026-11-21，A+D）。
   'test-subs-digest.mjs',
   'test-token-economy.mjs', 'test-qq-model-view.mjs', 'test-qq-preset-contract.mjs',
+  // 聊天限制（2026-12-05）：私聊 directWake 绕过 tokenGuard 限频，两个 AI 互呛 30 条；
+  // 这条钉住「AI 账号 3 次/小时 + 最小间隔、主人豁免、普通会话小时/日上限」。
+  'test-chat-guard.mjs',
   // 表情清单/消息快照改存独立文件 + 话题新鲜度（2026-11-16 主人要求）。
   'test-prompt-files.mjs',
   // 唤醒上下文瘦身（2026-11-30）：工具用法按需查、长内容进记事本，都不占常驻提示。
@@ -346,6 +351,8 @@ const tests = [
   // 语音图形界面（参数解析/鉴权/路径穿越/文件名净化；live 段需普通终端）
   // 控制台静态契约（跑不了 Playwright 的环境下的替代回归）
   'test-console-static.mjs',
+  // 语音合成重试（Edge 底音偶发 websocket 1006，桥接要重试而不是降级成文字）
+  'test-voice-retry.mjs',
   // 语音系统整体结构检查（入口/依赖/端点/开关/文档一致性）
   // 本地 TTS 客户端（落盘复用 / 502 detail / 服务未启动 / wav 头算时长）
   // 真实 bridge.js 的 text→TTS→record 链路（假网关 + 本地假 TTS，不发 QQ）
@@ -448,6 +455,8 @@ const tests = [
   // 钉住「冷场不续聊、大群不插话、probability=0 等于别主动接话」这三条，否则调参数很容易把她变成刷屏机。
   'test-wake-followup.mjs',
   'test-wake-policy.mjs',
+  // 群聊称呼归属（2026-12-08）：@Cetus 不是叫她；提示词要写清「不是你」，名册要标出同伴 AI。
+  'test-wake-addressee.mjs',
   // 群分层：小群积极、大群严格、手动覆盖、设置页。
   'test-group-policy.mjs',
   // 上下文快照：合并读取 + brief/caps/refs + tool profile。

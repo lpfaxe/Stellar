@@ -4,7 +4,9 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { CLOUDFLARED, PORT, SURF, TUNNEL_FILE, TUNNEL_LOG } from './paths.js'
 import { logLine, readJson } from './util.js'
-import { hardenSensitiveFile } from '../../src/state-acl.mjs'
+import { pluginImport } from './plugin-root.js'
+
+const { hardenSensitiveFile } = await pluginImport('src/state-acl.mjs')
 
 // ── 远程访问：cloudflared 快速隧道 ─────────────────────────────────────────
 // cloudflared 用 detached 方式起，输出写到 state/cloudflared.log：
@@ -15,6 +17,17 @@ export const TUNNEL_RE = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i
 //   named  = 自己账号里的命名隧道（cloudflared tunnel run --token），域名固定，能配 Access。
 // token 单独存一个文件（并收紧 ACL），不跟 url 混在 panel-tunnel.json 里。
 export const TUNNEL_TOKEN_FILE = path.join(SURF, 'state', 'cloudflare-tunnel-token.txt')
+// 2026-12-08 安全改造（用户拍板 lan_tailscale）：默认不再开 Cloudflare 公网隧道。
+// 远程访问改走 Tailscale；面板只监听局域网，公网入口由 Tailscale 提供。
+// 确有需要时设 STELLAR_ALLOW_TUNNEL=1 再重启面板，才会恢复旧行为。
+const TUNNEL_ALLOWED = process.env.STELLAR_ALLOW_TUNNEL === '1'
+const TUNNEL_OFF = {
+  ok: false,
+  code: 'PANEL_TUNNEL_DISABLED',
+  error: '远程隧道已停用',
+  message: '远程隧道已停用：面板只走局域网，远程请用 Tailscale。',
+  hint: '要恢复 Cloudflare 隧道，先设 STELLAR_ALLOW_TUNNEL=1 再重启面板；否则请用 Tailscale 访问。',
+}
 export const tunnel = { enabled: false, url: '', at: 0, pid: 0, error: '', mode: 'quick', hostname: '', token: '' }
 
 export function pidAlive(pid) {
@@ -39,6 +52,8 @@ export function tunnelState() {
     binary: fs.existsSync(CLOUDFLARED),
     binaryPath: CLOUDFLARED,
     log: TUNNEL_LOG,
+    disabled: !TUNNEL_ALLOWED,
+    hint: TUNNEL_ALLOWED ? '' : TUNNEL_OFF.hint,
   }
 }
 
@@ -48,6 +63,7 @@ function loadTunnelToken() {
 
 /** 保存命名隧道配置：token 写单独文件并收紧 ACL，hostname 进 panel-tunnel.json。 */
 export function setNamedTunnel({ token, hostname } = {}) {
+  if (!TUNNEL_ALLOWED) return { ...TUNNEL_OFF, tunnel: tunnelState() }
   const t = String(token || '').trim()
   const h = String(hostname || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '')
   if (t && t.length < 40) return { ok: false, message: '这条 token 太短了，cloudflared 的隧道 token 一般有上百个字符，复制完整的' }
@@ -106,6 +122,11 @@ export function readTunnelLogUrl() {
 }
 
 export function spawnTunnel() {
+  if (!TUNNEL_ALLOWED) {
+    tunnel.error = TUNNEL_OFF.error
+    logLine('tunnel spawn blocked: disabled by policy')
+    return false
+  }
   try {
     fs.mkdirSync(path.dirname(TUNNEL_LOG), { recursive: true })
     if (fs.existsSync(TUNNEL_LOG) && fs.statSync(TUNNEL_LOG).size > 2 * 1024 * 1024) fs.truncateSync(TUNNEL_LOG, 0)
@@ -144,6 +165,7 @@ export function spawnTunnel() {
 }
 
 export function startTunnel() {
+  if (!TUNNEL_ALLOWED) return { ...TUNNEL_OFF, tunnel: tunnelState() }
   if (!fs.existsSync(CLOUDFLARED)) {
     tunnel.error = '缺 cloudflared.exe'
     return { ok: false, message: '还没有 cloudflared.exe（' + CLOUDFLARED + '）', tunnel: tunnelState() }
@@ -236,6 +258,10 @@ const ENSURE_INTERVAL_MS = 30 * 1000
  * 这里不做 DNS 探测：手机打不开未必是本地的问题，但 Tunnel not found 一定是。
  */
 export function ensureTunnel() {
+  if (!TUNNEL_ALLOWED) {
+    if (tunnel.enabled) { tunnel.enabled = false; saveTunnelState() }
+    return tunnelState()
+  }
   if (!tunnel.enabled) return tunnelState()
   const now = Date.now()
   if (now - lastEnsureAt < ENSURE_INTERVAL_MS) return tunnelState()
@@ -270,6 +296,19 @@ export function ensureTunnel() {
 export function resumeTunnel() {
   const st = readJson(TUNNEL_FILE, null)
   if (!st || !st.enabled) return
+  if (!TUNNEL_ALLOWED) {
+    // 旧状态里还写着 enabled=true：把残留进程收掉，并把状态改成关闭，避免下次又读到。
+    const pid = Number(st.pid || 0)
+    if (pidAlive(pid)) {
+      try { spawn('taskkill.exe', ['/PID', String(pid), '/F'], { windowsHide: true, stdio: 'ignore' }) } catch {}
+    }
+    tunnel.enabled = false
+    tunnel.pid = 0
+    tunnel.url = ''
+    saveTunnelState()
+    logLine('tunnel resume blocked: disabled by policy')
+    return
+  }
   tunnel.enabled = true
   tunnel.pid = Number(st.pid || 0)
   tunnel.url = String(st.url || '')

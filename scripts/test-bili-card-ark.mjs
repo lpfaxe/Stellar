@@ -69,11 +69,11 @@ assert.equal(ark.prompt, '[分享] 测试 标题 带换行');
     sendGroupSegments: async (id, segments) => { sent.push({ id, segments }); },
     log: () => {},
   });
-  const ok = await send('group:1000000014', { bvid: BV, title: '标题', pic: 'http://i0.hdslb.com/c.jpg', reason: '好看' });
+  const ok = await send('group:767098733', { bvid: BV, title: '标题', pic: 'http://i0.hdslb.com/c.jpg', reason: '好看' });
   assert.equal(ok, true);
   assert.equal(miniCalls, 0, 'text 模式绝不能调 get_mini_app_ark');
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].id, '1000000014');
+  assert.equal(sent[0].id, '767098733');
   assert.equal(sent[0].segments.length, 1);
   assert.equal(sent[0].segments[0].type, 'text', '默认路径必须是纯文本，不是 json 卡片');
   assert.match(sent[0].segments[0].data.text, /【B站】标题/);
@@ -164,7 +164,7 @@ assert.equal(ark.prompt, '[分享] 测试 标题 带换行');
   assert.match(sent[0][0].data.text, /补来的标题/);
 }
 
-// ── 10. 接线：桥接用这个 sender；插件代理必须带 JSON body────
+// ── 10. 接线：桥接用这个 sender；插件代理必须带 JSON body（PITFALLS #23）────
 {
   const bridge = fs.readFileSync(path.join(ROOT, 'src', 'bridge.js'), 'utf8');
   assert.match(bridge, /createBiliCardSender\(/, 'sendBiliCard 必须走 createBiliCardSender');

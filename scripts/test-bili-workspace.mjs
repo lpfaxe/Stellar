@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BILI_WORKSPACE_TITLE, biliSessionCreateParams, biliWorkspacePath } from '../plugins/stellar/lib/bili-workspace.js';
 
-const base = '%USERPROFILE%\\.dsh';
+const base = 'C:\\Users\\test\\.dsh';
 assert.equal(biliWorkspacePath(base), path.join(base, 'stellar', 'state', 'bili-agents'));
 assert.equal(BILI_WORKSPACE_TITLE, 'B站生物钟');
 assert.deepEqual(biliSessionCreateParams({ workspaceId: 'ws-1', cwd: 'C:\\tmp' }), { workspaceId: 'ws-1' },

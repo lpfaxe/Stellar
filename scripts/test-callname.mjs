@@ -16,7 +16,7 @@ const ok = (cond, label, extra = '') => {
 const links = [
   { id: 'a', label: '雨雨', identities: { qq: { id: '10001' } } },
   { id: 'b', label: '琳琳', identities: { qq: { id: '20002' } } },
-  { id: 'c', label: '小零', identities: { bili: { id: '1000000026' } } },
+  { id: 'c', label: '小零', identities: { bili: { id: '37634003' } } },
 ];
 
 // 1) 按 QQ 精确取，不串号
@@ -24,7 +24,7 @@ ok(pickPeerAlias(links, '10001') === '雨雨', 'QQ 10001 → 雨雨');
 ok(pickPeerAlias(links, '20002') === '琳琳', 'QQ 20002 → 琳琳');
 ok(pickPeerAlias(links, '99999') === '', '没设置称呼的人 → 空');
 ok(pickPeerAlias(links, '') === '', '空 QQ → 空');
-ok(pickPeerAlias([{ label: '小零', identities: { bili: { id: '1000000026' } } }], '1000000026') === '', '只有 B站 的登记不会被 QQ 误用');
+ok(pickPeerAlias([{ label: '小零', identities: { bili: { id: '37634003' } } }], '37634003') === '', '只有 B站 的登记不会被 QQ 误用');
 
 // 2) 提示块只对当前会话生效，并明确"不要套到别人"
 {

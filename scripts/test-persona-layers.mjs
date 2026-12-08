@@ -101,7 +101,8 @@ const dailyOnly = composePersonaLayers({
 assert.ok(dailyOnly.text.includes('核心正文ABC'), '没有语气层时必须带核心（不能只剩日常）');
 
 // 三个注入点都必须走同一套分层逻辑，不能在 UI 分层后桥接仍读单卡。
-const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8')
+  + '\n' + fs.readFileSync(path.resolve('src/bridge/routes/social-v2.js'), 'utf8');
 const scheduler = fs.readFileSync(path.resolve('plugins/stellar/lib/scheduler.js'), 'utf8');
 // 桌宠已在 2026-11-11 迁 stellar 时剥离，注入点只剩 bridge / scheduler 两处。
 for (const [name, src] of [['bridge', bridge], ['scheduler', scheduler]]) {
@@ -139,7 +140,8 @@ assert.ok(scheduler.includes("personaMode: split ? 'tone' : 'full'") && schedule
 {
   const cp = fs.readFileSync(path.resolve('src/character-persona.js'), 'utf8');
   const index = fs.readFileSync(path.resolve('plugins/stellar/lib/index.js'), 'utf8');
-  const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+  const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8')
+  + '\n' + fs.readFileSync(path.resolve('src/bridge/routes/social-v2.js'), 'utf8');
   const store = fs.readFileSync(path.resolve('plugins/stellar/lib/store.js'), 'utf8');
   const client2 = fs.readFileSync(path.resolve('plugins/stellar/lib/client.js'), 'utf8');
   assert.ok(cp.includes('persona.full.md') && cp.includes("kind === 'full'"), '人格系统必须支持整卡文件与 full 层读取');

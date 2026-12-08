@@ -138,7 +138,7 @@ await test('malformed HTTP request targets return 400 without hanging', async (h
 }
 // ── 语音发送（AI 通道）：用例已下线 ──────────────────────────────────────────
 // bridge.js 里已没有 voiceLibrary / resolveVoicePathForV2 / sendVoiceForV2（2026-11-11
-// 改名迁到 stellar 时被 feature-strip 剥离，只剩 ../docs/guides/subsystems/SUBSYSTEM-VOICE.md 与旧备份），
+// 改名迁到 stellar 时被 feature-strip 剥离，只剩 docs/guides/SUBSYSTEM-VOICE.md 与旧备份），
 // 这段用例却还在跑，于是长期以「h.voiceLibrary is not a function」假失败挂在基线上。
 // 语音若重新上线，把用例从 _archive/backups/mode-gate-2026-11-13/test-audit-bridge.mjs.bak-20261113T1258 取回。
 

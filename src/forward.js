@@ -9,6 +9,7 @@
 
 import { truncateText } from './md-to-plain.js';
 import { cardTextFromSegmentData } from './qq-card.js';
+import { sanitizeInboundText } from './injection-guard.js';
 
 export function sanitizeForwardId(value) {
   const s = String(value ?? '').trim();
@@ -51,7 +52,7 @@ function segmentText(seg) {
     case 'forward': return '[转发]';
     // 2026-11-24 主人转发的 QQ 空间卡片她读不出东西：这里以前一律拍平成「[卡片消息]」，
     // 标题/链接/说说 id 全丢。现在跟普通消息走同一个解析（src/qq-card.js），
-    // 卡片会变成「[卡片·QQ空间] 分享了一条说说 — 示例账号的说说（说说 db0c…｜作者 QQ …）」。
+    // 卡片会变成「[卡片·QQ空间] 分享了一条说说 — 柳畔微风的说说（说说 db0c…｜作者 QQ …）」。
     case 'json': return cardTextFromSegmentData(d.data ?? d.json ?? d);
     case 'xml': return cardTextFromSegmentData(d.data ?? d.xml ?? d);
     default: return `[${seg.type ?? '未知'}]`;
@@ -64,6 +65,11 @@ function sanitizeCqString(s) {
 }
 
 function contentToText(content) {
+  // 2026-12-08 乙案：合并转发也是群友写的字，和普通消息一样消毒（【】→〖〗、去控制字符）。
+  return sanitizeInboundText(contentToRawText(content));
+}
+
+function contentToRawText(content) {
   if (typeof content === 'string') return sanitizeCqString(content);
   if (Array.isArray(content)) return sanitizeCqString(content.map(segmentText).join('').trim());
   if (content && typeof content === 'object') {
@@ -86,6 +92,11 @@ export function nodeText(node) {
 }
 
 function senderName(node) {
+  // 群名片同样是人写的：一起消毒，别让名字里塞「】」伪造出下一行。
+  return sanitizeInboundText(senderNameRaw(node));
+}
+
+function senderNameRaw(node) {
   if (!node || typeof node !== 'object') return '';
   const data = node.data && typeof node.data === 'object' ? node.data : {};
   const sender = node.sender;

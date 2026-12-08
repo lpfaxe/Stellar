@@ -67,7 +67,7 @@ async function sampleControlBaseline(cookie) {
   });
 }
 
-const probeDir = path.join(os.tmpdir(), 'stellar-retire-test');
+const probeDir = path.join(os.tmpdir(), 'qq-bridge-retire-test');
 fs.rmSync(probeDir, { recursive: true, force: true });
 fs.mkdirSync(probeDir, { recursive: true });
 

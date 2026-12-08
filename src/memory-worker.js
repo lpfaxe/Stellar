@@ -50,9 +50,13 @@ function ymd(at) {
   return d.getFullYear() + '-' + m + '-' + day;
 }
 
-/** 机械标题：首条用户消息的前 24 字；没有用户消息用首条 self。 */
+const GREETING_SKIP_RE = /^(?:在吗|在不在|哈喽|你好|hello|hi|hey|喂|嗯+|哦+|好+|哈哈+|周末忙完啦|忙吗|睡了吗|醒了吗|早安|晚安)[？?！!。.~～\s]*$/i;
+
+/** 机械标题：跳过首条纯寒暄短句，优先取有内容的用户消息的前 24 字；没有用户消息用首条 self。 */
 function autoTitle(rows) {
-  const pick = rows.find((r) => r.role === 'user' && String(r.text || '').trim()) || rows.find((r) => String(r.text || '').trim());
+  const users = rows.filter((r) => r.role === 'user' && String(r.text || '').trim());
+  const substantive = users.find((r) => !GREETING_SKIP_RE.test(String(r.text || '').trim()));
+  const pick = substantive || users[0] || rows.find((r) => String(r.text || '').trim());
   const text = String(pick?.text || '').replace(/\s+/g, ' ').trim();
   return text ? text.slice(0, 24) : '（未命名话题）';
 }
@@ -121,13 +125,21 @@ export function extractFactsFromRows(rows = [], { db: conn, log } = {}) {
     if (String(row.role || '') !== 'user') continue;
     const text = String(row.text || '');
     if (!looksFactful(text)) continue;
+    const ck = String(row.ck || row.conversation_key || '');
+    const rawOid = String(row.oid || row.owner_id || 'unknown');
+    const sid = String(row.speaker_id || '').trim();
+    // 群聊必须把事实归属到真正发言人 speaker_id，绝不能挂到 group:<群号> 名下。
+    const targetOwner = (ck.startsWith('group:') || rawOid.startsWith('group:'))
+      ? (/^\d{4,12}$/.test(sid) ? sid : '')
+      : rawOid;
+    if (!targetOwner) continue;
     out.scanned += 1;
     let list = [];
     try { list = extractFacts(text); } catch { list = []; }
     for (const f of list) {
       try {
         const res = upsertFact({
-          ownerId: row.oid || row.owner_id || 'unknown',
+          ownerId: targetOwner,
           kind: f.kind,
           label: f.label,
           text: f.text,
@@ -156,7 +168,7 @@ export function extractFactsFromRows(rows = [], { db: conn, log } = {}) {
 export function backfillFacts({ db: conn, limit = 5000, log } = {}) {
   const db = conn || openDb();
   const rows = db.prepare(
-    "SELECT id, conversation_key AS ck, owner_id AS oid, role, text, at, day_key FROM cache_msg "
+    "SELECT id, conversation_key AS ck, owner_id AS oid, speaker_id, role, text, at, day_key FROM cache_msg "
     + "WHERE role = 'user' ORDER BY at DESC LIMIT ?",
   ).all(Number(limit) || 5000);
   const res = extractFactsFromRows(rows, { db, log });
@@ -548,10 +560,10 @@ export function buildDreamPrompt(cand) {
   for (const f of cand.fragments) lines.push('- #' + f.id + ' [' + (f.facet || 'note') + '] ' + f.text);
   lines.push('');
   lines.push('## 要求');
-  lines.push('1) 标题要一眼看出「跟谁、说了什么」，≤20 字，不要「聊天记录」「日常」这种空话；摘要 ≤60 字，只写原文有的事。');
+  lines.push('1) 标题要一眼看出「跟谁、说了什么」，≤20 字，不要「聊天记录」「日常」这种空话；摘要 ≤60 字，只写原文有的事。可选附带 keywords（3~5 个同义/上位检索词，如提到大闸蟹/虾标 ["海鲜","甲壳类"]，便于换词召回）。');
   lines.push('2) pages 是「对这个人/这件事，现在怎么看」的结论页：一页只写一个主体，≤300 字，必须带 topic 来源 id；证据不足就少写，不要编。');
   lines.push('3) 零碎必须路由：长期偏好 → status=promoted 并在 note 写 fact:标签；一次性但还有用 → deferred；没用/已过时 → archived。');
-  lines.push('4) 只输出 JSON：{"topics":[{"id":"tp_...","title":"...","summary":"..."}],"pages":[{"topic":"tp_...","title":"...","body":"...","links":["..."]}],"fragments":[{"id":123,"status":"promoted|deferred|archived","note":"..."}],"reason":"一句话"}');
+  lines.push('4) 只输出 JSON：{"topics":[{"id":"tp_...","title":"...","summary":"...","keywords":["..."]}],"pages":[{"topic":"tp_...","title":"...","body":"...","links":["..."],"keywords":["..."]}],"fragments":[{"id":123,"status":"promoted|deferred|archived","note":"..."}],"reason":"一句话"}');
   return lines.join('\n');
 }
 
@@ -751,7 +763,15 @@ export async function runDream(opts = {}) {
     const id = String((item && item.id) || '');
     if (!byId.has(id)) continue;
     try {
-      const r = updateTopicTitle({ topicId: id, title: item.title, summary: item.summary, source: 'dream', reason: 'dream', db });
+      const r = updateTopicTitle({
+        topicId: id,
+        title: item.title,
+        summary: item.summary,
+        keywords: Array.isArray(item.keywords) ? item.keywords : [],
+        source: 'dream',
+        reason: 'dream',
+        db,
+      });
       if (r.ok) renamed += 1;
     } catch (e) { errors.push('title ' + id + ': ' + (e && e.message ? e.message : e)); }
   }
@@ -767,7 +787,17 @@ export async function runDream(opts = {}) {
         subjectId = sub ? sub.id : '';
       }
       if (!subjectId) continue;
-      const r = upsertPage({ subjectId, title: item.title, body: item.body, links: item.links, sources: [tid], updatedBy: 'dream', reason: 'dream', db });
+      const r = upsertPage({
+        subjectId,
+        title: item.title,
+        body: item.body,
+        links: item.links,
+        sources: [tid],
+        keywords: Array.isArray(item.keywords) ? item.keywords : [],
+        updatedBy: 'dream',
+        reason: 'dream',
+        db,
+      });
       if (r.ok) pages += 1;
     } catch (e) { errors.push('page ' + tid + ': ' + (e && e.message ? e.message : e)); }
   }
@@ -782,6 +812,23 @@ export async function runDream(opts = {}) {
       const note = String((item && item.note) || '').slice(0, 120);
       if (status === 'promoted') {
         db.prepare("UPDATE fragment SET status = 'promoted', routed_to = ?, promoted_at = ?, resolved_at = ? WHERE id = ?").run(note, now, now, id);
+        try {
+          const frag = db.prepare('SELECT owner_id, text, facet FROM fragment WHERE id = ?').get(id);
+          if (frag && frag.owner_id && !String(frag.owner_id).startsWith('group:') && String(frag.text || '').trim()) {
+            const cleanLabel = (note.replace(/^fact:\s*/i, '').trim() || String(frag.facet || '偏好').trim() || '零碎').slice(0, 16);
+            upsertFact({
+              ownerId: String(frag.owner_id),
+              kind: 'note',
+              label: '零碎:' + cleanLabel,
+              text: String(frag.text).trim().slice(0, 120),
+              privacy: 'private',
+              weight: 4,
+              source: 'dream',
+              at: now,
+              db,
+            });
+          }
+        } catch {}
       } else {
         db.prepare('UPDATE fragment SET status = ?, routed_to = ?, resolved_at = ? WHERE id = ?').run(status, note, now, id);
       }

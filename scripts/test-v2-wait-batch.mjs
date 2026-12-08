@@ -33,7 +33,8 @@ const important = (m) => m.isOwner === true || m.quoteTargetIsSelf === true || S
   assert.equal(folded.length, 0);
 }
 
-const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8')
+  + '\n' + fs.readFileSync(path.resolve('src/bridge/routes/social-v2.js'), 'utf8');
 assert.ok(bridge.includes('backlogImmediate'), '积压消息必须走立即返回路径');
 assert.ok(bridge.includes('maxBatchMessages') && bridge.includes('maxBatchChars'), 'wait 必须有条数/字符上限');
 assert.ok(bridge.includes('foldedCount') && bridge.includes('foldedPreview'), '折叠必须可见');

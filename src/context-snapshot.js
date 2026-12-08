@@ -6,6 +6,8 @@
  *
  * 不负责权限、token、群分层；这些由 bridge 在调用前处理。
  */
+import { nowInfo, stamp } from './time-format.js';
+
 export const SNAPSHOT_VERSION = 1;
 
 export const DEFAULT_SNAPSHOT_CAPS = Object.freeze({
@@ -25,12 +27,15 @@ function textOf(m) {
   return String(m?.plain ?? m?.text ?? m?.tail ?? '').replace(/\s+/g, ' ').trim();
 }
 
-function messageItem(m, caps) {
+function messageItem(m, caps, now) {
   const text = textOf(m);
+  const at = Number(m?.time) || Number(m?.at) || 0;
   return {
     seq: Number.isSafeInteger(m?.seq) ? m.seq : null,
     messageId: m?.messageId ? String(m.messageId) : '',
-    at: Number(m?.time) || Number(m?.at) || 0,
+    at,
+    // 2026-12-08：毫秒旁边给人读的时间，工具结果里不再只有 1796697631128。
+    timeText: at ? stamp(at, now) : '',
     sender: String(m?.sender ?? m?.user_id ?? ''),
     text: text.slice(0, caps.textChars),
     textTruncated: text.length > caps.textChars,
@@ -67,7 +72,7 @@ export function buildContextSnapshot({ key = '', st = {}, include = null, caps =
   const unreadFiltered = Number(afterSeq) > 0 ? unreadAll.filter((m) => Number(m.seq) > Number(afterSeq)) : unreadAll;
   const unreadSlice = unreadFiltered.slice(-c.unread);
   const unread = {
-    items: unreadSlice.map((m) => messageItem(m, c)),
+    items: unreadSlice.map((m) => messageItem(m, c, now)),
     total: unreadFiltered.length,
     truncated: unreadFiltered.length > unreadSlice.length,
     nextAfterSeq: unreadSlice.length && Number.isSafeInteger(unreadSlice[unreadSlice.length - 1]?.seq)
@@ -77,7 +82,7 @@ export function buildContextSnapshot({ key = '', st = {}, include = null, caps =
   const recentAll = Array.isArray(st.recentMessages) ? st.recentMessages.filter(Boolean) : [];
   const recentSlice = recentAll.slice(-c.recent);
   const recent = {
-    items: recentSlice.map((m) => messageItem(m, c)),
+    items: recentSlice.map((m) => messageItem(m, c, now)),
     total: recentAll.length,
     truncated: recentAll.length > recentSlice.length,
   };
@@ -128,6 +133,8 @@ export function buildContextSnapshot({ key = '', st = {}, include = null, caps =
     key,
     groupName,
     fetchedAt: now,
+    // 2026-12-08：「现在」跟着每次结果走，别让她拿十几分钟前的快照当此刻。
+    now: nowInfo(now),
     caps: c,
     counts: {
       unread: unreadAll.length,

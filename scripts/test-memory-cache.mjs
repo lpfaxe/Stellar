@@ -37,9 +37,9 @@ test('cacheKind：图片/表情/转发/文字', () => {
 });
 
 test('入站：有正文就落，且 owner 标签与 kind 都对', async () => {
-  const payload = cacheInbound({ conversationKey: 'private:1000000003', speakerId: '1000000003', speakerName: '测试员A', text: '帮我画一张挽昼的图', media: [], forwardIds: [] }, () => {});
+  const payload = cacheInbound({ conversationKey: 'private:2493502782', speakerId: '2493502782', speakerName: '测试员A', text: '帮我画一张挽昼的图', media: [], forwardIds: [] }, () => {});
   assert.equal(payload.role, 'user');
-  assert.equal(payload.ownerId, '1000000003');
+  assert.equal(payload.ownerId, '2493502782');
   assert.equal(payload.kind, 'text');
   await sleep(60);
   const rows = dbMod.pendingRows();
@@ -49,7 +49,7 @@ test('入站：有正文就落，且 owner 标签与 kind 都对', async () => {
 });
 
 test('入站：只有图、正文为空也要落（否则话题里「发了张图」整段消失）', async () => {
-  cacheInbound({ conversationKey: 'private:1000000003', speakerId: '1000000003', speakerName: '测试员A', text: '', media: [{ kind: 'image', url: 'https://x/y.jpg' }] }, () => {});
+  cacheInbound({ conversationKey: 'private:2493502782', speakerId: '2493502782', speakerName: '测试员A', text: '', media: [{ kind: 'image', url: 'https://x/y.jpg' }] }, () => {});
   await sleep(60);
   const rows = dbMod.pendingRows();
   const hit = rows.find((r) => r.kind === 'image');
@@ -63,9 +63,9 @@ test('空正文 + 无媒体（纯拍一拍）不落库', () => {
 });
 
 test('出站 role 必须是 self，speaker_id 是机器人自己的 QQ', async () => {
-  const payload = cacheOutbound({ conversationKey: 'private:1000000003', text: '行，那你想要什么角度', at: Date.now(), selfUserId: '1000000002' }, () => {});
+  const payload = cacheOutbound({ conversationKey: 'private:2493502782', text: '行，那你想要什么角度', at: Date.now(), selfUserId: '2601728971' }, () => {});
   assert.equal(payload.role, 'self');
-  assert.equal(payload.speakerId, '1000000002');
+  assert.equal(payload.speakerId, '2601728971');
   await sleep(60);
   const rows = dbMod.pendingRows();
   const self = rows.find((r) => r.role === 'self');
@@ -80,11 +80,12 @@ test('切出来的分段双方都在（入站+出站合并后的真实效果）'
   assert.deepEqual([...roles].sort(), ['self', 'user']);
 });
 
+
 test('桥接自己的系统提示不进出站记忆（2026-11-18 的 502 横幅事故）', () => {
   // 事故原样：她「发」了这条错误横幅，对方没回 → 单边 → 降级成零碎记忆。
   const banner = '⚠️ agent 处理出错：DeepSeek Messages request failed (502)';
   assert.equal(isSystemNotice(banner), true);
-  assert.equal(cacheOutbound({ conversationKey: 'private:1000000004', text: banner, at: Date.now(), selfUserId: '1000000002' }, () => {}), null);
+  assert.equal(cacheOutbound({ conversationKey: 'private:2474013276', text: banner, at: Date.now(), selfUserId: '2601728971' }, () => {}), null);
   assert.equal(cacheOutbound({ conversationKey: 'private:1', text: '⏹️ 已停止', at: Date.now() }, () => {}), null);
   assert.equal(cacheOutbound({ conversationKey: 'private:1', text: '🔐 agent 请求审批：stellar_bili_post', at: Date.now() }, () => {}), null);
   // 她真正说的话里也可能带 ⚠️，但不能按「像不像系统话」误杀

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Real-browser tests against an isolated fixture. Never starts the bridge or sends real messages. */
+/** Real-browser tests against an isolated fixture. Never starts qq-bridge or sends real messages. */
 import assert from 'node:assert/strict';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';

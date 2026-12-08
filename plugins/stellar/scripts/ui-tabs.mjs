@@ -8,7 +8,7 @@ import { discoverDshBaseUrl } from '../../../src/dsh-port.js';
 
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const PORT = 9226;
-// 端口会漂移：优先 DSH_URL，其次自动发现，最后才用旧默认值。
+// 端口会漂移（PITFALLS #5）：优先 DSH_URL，其次自动发现，最后才用旧默认值。
 const DSH = process.env.DSH_URL || await discoverDshBaseUrl() || 'http://127.0.0.1:3080';
 const PROFILE = path.join(os.tmpdir(), `dsh-ui-tabs-${Date.now()}`);
 const OUT_DIR = path.join(import.meta.dirname, '..', 'docs');
@@ -219,7 +219,7 @@ try {
   console.log('bili-start-card', biliStartFound);
   const nameRuleField = await evaluate(`(() => document.body.textContent.includes('鱼名开头词'))()`);
   console.log('bili-name-rule-field', nameRuleField);
-  const inputInfo = await evaluate(`(() => [...document.querySelectorAll('input')].filter(i => (i.value.includes('fish') || /逗号分隔/.test(i.placeholder || '')) || i.placeholder === '逗号分隔').slice(0, 12).map(i => ({
+  const inputInfo = await evaluate(`(() => [...document.querySelectorAll('input')].filter(i => i.value === '肥鱼' || i.value.includes('fish, 鱼') || i.placeholder === '逗号分隔').slice(0, 12).map(i => ({
     value: i.value, placeholder: i.placeholder, readOnly: i.readOnly, disabled: i.disabled,
     pointerEvents: getComputedStyle(i).pointerEvents, display: getComputedStyle(i).display,
     closest: (i.closest('.qbw-row, .qbw-field, label, div')?.textContent || '').slice(0, 80),

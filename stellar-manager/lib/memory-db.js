@@ -9,12 +9,48 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { REPO, SURF } from './paths.js'
+import { REPO, SURF, BRIDGE_CFG } from './paths.js'
 import { contactIndex, labelForKey, relationFor } from './people.js'
+import { pluginImport } from './plugin-root.js'
 
+const coreMemoryDb = await pluginImport('src/memory-db.js')
+
+// 库文件名跟桥接同源（2026-12-07 主人 m03840）：config.json 的 memory.dbFileName。
+// 规则与 stellar/src/memory-db.js 的 pickDbFile 保持一致：配置名已存在才用；
+// 配置名还没迁、旧 memory.db 在 → 继续用旧名；都不在 → 用配置名（新装）。
 const DB_NAME = 'memory.db'
+const DB_FILE_ENV = 'STELLAR_MEMORY_DB_NAME'
+const DB_FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.db$/
+let dbNameCache = { mtimeMs: -1, name: '' }
 const MAX_LIMIT = 200
 const TRASH_DIR = 'memory-trash'
+
+function configuredDbName() {
+  const env = String(process.env[DB_FILE_ENV] || '').trim()
+  if (env && DB_FILE_RE.test(env)) return env
+  try {
+    const st = fs.statSync(BRIDGE_CFG)
+    if (st.mtimeMs !== dbNameCache.mtimeMs) {
+      let raw = fs.readFileSync(BRIDGE_CFG, 'utf8')
+      if (raw.charCodeAt(0) === 0xFEFF) raw = raw.slice(1)
+      const name = String(JSON.parse(raw)?.memory?.dbFileName || '').trim()
+      dbNameCache = { mtimeMs: st.mtimeMs, name: DB_FILE_RE.test(name) ? name : '' }
+    }
+  } catch {
+    dbNameCache = { mtimeMs: -1, name: '' }
+  }
+  return dbNameCache.name
+}
+
+/** 某个记忆目录里实际存在的库文件；没有就返回按配置该建的那个路径。 */
+function dbInDir(dir) {
+  const name = configuredDbName()
+  const preferred = path.join(dir, name || DB_NAME)
+  if (name && fs.existsSync(preferred)) return preferred
+  const legacy = path.join(dir, DB_NAME)
+  if (name && name !== DB_NAME && fs.existsSync(legacy)) return legacy
+  return preferred
+}
 
 function pad(n) { return String(n).padStart(2, '0') }
 export function dayOf(ms) {
@@ -35,7 +71,7 @@ function characterDir() {
   try {
     for (const role of fs.readdirSync(base)) {
       const dir = path.join(base, role, 'memory')
-      const file = path.join(dir, DB_NAME)
+      const file = dbInDir(dir)
       if (!fs.existsSync(file)) continue
       const mtime = fs.statSync(file).mtimeMs
       if (!best || mtime > best.mtime) best = { dir, role, name: role, mtime }
@@ -47,7 +83,7 @@ function characterDir() {
 
 export function memoryDbInfo() {
   const who = characterDir()
-  const file = path.join(who.dir, DB_NAME)
+  const file = dbInDir(who.dir)
   let bytes = 0
   let mtime = 0
   try { const st = fs.statSync(file); bytes = st.size; mtime = st.mtimeMs } catch {}
@@ -750,7 +786,7 @@ export function listProfiles() {
   let db = null;
   try {
     db = openRead(info.file);
-    const rows = db.prepare('SELECT * FROM profile ORDER BY updated_at DESC').all();
+    const rows = coreMemoryDb.listProfiles({ db });
     const items = rows.map(function (r) {
       const v = ownerView(index, r.owner_id);
       let tags = [];
@@ -907,15 +943,10 @@ export function pendingRequests() {
 /* ── 见闻区（2026-11-13 主人加的）：B站 / QQ好友爱看 ───────────────────────────
  *
  * 这两个区不按话题切分：她自己看完写一段总结，一行一条（zone_note 表，由
- * stellar/src/memory-db.js 建表与写入）。面板这边只做两件事：看、删。
- * 删之前照旧导出到 memory-trash/，误删能救回来。
+ * stellar/src/memory-db.js 建表、写入与查询）。面板这边统一委托给 coreMemoryDb，
+ * 删之前导出到 memory-trash/，误删能救回来。
  */
-export const ZONE_LABELS = { bili: 'B站', qzone: '好友爱看' }
-
-function zoneOfName(name) {
-  const z = String(name || '').trim()
-  return z === 'bili' || z === 'qzone' ? z : ''
-}
+export const ZONE_LABELS = coreMemoryDb.ZONE_LABELS
 
 /** 两个区的条数/今天条数；表还没建（老库）就回 0，不报错。 */
 export function zoneStats() {
@@ -925,12 +956,7 @@ export function zoneStats() {
   let db = null
   try {
     db = openRead(info.file)
-    for (const zone of ['bili', 'qzone']) {
-      out[zone].total = countOf(db, 'SELECT COUNT(*) FROM zone_note WHERE zone = ?', zone)
-      out[zone].today = countOf(db, 'SELECT COUNT(*) FROM zone_note WHERE zone = ? AND day_key = ?', zone, dayOf())
-      const row = safe(function () { return db.prepare('SELECT MAX(at) AS t FROM zone_note WHERE zone = ?').get(zone) }, null)
-      out[zone].lastAt = Number(row && row.t) || 0
-    }
+    return coreMemoryDb.zoneStats({ day: dayOf(), db })
   } catch { /* 表不存在就当空 */ } finally {
     if (db) safe(function () { db.close() }, null)
   }
@@ -939,7 +965,7 @@ export function zoneStats() {
 
 /** 某个区的条目（新→旧）。day 不传 = 最近 limit 条。 */
 export function listZoneNotes(opts = {}) {
-  const zone = zoneOfName(opts.zone)
+  const zone = coreMemoryDb.normalizeZone(opts.zone)
   if (!zone) return { ok: false, message: 'zone 只能是 bili 或 qzone', rows: [] }
   const info = memoryDbInfo()
   if (!info.exists) return { ok: true, zone, label: ZONE_LABELS[zone], rows: [], total: 0 }
@@ -948,11 +974,11 @@ export function listZoneNotes(opts = {}) {
   let db = null
   try {
     db = openRead(info.file)
-    const rows = safe(function () {
-      if (day) return db.prepare('SELECT id, zone, day_key, text, items, source, at FROM zone_note WHERE zone = ? AND day_key = ? ORDER BY at DESC LIMIT ?').all(zone, day, limit)
-      return db.prepare('SELECT id, zone, day_key, text, items, source, at FROM zone_note WHERE zone = ? ORDER BY at DESC LIMIT ?').all(zone, limit)
-    }, []) || []
-    const total = countOf(db, 'SELECT COUNT(*) FROM zone_note WHERE zone = ?', zone)
+    const hasTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'zone_note'").get()
+    if (!hasTable) return { ok: true, zone, label: ZONE_LABELS[zone], rows: [], total: 0, missing: true }
+    const rows = coreMemoryDb.listZoneNotes({ zone, day, limit, db })
+    const stats = coreMemoryDb.zoneStats({ day: dayOf(), db })
+    const total = Number(stats && stats[zone] && stats[zone].total) || 0
     return {
       ok: true,
       zone,
@@ -960,14 +986,12 @@ export function listZoneNotes(opts = {}) {
       day,
       total,
       rows: rows.map(function (r) {
-        let items = []
-        try { items = JSON.parse(String(r.items || '[]')) } catch {}
         return {
           id: Number(r.id) || 0,
           zone: String(r.zone || zone),
           day: String(r.day_key || ''),
           text: String(r.text || ''),
-          items: Array.isArray(items) ? items.slice(0, 20) : [],
+          items: Array.isArray(r.items) ? r.items.slice(0, 20) : [],
           source: String(r.source || ''),
           at: Number(r.at) || 0
         }
@@ -1000,7 +1024,7 @@ export function deleteZoneNote({ id } = {}) {
     const out = path.join(dir, 'zone-' + stamp + '.json')
     fs.writeFileSync(out, JSON.stringify({ kind: 'zone_note', at: Date.now(), row }, null, 2), 'utf8')
     db.exec('BEGIN')
-    try { db.prepare('DELETE FROM zone_note WHERE id = ?').run(target); db.exec('COMMIT') }
+    try { coreMemoryDb.deleteZoneNote(target, { db }); db.exec('COMMIT') }
     catch (e) { try { db.exec('ROLLBACK') } catch {} throw e }
     return { ok: true, id: target, zone: String(row.zone || ''), exported: out }
   } catch (e) {
@@ -1012,7 +1036,7 @@ export function deleteZoneNote({ id } = {}) {
 
 /** 清空一个区（可只清某天）。整区清空前把剩下的都导出去 trash。 */
 export function clearZoneNotes({ zone, day } = {}) {
-  const z = zoneOfName(zone)
+  const z = coreMemoryDb.normalizeZone(zone)
   if (!z) return { ok: false, message: 'zone 只能是 bili 或 qzone' }
   const info = memoryDbInfo()
   if (!info.exists) return { ok: false, message: '库还是空的' }
@@ -1031,12 +1055,12 @@ export function clearZoneNotes({ zone, day } = {}) {
     const out = path.join(dir, 'zone-clear-' + stamp + '.json')
     fs.writeFileSync(out, JSON.stringify({ kind: 'zone_note_clear', at: Date.now(), zone: z, day: d, rows }, null, 2), 'utf8')
     db.exec('BEGIN')
+    let res
     try {
-      if (d) db.prepare('DELETE FROM zone_note WHERE zone = ? AND day_key = ?').run(z, d)
-      else db.prepare('DELETE FROM zone_note WHERE zone = ?').run(z)
+      res = coreMemoryDb.clearZoneNotes({ zone: z, day: d, db })
       db.exec('COMMIT')
     } catch (e) { try { db.exec('ROLLBACK') } catch {} throw e }
-    return { ok: true, zone: z, deleted: rows.length, exported: out }
+    return { ok: true, zone: z, deleted: Number(res && res.deleted) || rows.length, exported: out }
   } catch (e) {
     return { ok: false, message: '清不动：' + String(e && e.message || e) }
   } finally {
@@ -1046,62 +1070,69 @@ export function clearZoneNotes({ zone, day } = {}) {
 
 /* ── 重要事实（2026-11-13 主人加的）：生日/忌口/联系方式这类按人对号存 ───────────
  *
- * 表 fact 由 stellar/src/memory-db.js 建（SCHEMA_VERSION 3）。她那边只读，按说话人裁隐私；
- * 面板这边是主人手写的入口：新增、改、删。privacy=secret 的条目只在她本人私聊与面板可见。
+ * 表 fact 由 stellar/src/memory-db.js 建（SCHEMA_VERSION 3）。读/删/常量直接复用 coreMemoryDb，
+ * 面板这边补充 ownerView 映射与写删前 memory-trash 导出。
  */
-export const FACT_KINDS = {
-  birthday: '生日', anniversary: '纪念日', like: '喜欢', dislike: '不喜欢',
-  allergy: '忌口/过敏', contact: '联系方式', address: '地址', nickname: '称呼',
-  promise: '约定', identity: '身份', note: '其他',
-}
-export const FACT_PRIVACY = { normal: '公开', private: '私密', secret: '机密' }
+const PANEL_FACT_KIND_LABELS = { ...coreMemoryDb.FACT_KIND_LABELS, dislike: '不喜欢', allergy: '忌口/过敏', note: '其他' }
+export const FACT_KINDS = Object.fromEntries(
+  coreMemoryDb.FACT_KINDS.map(function (k) { return [k, PANEL_FACT_KIND_LABELS[k] || k] })
+)
+const PANEL_FACT_PRIVACY_LABELS = { normal: '公开', private: '私密', secret: '机密' }
+export const FACT_PRIVACY = Object.fromEntries(
+  coreMemoryDb.FACT_PRIVACY.map(function (p) { return [p, PANEL_FACT_PRIVACY_LABELS[p] || p] })
+)
 const FACT_PRIVACY_RANK = { normal: 1, private: 2, secret: 3 }
-
-function normalizeFact(row, index) {
-  const v = ownerView(index, row.owner_id)
-  const kind = String(row.kind || 'note')
-  const privacy = String(row.privacy || 'private')
-  return {
-    id: Number(row.id) || 0,
-    ownerId: String(row.owner_id || ''),
-    ownerLabel: v.label,
-    relation: v.relation,
-    kind: kind,
-    kindLabel: FACT_KINDS[kind] || '其他',
-    label: String(row.label || ''),
-    text: String(row.text || ''),
-    privacy: privacy,
-    privacyLabel: FACT_PRIVACY[privacy] || '私密',
-    weight: Number(row.weight) || 0,
-    source: String(row.source || 'manual'),
-    day: String(row.day_key || ''),
-    at: Number(row.at) || 0,
-    updatedAt: Number(row.updated_at) || 0
-  }
-}
 
 export function listFacts(opts = {}) {
   const info = memoryDbInfo()
   const owner = String(opts.owner || '').trim()
   const privacy = String(opts.privacy || '').trim()
   const limit = Math.max(1, Math.min(MAX_LIMIT, Number(opts.limit) || 50))
-  if (!info.exists) return { ok: true, rows: [], total: 0, empty: true, stats: factStats() }
+  const emptyStats = { total: 0, secret: 0, today: 0, owners: 0 }
+  if (!info.exists) return { ok: true, rows: [], total: 0, empty: true, stats: emptyStats }
   let db = null
   try {
     db = openRead(info.file)
+    const hasTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'fact'").get()
+    if (!hasTable) return { ok: true, rows: [], total: 0, missing: true, stats: emptyStats }
+    const wantPrivacy = FACT_PRIVACY_RANK[privacy] ? privacy : ''
     const where = []
     const args = []
     if (owner) { where.push('owner_id = ?'); args.push(owner) }
-    if (FACT_PRIVACY_RANK[privacy]) { where.push('privacy = ?'); args.push(privacy) }
+    if (wantPrivacy) { where.push('privacy = ?'); args.push(wantPrivacy) }
     const clause = where.length ? (' WHERE ' + where.join(' AND ')) : ''
-    const sql = 'SELECT * FROM fact' + clause + ' ORDER BY weight DESC, updated_at DESC LIMIT ?'
-    const rows = safe(function () { return db.prepare(sql).all(...args, limit) }, []) || []
+    const rows = coreMemoryDb.listFacts({ ownerId: owner, privacy: wantPrivacy, limit, sort: 'weight', db })
     const total = countOf(db, 'SELECT COUNT(*) FROM fact' + clause, ...args)
     const index = peopleIndex()
-    return { ok: true, total: total, rows: rows.map(function (r) { return normalizeFact(r, index) }), stats: factStats() }
+    const s = coreMemoryDb.factStats({ day: dayOf(), db })
+    return {
+      ok: true,
+      total: total,
+      rows: rows.map(function (r) {
+        const v = ownerView(index, r.ownerId)
+        return {
+          id: Number(r.id) || 0,
+          ownerId: String(r.ownerId || ''),
+          ownerLabel: v.label,
+          relation: v.relation,
+          kind: r.kind,
+          kindLabel: FACT_KINDS[r.kind] || '其他',
+          label: String(r.label || ''),
+          text: String(r.text || ''),
+          privacy: r.privacy,
+          privacyLabel: FACT_PRIVACY[r.privacy] || '私密',
+          weight: Number(r.weight) || 0,
+          source: String(r.source || 'manual'),
+          day: String(r.day || ''),
+          at: Number(r.at) || 0,
+          updatedAt: Number(r.updatedAt) || 0
+        }
+      }),
+      stats: { total: s.total, secret: s.secret, today: s.today, owners: s.owners }
+    }
   } catch (e) {
     const msg = String(e && e.message || e)
-    if (/no such table/i.test(msg)) return { ok: true, rows: [], total: 0, missing: true, stats: factStats() }
+    if (/no such table/i.test(msg)) return { ok: true, rows: [], total: 0, missing: true, stats: emptyStats }
     return { ok: false, message: '读事实失败：' + msg, rows: [] }
   } finally {
     if (db) safe(function () { db.close() }, null)
@@ -1115,10 +1146,8 @@ export function factStats() {
   let db = null
   try {
     db = openRead(info.file)
-    out.total = countOf(db, 'SELECT COUNT(*) FROM fact')
-    out.secret = countOf(db, "SELECT COUNT(*) FROM fact WHERE privacy = 'secret'")
-    out.today = countOf(db, 'SELECT COUNT(*) FROM fact WHERE day_key = ?', dayOf())
-    out.owners = countOf(db, 'SELECT COUNT(DISTINCT owner_id) FROM fact')
+    const s = coreMemoryDb.factStats({ day: dayOf(), db })
+    return { total: s.total, secret: s.secret, today: s.today, owners: s.owners }
   } catch {} finally {
     if (db) safe(function () { db.close() }, null)
   }
@@ -1203,7 +1232,7 @@ export function deleteFact({ id } = {}) {
     const out = path.join(dir, 'fact-' + stamp + '.json')
     fs.writeFileSync(out, JSON.stringify({ kind: 'fact', at: Date.now(), row: row }, null, 2), 'utf8')
     db.exec('BEGIN')
-    try { db.prepare('DELETE FROM fact WHERE id = ?').run(target); db.exec('COMMIT') }
+    try { coreMemoryDb.deleteFact(target, { db }); db.exec('COMMIT') }
     catch (e) { try { db.exec('ROLLBACK') } catch {} throw e }
     return { ok: true, id: target, exported: out }
   } catch (e) {

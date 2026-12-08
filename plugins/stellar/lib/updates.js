@@ -3,8 +3,8 @@
  *
  * 管的是"一坨可独立更新的东西"：
  *   · Stellar 本体（本仓库）        ← DSH 插件与桥接都在里面
- *   · 语音包（本地 / 云端）          ← 装在 voice-packs 目录下
- *   · 桌宠                          ← 装在 pet/app
+ *   · 语音包（surfvoice-local / -cloud）  ← 装在 voice-packs 目录下
+ *   · 桌宠（surfpet）                ← 装在 pet/app
  *   · 未来加入的扩展                  ← 配置里 `updates.components[]` 登记
  *
  * 设计原则（和项目其它地方的删除/覆盖纪律一致）：
@@ -1854,7 +1854,7 @@ export function createUpdatesService({ stateDir, components, blockedReason = () 
           results.push({
             id: item.id, ok: true, from: report.local, to: merged.head,
             message: `${report.name} 已更新（${report.behind} 个提交）`,
-            restart: String(item.id).startsWith('voice') ? '重启对应语音服务' : (item.id === 'stellar' ? '重启 DSH' : '重启对应组件'),
+            restart: String(item.id).startsWith('surfvoice') ? '重启对应语音服务' : (item.id === 'stellar' ? '重启 DSH' : '重启对应组件'),
           });
           continue;
         }

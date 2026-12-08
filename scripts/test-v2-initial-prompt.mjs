@@ -289,19 +289,15 @@ await test('端到端：群消息进线触发的首次唤醒，投递给 DSH 的
   } finally { await h.close(); }
 });
 
-// ── 9. 控制台静态接线（无浏览器环境下的替代回归） ────────────────────────────
-await test('控制台有初始提示词面板，且事件/接口都已接线', async () => {
+// ── 9. 控制台轻量引导页（旧控制台已于 2026-12-08 精简为跳转 :3300 轻页） ──────
+await test('控制台引导页指向 :3300 且加载时不自动请求接口', async () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const html = fs.readFileSync(path.join(root, 'public', 'console.html'), 'utf8');
-  for (const id of ['v2InitPromptKey', 'v2InitPromptText', 'v2InitPromptLoad', 'v2InitPromptSave', 'v2InitPromptClear', 'v2InitPromptMsg', 'v2InitPromptCount', 'v2InitPromptMax']) {
-    const n = (html.match(new RegExp(`id="${id}"`, 'g')) ?? []).length;
-    assert.equal(n, 1, `控制台元素 ${id} 必须存在且唯一（实际 ${n} 处）`);
-  }
-  assert.match(html, /getElementById\('v2InitPromptSave'\)\.addEventListener/, '保存按钮已绑定事件');
-  assert.match(html, /api\('\/api\/socialV2\/initial-prompt'/, '面板调用 /api/socialV2/initial-prompt');
-  assert.match(html, /仅在首次唤醒|只在.*首次唤醒/, '面板要说明"仅首次唤醒生效"这一关键行为');
+  assert.match(html, /id="goPanelBtn"/, '轻页必须包含 goPanelBtn 跳转按钮');
+  assert.match(html, /:3300/, '轻页必须指向 :3300 新版面板');
   // 面板不得在页面加载时自动请求接口（否则离线 fixture 与请求基线都会变）
   assert.ok(!/window\.addEventListener\('load'[\s\S]{0,400}initial-prompt/.test(html), '面板不应在页面加载时自动拉取');
+  assert.ok(!/fetch\(|XMLHttpRequest/.test(html), '轻量引导页不应主动发起网络请求');
 });
 
 if (failures) {

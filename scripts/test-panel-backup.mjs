@@ -36,13 +36,20 @@ db.prepare("INSERT INTO meta(k,v) VALUES('probe','before')").run();
 const now = Date.now();
 const day = new Date(now).toISOString().slice(0, 10);
 db.prepare("INSERT INTO topic(id,owner_id,conversation_key,day_key,title,summary,tier,importance,facets,sentiment,msg_count,started_at,ended_at,created_at,scope) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-  .run('tp_backup', '1000000007', 'private:1000000007', day, '备份前的话题', '摘要', 'daily', 0, '[]', '', 1, now, now, now, 'direct');
-db.prepare("INSERT INTO search_doc(ref_type,ref_id,owner_id,body,bigrams,at) VALUES('topic','tp_backup','1000000007','备份前的话题','备份',?)").run(now);
+  .run('tp_backup', '3025145051', 'private:3025145051', day, '备份前的话题', '摘要', 'daily', 0, '[]', '', 1, now, now, now, 'direct');
+db.prepare("INSERT INTO search_doc(ref_type,ref_id,owner_id,body,bigrams,at) VALUES('topic','tp_backup','3025145051','备份前的话题','备份',?)").run(now);
 db.close();
 fs.writeFileSync(path.join(surf, 'notepad', 'index.json'), JSON.stringify({ version: 1, notes: [{ id: 'n1', title: '旧模板', file: 'n1.md', chars: 3, createdAt: now, updatedAt: now, tags: [] }] }), 'utf8');
 fs.writeFileSync(path.join(noteDir, 'n1.md'), '旧模板', 'utf8');
 
 const mod = await import(pathToFileURL(path.join(ROOT, '..', 'stellar-manager', 'lib', 'backup.js')).href);
+const cryptoMod = await import(pathToFileURL(path.join(ROOT, '..', 'stellar-manager', 'lib', 'backup-crypto.js')).href);
+
+function unpackBackup(name) {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'stellar-backup-view-'));
+  cryptoMod.extractArchive({ archive: cryptoMod.archivePath(path.join(surf, 'backups', name)), outDir: out, password: cryptoMod.backupPassword() });
+  return out;
+}
 
 let bad = 0;
 function ok(cond, name, extra = '') {
@@ -52,8 +59,12 @@ function ok(cond, name, extra = '') {
 
 const made = mod.createBackup({ by: 'test', keep: 10 });
 ok(made.ok === true && made.bytes > 0, '备份成功且体积大于 0', JSON.stringify(made));
-ok(fs.existsSync(path.join(surf, 'backups', made.name, 'memory.db')), '备份里有一致性 memory.db');
-ok(fs.existsSync(path.join(surf, 'backups', made.name, 'notepad', 'notes', 'n1.md')), '备份里有记事本');
+ok(made.ok && made.encrypted === true && fs.existsSync(cryptoMod.archivePath(path.join(surf, 'backups', made.name))), '备份是加密包');
+ok(made.ok && !fs.existsSync(path.join(surf, 'backups', made.name, 'memory.db')), '备份目录不留明文 memory.db');
+const view = made.ok ? unpackBackup(made.name) : '';
+ok(Boolean(view) && fs.existsSync(path.join(view, 'memory.db')), '加密包里有 memory.db');
+ok(Boolean(view) && fs.existsSync(path.join(view, 'notepad', 'notes', 'n1.md')), '加密包里有记事本');
+if (view) fs.rmSync(view, { recursive: true, force: true });
 const list = mod.listBackups();
 ok(list.ok === true && list.count === 1 && list.items[0].name === made.name, '列表能看到这份备份', JSON.stringify(list.items.map((x) => x.name)));
 
@@ -76,10 +87,15 @@ const before = fs.readdirSync(surf).filter((x) => x.startsWith('notepad.before-r
 ok(before.length === 1, '恢复前旧记事本留了底', before.join(','));
 
 // schema 不一致：把备份库改成 v6，恢复必须拒绝，当前话题不能被清空。
-const bakDb = path.join(surf, 'backups', made.name, 'memory.db');
+// 加密包不能原地改：解出来改 schema，再重新打回去。
+const bakDir = unpackBackup(made.name);
+const bakDb = path.join(bakDir, 'memory.db');
 let b = new DatabaseSync(bakDb);
 b.prepare("UPDATE meta SET v = '6' WHERE k = 'schema_version'").run();
 b.close();
+fs.rmSync(cryptoMod.archivePath(path.join(surf, 'backups', made.name)), { force: true });
+cryptoMod.archiveFiles({ cwd: bakDir, files: ['memory.db', 'notepad'], archive: cryptoMod.archivePath(path.join(surf, 'backups', made.name)), password: cryptoMod.backupPassword() });
+fs.rmSync(bakDir, { recursive: true, force: true });
 const refused = mod.restoreBackup({ name: made.name, by: 'test' });
 ok(refused.ok === false && /schema/.test(String(refused.message || '')), 'schema 不一致拒绝恢复', JSON.stringify(refused));
 check = new DatabaseSync(live, { readOnly: true });

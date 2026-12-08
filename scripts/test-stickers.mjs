@@ -124,28 +124,18 @@ console.log('## sticker-lib 纯函数');
 
 console.log('## 配置文件');
 {
+  const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8'));
+  const tools = cfg.socialV2?.tools ?? {};
+  ok(tools.listStickers === true, 'config listStickers=true');
+  ok(tools.getStickerImage === true, 'config getStickerImage=true');
+  ok(tools.sendSticker === true, 'config sendSticker=true');
+  ok(tools.stickerNote === true, 'config stickerNote=true');
+  // 示例配置必须保持「默认禁用」；真实 config.json 允许管理员显式打开（当前就是打开状态）。
   const example = JSON.parse(fs.readFileSync(path.join(ROOT, 'config.example.json'), 'utf8'));
-  // 示例配置必须保持「默认禁用」；真实 config.json 允许管理员显式打开。
   ok(example.socialV2?.tools?.setStickerRemark === false, '示例配置 setStickerRemark=false（默认禁用）');
-  ok(example.socialV2?.tools?.listStickers === true, '示例配置 listStickers=true');
-  ok(!('sendCaptionMaxChars' in (example.socialV2?.sticker ?? {})), '示例配置不含 sendCaptionMaxChars');
-
-  // 下面几条测的是本机真实配置里开关的实际取值。config.json 在 .gitignore 里、由 setup 脚本
-  // 从示例生成，干净检出/新克隆里本来就没有——那就跳过，别把它当成失败。
-  const cfgPath = path.join(ROOT, 'config.json');
-  if (!fs.existsSync(cfgPath)) {
-    console.log('  (跳过：本机没有 config.json)');
-  } else {
-    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
-    const tools = cfg.socialV2?.tools ?? {};
-    ok(tools.listStickers === true, 'config listStickers=true');
-    ok(tools.getStickerImage === true, 'config getStickerImage=true');
-    ok(tools.sendSticker === true, 'config sendSticker=true');
-    ok(tools.stickerNote === true, 'config stickerNote=true');
-    ok(typeof tools.setStickerRemark === 'boolean', 'config setStickerRemark 是布尔开关');
-    ok(cfg.socialV2?.sticker?.enabled === true, 'config sticker.enabled=true');
-    ok(!('sendCaptionMaxChars' in (cfg.socialV2?.sticker ?? {})), 'config sticker 不再包含 sendCaptionMaxChars');
-  }
+  ok(typeof tools.setStickerRemark === 'boolean', 'config setStickerRemark 是布尔开关');
+  ok(cfg.socialV2?.sticker?.enabled === true, 'config sticker.enabled=true');
+  ok(!('sendCaptionMaxChars' in (cfg.socialV2?.sticker ?? {})), 'config sticker 不再包含 sendCaptionMaxChars');
 }
 
 console.log('## 表情单气泡约束');
@@ -174,7 +164,8 @@ console.log('## MCP 工具描述存在性');
 
 console.log('## bridge 路由/函数存在性');
 {
-  const bridge = fs.readFileSync(path.join(ROOT, 'src', 'bridge.js'), 'utf8');
+  const bridge = fs.readFileSync(path.join(ROOT, 'src', 'bridge.js'), 'utf8')
+    + '\n' + fs.readFileSync(path.join(ROOT, 'src', 'bridge', 'routes', 'social-v2.js'), 'utf8');
   for (const s of ['/api/socialV2/sticker-list', '/api/socialV2/sticker-image', '/api/socialV2/sticker-note', '/api/socialV2/send-sticker', '/api/socialV2/sticker-remark', '/api/stickers', 'syncStickerLibrary', 'sendStickerV2']) {
     ok(bridge.includes(s), `bridge 包含 ${s}`);
   }

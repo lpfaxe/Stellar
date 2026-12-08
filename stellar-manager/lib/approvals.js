@@ -1,12 +1,14 @@
 /* 待办审批：面板只做读写展示，状态机在插件仓库的 src/approvals.js（与 MCP/桥接共用同一份）。 */
-import {
+import { pluginImport } from './plugin-root.js'
+
+const {
   approveApproval,
   expireApprovals,
   getApproval,
   listApprovals,
   rejectApproval,
   stats,
-} from '../../src/approvals.js'
+} = await pluginImport('src/approvals.js')
 
 const STATUS_LABEL = {
   pending: '待批',

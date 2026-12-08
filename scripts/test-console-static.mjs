@@ -1,12 +1,14 @@
-// 控制台静态校验：在无法跑 Playwright 的环境里，替代性地检查 HTML/JS 结构契约。
+// 控制台轻量引导页静态契约：2026-12-08 原 5,464 行旧控制台已精简为跳转 :3300 新版面板的轻页，
+// 这里校验页面体量、唯一元素 ID、:3300 入口、脚本语法与不主动拉取接口契约。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-// 2026-11-13：voice-tool-locator.mjs（独立发语音工具的位置解析）已随语音子系统剥离一起删除，
-// 这个测试只保留控制台自身的静态契约；音量控件那一段查的是外部工具的页面，已下线。
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const html = fs.readFileSync(path.join(ROOT, 'public', 'console.html'), 'utf8');
+const htmlPath = path.join(ROOT, 'public', 'console.html');
+const html = fs.readFileSync(htmlPath, 'utf8');
+const lines = html.split(/\r?\n/).length;
+const bytes = Buffer.byteLength(html, 'utf8');
 
 let bad = 0;
 const ok = (cond, name, extra = '') => {
@@ -14,45 +16,24 @@ const ok = (cond, name, extra = '') => {
   else { bad++; console.log(`  FAIL ${name}${extra ? ' — ' + extra : ''}`); }
 };
 
-console.log('## 元素 ID');
+console.log('## 轻量页体量与元素 ID');
+ok(lines <= 200 && bytes <= 10240, '引导页保持轻量', `${lines} 行 / ${bytes} B`);
 const ids = [...html.matchAll(/\sid="([A-Za-z0-9_-]+)"/g)].map((m) => m[1]);
 const dups = [...new Set(ids.filter((v, i) => ids.indexOf(v) !== i))];
 ok(dups.length === 0, 'ID 唯一', dups.length ? `重复：${dups.join(', ')}` : `共 ${ids.length} 个`);
-for (const id of ['voiceList', 'voiceRefreshBtn', 'voiceSendBtn', 'voiceSendTarget', 'voiceSendDryRun', 'voiceMsg']) {
-  const n = (html.match(new RegExp(`id="${id}"`, 'g')) ?? []).length;
-  ok(n === 1, `语音面板元素 ${id}`, `${n} 处`);
-}
+ok(ids.includes('goPanelBtn'), '包含 :3300 面板跳转按钮 goPanelBtn');
 
-console.log('## 视图 / 页面契约');
-const views = [...new Set([...html.matchAll(/data-view="([a-z0-9-]+)"/g)].map((m) => m[1]))].sort();
-const pages = [...new Set([...html.matchAll(/data-page="([a-z0-9-]+)"/g)].map((m) => m[1]))].sort();
-ok(JSON.stringify(views) === JSON.stringify(pages), 'data-view 与 data-page 一一对应', `${views.length} 个：${views.join(', ')}`);
-
-console.log('## 工具开关');
-const tools = [...html.matchAll(/data-v2-tool="([A-Za-z]+)"/g)].map((m) => m[1]);
-ok(tools.includes('sendVoice'), 'sendVoice 开关存在', `共 ${tools.length} 个开关`);
-ok(new Set(tools).size === tools.length, '工具开关无重复');
-
-console.log('## 语音面板接线');
-ok(/id="voiceRefreshBtn"/.test(html) && /getElementById\('voiceRefreshBtn'\)\.addEventListener/.test(html), '刷新按钮已绑定事件');
-ok(/getElementById\('voiceSendBtn'\)\.addEventListener/.test(html), '试发按钮已绑定事件');
-ok(/api\('\/api\/voice\/list/.test(html), '面板调用 /api/voice/list（操作者通道，无需 key）');
-ok(/api\('\/api\/voice\/send'/.test(html), '面板调用 /api/voice/send');
-ok(/typeof loadVoiceLibrary === 'function'|async function loadVoiceLibrary/.test(html), 'loadVoiceLibrary 已定义');
+console.log('## :3300 面板引导契约');
+ok(html.includes(':3300'), '包含 :3300 端口入口');
+ok(html.includes('stellar-manager'), '指明新面板所在目录 stellar-manager');
+ok(!/fetch\(|XMLHttpRequest/.test(html), '静态引导页不在加载时主动请求后端接口');
 
 console.log('## JS 语法');
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
-const big = scripts.sort((a, b) => b.length - a.length)[0];
-try { new Function(big); ok(true, '主 script 语法可解析', `${big.length} 字符`); }
-catch (e) { ok(false, '主 script 语法', e.message); }
-
-// 语音子系统（含独立发语音工具的 voice.html）已于 2026-11-11 迁 stellar 时剥离，
-// 仓库里不再有那个页面，音量控件断言整段下线（需要时去 _archive 的旧备份里跑）。
-
-console.log('## fixture mock 覆盖');
-const fixture = fs.readFileSync(path.join(ROOT, 'scripts', 'console-ui-fixture.mjs'), 'utf8');
-ok(fixture.includes("case '/api/socialV2/voices'"), 'fixture mock 了 /api/socialV2/voices');
-ok(fixture.includes("case '/api/voice/send'"), 'fixture mock 了 /api/voice/send');
+ok(scripts.length >= 1, '包含内联引导脚本', `${scripts.length} 段`);
+const big = scripts.sort((a, b) => b.length - a.length)[0] || '';
+try { new Function(big); ok(true, '引导 script 语法可解析', `${big.length} 字符`); }
+catch (e) { ok(false, '引导 script 语法', e.message); }
 
 console.log(bad === 0 ? '\n全部通过' : `\n${bad} 项失败`);
 if (bad > 0) process.exit(1);

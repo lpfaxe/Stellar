@@ -37,18 +37,20 @@ export const CORE_TOWN_ALLOW = {
     '(town?.tokens ?? 0)',
     '整段在 src/town-prompt.js',
     'townPromptLine({ stellarDir: STELLAR_DIR, mode: townMode, promptDir: PROMPT_DIR })',
-    // 2026-11-22 摸鱼日多给一句「时间给小镇」：整段仍在 town-prompt.js，这里只是把模式传进去
+    // 2026-11-22 摸鱼日多一句「时间给小镇」：模式要在桥接里求一次再传进去
     '摸鱼日多给一句「时间给小镇」',
     "let townMode = 'normal'",
     'townMode = currentRunMode({',
+    // 拆了小镇之后这三行的正确写法就是回到 townPromptLine({ stellarDir: STELLAR_DIR })
     '回到 townPromptLine(',
     'biliLine + townLine',
     '小镇（2026-11-21）：整段提示在 src/town-prompt.js',
     '拆除：删 town-prompt.js',
     // 2026-11-22 QQ 私聊会话会滚动，插件里静态绑的 alsoSids 几小时就失效：
-    // 逻辑整块在 src/town-chat-sync.js，这里只是接线（import / 注释 / 开关判断三行）。
-    'town-chat-sync.js',
-    '.town?.chatSync'
+    // 投递前对一眼、换了会话才去改插件设置。逻辑整块在 src/town-chat-sync.js，这里只是接线。
+    "import { isOwnerPrivateKey, syncTownChatBinding } from './town-chat-sync.js'",
+    '（见 src/town-chat-sync.js）',
+    'cfg.socialV2?.town?.chatSync !== false'
   ],
   'src/mcp-snowluma-safe.js': [
     "import { registerTownTools } from './town-tools.js'",
@@ -73,7 +75,7 @@ export const CORE_TOWN_ALLOW = {
     "'town.md'",
     'town.enabled',
     "if (!['stickers', 'snapshot', 'town'].includes(wanted))",
-    'file 只能是 stickers、snapshot 或 town。'
+    "file 只能是 stickers、snapshot 或 town。"
   ],
   'src/toolbox.js': [
     "town: '鱼缸小镇：规则与近况文件、此刻/大厅/回顾/相册'",
@@ -103,31 +105,28 @@ export const CORE_TOWN_ALLOW = {
   ],
   'plugins/stellar/lib/run-mode.js': [
     "加 'town'：小镇是她自己的日子",
-    "'town'（鱼缸小镇）也放行",
-    // 2026-11-22 摸鱼日改去小镇：次数提到 4 次，两处注释同步换过
+    // 2026-11-22：摸鱼日不再「一天只醒 1 次」，改成至少 4 次（常量在 town-jobs.js）
     '省下来的时间给小镇（见 town-jobs.js 的 townPlanDay 与动作上限）',
     '次数由 town-jobs.js 的 townPlanDay 决定',
+    "'town'（鱼缸小镇）也放行",
+    // 老断言 '次数由 townPlanDay 在 idle 下压成 1' 已作废：次数现在只由 town-jobs.js 决定
     "return ['diary', 'chat', 'watch', 'qzone-public', 'wake', 'todo', 'town'].includes(act)"
   ],
-  // 2026-11-22 摸鱼日：设置页模式说明里点了 town-jobs.js（不写死次数，只指路）
-  'plugins/stellar/lib/client.js': ['这里**不写小镇次数**'],
+  'plugins/stellar/lib/client.js': [
+    // 设置页模式说明里点名「小镇次数写在 town-jobs.js」——这是注释，不是逻辑
+    '这里**不写小镇次数**'
+  ],
+  // idle 模式的测试也钉着小镇那几句提示；拆小镇时删掉提到 town 的那几行即可
+  'scripts/test-idle-mode.mjs': [
+    "'town'", 'town-jobs.js', 'townPromptLine',
+    'townJobs', 'townPlanDay', 'town-prompt.js', '{ town: { enabled: false } }',
+    'townGuideText'
+  ],
   // 记忆分区（2026-11-27）：区映射要认 town: 前缀与 zone='town'，只把来源归到 region_04，
   // 不读小镇数据、不引小镇模块；真正的小镇逻辑仍在 town-* 文件里。
   'src/memory-db.js': ["if (k.startsWith('town:')) return 'region_04';", "if (z === 'town') return 'region_04';"],
   'scripts/test-memory-regions.mjs': ["regionForKey('town:plaza')"],
   'src/capabilities.js': ["id: 'town',", "path: 'town.enabled',"],
-  // 新增的摸鱼模式测试自己也要提小镇：逐条登记，改动都在它的断言里
-  'scripts/test-idle-mode.mjs': [
-    "'town'",
-    'town-jobs.js',
-    'townPromptLine',
-    'townJobs',
-    'townPlanDay',
-    'town-prompt.js',
-    '{ town: { enabled: false } }',
-    'town: { enabled: true }',
-    'townGuideText'
-  ],
   'plugins/stellar/tools/lib/config.mjs': ['fishbowl-town/settings.json', 'town: { enabled:', '把 actions 改成 true'],
   // 素材包（2026-11-25）：日报/说说要读小镇存档与相册。读取逻辑在 src/town-kit.js（独占文件），
   // 这里只剩 import + 调用 + 「相册」这个来源名，所以逐行认领。
@@ -149,6 +148,10 @@ export const CORE_TOWN_ALLOW = {
     'IMAGE_SOURCE_WEIGHTS.townAlbum',
     'town: {'
   ],
+  // 控制台 v2 契约测试只是把页签顺序写进断言，不碰小镇逻辑。
+  'scripts/test-panel-console-v2.mjs': [
+    "['overview', 'her', 'people', 'memory', 'town', 'settings', 'developer']"
+  ],
   'scripts/test-audit.mjs': [
     '鱼缸小镇（2026-11-21）',
     "'test-town-memory-pure.mjs', 'test-town-client.mjs', 'test-town-store.mjs',",
@@ -162,9 +165,9 @@ export const CORE_TOWN_ALLOW = {
     "'test-town-decoupling.mjs',",
     // 相册镜像（2026-11-22）
     "'test-town-album.mjs',",
-    // 两边互通（2026-11-22）：近况一行 + 同步回插件，两条测试也进 tests[]
-    "'test-town-chat-sync.mjs',",
+    // 近况一行 + 同步回插件（2026-11-22）
     "'test-town-prompt-digest.mjs',",
+    "'test-town-chat-sync.mjs',",
     // 发布树的 tests[] 是每行一条（历史原因），逐条认领
     "'test-town-memory-pure.mjs',", "'test-town-client.mjs',", "'test-town-store.mjs',",
     "'test-town-collector.mjs',", "'test-town-scheduler.mjs',", "'test-town-tools.mjs',", "'test-town-turns.mjs',",
@@ -211,12 +214,15 @@ CORE_TOWN_ALLOW['scripts/test-sensitive-acl-hardening.mjs'] = [
 ];
 
 CORE_TOWN_ALLOW['stellar-manager/server.mjs'] = [
-  "import { buildTown } from './lib/town.js'",
-  "import { buildTown, townPluginStatus, setTownPluginEnabled } from './lib/town.js'",
-  // 相册镜像（2026-11-22）：server 只做「把本机文件流出去」这一层接线。
-  'listTownAlbum, townAlbumFile, townAlbumThumb',
-  '调度器镜像到 state/town/album',
-  "'/api/town/album",
+  "import { buildTown, townPluginStatus, setTownPluginEnabled, listTownAlbum, townAlbumFile, townAlbumThumb } from './lib/town.js'",
+  '进不进镇是能力开关',
+  '这里只把它的当前值和 mtime 带回去',
+  'let townCap = null',
+  "it.id === 'town'",
+  'enabled: (townCap ? townCap.enabled !== false : false)',
+  'ours: townCap ? townCap.enabled !== false : false',
+  '小镇相册（2026-11-22）',
+  "url.pathname === '/api/town/album/file'",
   'townAlbumFile(name) : townAlbumThumb(name)',
   'await townPluginStatus()',
   'hasOwnProperty.call(body.updates, \'town\')',
@@ -226,38 +232,15 @@ CORE_TOWN_ALLOW['stellar-manager/server.mjs'] = [
   '「进镇」这个开关要写两处',
   "鱼缸小镇：她自己的日子（只读快照",
   "'/api/town'",
-  "x.id === 'town'",
-  // 2026-11-25 publish 面板「进不进镇」改成读能力快照（不再自己读配置）：注释两行 + 取 townCap 的五行。
-  // 这里只读开关值，写盘仍走 /api/capabilities。
-  '进不进镇是能力开关 town.enabled',
-  '这里只把它的当前值和 mtime 带回去',
-  'let townCap = null',
-  'caps.groups',
-  'townCap ?'
+  "'/api/town/album'",
+  'listTownAlbum, townAlbumFile, townAlbumThumb',
+  '小镇相册只在本机或同一 WiFi 下看',
+  '这张照片已经不在了（相册按 60 张 / 120MB 轮换）',
+  "x.id === 'town'"
 ];
 CORE_TOWN_ALLOW['stellar-manager/public/js/core.js'] = ["'town'", 'memory', 'TABS'];
 CORE_TOWN_ALLOW['stellar-manager/public/js/boot.js'] = ["state.tab === 'town'", 'loadTown'];
-// 面板的「她在跑什么」要把会话 id / preset 翻成人话（2026-11-21 新增，B 档不动它）。
-CORE_TOWN_ALLOW['stellar-manager/lib/turns.js'] = ['stellar_town_', 'town-whale', 'town-act', '小镇'];
-CORE_TOWN_ALLOW['stellar-manager/public/style.css'] = ['#townHeadCard', '.now-icon.kind-town'];
-
-// 面板的「她此刻在做什么」要认出小镇这一态（2026-11-22）：只是把 kind 翻成一句人话。
-CORE_TOWN_ALLOW['stellar-manager/lib/activity.js'] = [
-  'stellar_town_',
-  'town = null',
-  "=== 'town'",
-  "= 'town'",
-  'town.inTown',
-  'town.detail',
-  'town.at',
-  '/小镇/',
-];
-CORE_TOWN_ALLOW['stellar-manager/lib/status.js'] = [
-  'readTownPresence',
-  'buildActivity({ turns, town })',
-  'townPresence',
-];
-CORE_TOWN_ALLOW['stellar-manager/public/js/status.js'] = ["town: '镇'"];
+CORE_TOWN_ALLOW['stellar-manager/public/style.css'] = ['#townHeadCard', '.town-album', '小镇相册（2026-11-22）'];
 
 // 这几个文件整个属于「小镇作为一类账 / 一个预设」的接线面，town 出现在哪一行都不算耦合：
 // 账目分类是多处枚举 + 面板色板，预设构建器是 town-act 的 patch 生成器。
@@ -268,16 +251,20 @@ export const CORE_TOWN_ALLOW_ANY = [
   'plugins/stellar/lib/token-usage-pure.js',
   'src/token-budget.js',
   'src/cost-estimate.js',
-  // 2026-11-25 面板「今天花费」按类目拆：cost.js 多了「鱼缸小镇」这一类（key / label / hint / 金额），
-  // public/js/cost.js 多一格条形配色。这两处是账目分类的枚举，不是小镇业务逻辑 ——
-  // 整块拆小镇时它们跟着类目表一起删，所以按「任一行都算接线」处理。
-  'stellar-manager/lib/cost.js',
-  'stellar-manager/public/js/cost.js',
   'scripts/build-agent-preset-patches.mjs',
   'scripts/test-agent-preset-patches.mjs',
   'scripts/test-token-budget.mjs',
   // 控制台那一页的挂点：整块页面属于小镇（删页时一起删）
-  'stellar-manager/public/index.html'
+  'stellar-manager/public/index.html',
+  // 面板展示层（发布树里的控制台副本）：她的活动/账/状态/回合标签要认得出小镇回合。
+  // 这些只是读展示字段（kind==='town'、townPresence、账目分类），小镇逻辑仍在 lib/town.js；
+  // 删小镇时这些分支会变成死代码，但不会让核心插件跟着烂。
+  'stellar-manager/lib/activity.js',
+  'stellar-manager/lib/cost.js',
+  'stellar-manager/lib/status.js',
+  'stellar-manager/lib/turns.js',
+  'stellar-manager/public/js/cost.js',
+  'stellar-manager/public/js/status.js'
 ];
 
 /** 提到 town 的判断：t 前不能是字母（否则 auditOwner / currentOwner / firstOwnerAt 全成假阳性）。 */
@@ -318,8 +305,8 @@ export function scan({ root, files }) {
 /** 拆除时要手工改的核心挂点（人读的说明）。 */
 export const REMOVAL_NOTES = [
   'src/bridge.js：删 import { townPromptLine } + townLine 那一行',
-    'src/town-kit.js：删文件（素材包的 import 与调用一并删，见 plugins/stellar/tools/lib/material-kit.mjs）',
-'src/mcp-snowluma-safe.js：删 import { registerTownTools } + registerTownTools(...) 一行 + GATED_TOPICS 的 stellar_town_recall + RULE_TOPICS 的 town',
+  'src/town-kit.js：删文件（素材包的 import 与调用一并删，见 plugins/stellar/tools/lib/material-kit.mjs）',
+  'src/mcp-snowluma-safe.js：删 import { registerTownTools } + registerTownTools(...) 一行 + GATED_TOPICS 的 stellar_town_recall + RULE_TOPICS 的 town',
   'plugins/stellar/lib/scheduler.js：删 import + const town = createTownJobs({...}) + 三个 setTimeout + timerTown + stop() 里的 town.stop() + retire 里的 town.sessionId',
   'plugins/stellar/lib/run-mode.js：idle 白名单去掉 town',
   'src/capabilities.js：删 town 能力项',

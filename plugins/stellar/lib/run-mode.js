@@ -110,8 +110,8 @@ export function modeAllows(mode, action) {
   // 2026-11-13 修：原来漏了 'wake'，而 tick() 第一行就是 modeCan('wake') ——
   // 结果摸鱼模式根本不会自己醒，videoTargetPerDay 60 / maxWakesPerDay 12 都没机会生效。
   // 发动态、发说说、三连、日报、B站搭话这些「按表交作业」的任务仍然全停。
-  // 'town'（鱼缸小镇）也放行：只读回家看看，不对外发消息。
-  // 次数由 town-jobs.js 的 townPlanDay 决定（摸鱼日至少 4 次，2026-11-22 主人要求多待在小镇）。
+  // 2026-11-21 加 'town'：小镇是她自己的日子（只读、一天一两次、几厘钱），
+  // 周末摸鱼模式不该把「回家看看」也停掉。次数由 town-jobs.js 的 townPlanDay 决定（摸鱼日至少 4 次）。
   return ['diary', 'chat', 'watch', 'qzone-public', 'wake', 'todo', 'town'].includes(act);
 }
 

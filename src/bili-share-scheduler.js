@@ -53,7 +53,7 @@ export function buildSharePrompt(card, timeLabel, { mode = 'chat', cardSent = fa
   const lines = [];
   lines.push(`【B站分享·定时任务】现在是 ${timeLabel}，请主动在群里分享一件你最近在B站碰到的有趣的事。`);
   if (cardSent) {
-    // 默认发的是「【B站】标题 + 链接」文本（QQ 卡片走不通，见 历史踩坑记录）。
+    // 默认发的是「【B站】标题 + 链接」文本（QQ 卡片走不通，见 PITFALLS #24）。
     lines.push('分享内容（标题 + 链接）已经由系统发到群里了：这一轮你只需要补 2~3 句短评，不要再发链接、BV 号或复述完整标题。');
   }
   lines.push('这一轮只做分享：不要回应群里的其他消息，不要把它当成谁在问你，也不要提“定时/任务/素材/记忆库”。');

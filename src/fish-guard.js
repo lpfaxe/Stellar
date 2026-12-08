@@ -3,7 +3,7 @@
  *
  * 目标：同一批同类 bot 被拉进同一个群时，不要集体刷屏。
  * 规则（默认值，设置页可改）：
- *   ① 最近 10 分钟里，名字命中「同类 bot 名单」的**不同**发送者 ≥ 5 → 本鱼不参与；
+ *   ① 最近 10 分钟里，名字以「肥鱼 / fish」结尾的**不同**发送者 ≥ 5 → 本鱼不参与；
  *   ② 最近连续 5 条普通消息都来自鱼 → 本鱼不参与；
  *   ③ 最近消息里鱼消息 ≥ 8 条且占比 ≥ 60% → 本鱼不参与（补充规则，防"5 条鱼各刷 1 条"漏网）。
  * 被直接 @ / 引用 / 管理员点名时默认放行（可在设置里关掉）。
@@ -29,15 +29,14 @@ export const DEFAULT_QQ_FISH_GUARD = Object.freeze({
   // 群名本身像鱼窝时，把「不同鱼」阈值收紧到 3（人还是人，不会因为群名被算成鱼）
   groupNestMaxFish: 3,
   groupNestIds: [],
-  // 名字名单**出厂为空**：这里填「同类 bot 长什么样」，按你自己的人格名来定。
-  // 例如你自己叫「<角色名>」，同类通常带同一后缀，就把它填进 nameSuffixes。
-// 出厂是空名单：不填就不生效（宁可不拦，也不误伤真人）。
-  // 三个位置（开头 / 中间包含 / 结尾）任一命中就算同类；群名同理。
-  // 空名单 = 这条保护不生效（宁可不动，也不误伤真人）。
+  // 2026-10-23 用户定：名字**最后一个字是「鱼」**也算鱼（咸鱼/摸鱼/鱿鱼…），
+  // 名字里**只要包含「肥鱼」**就算（肥鱼观察员 / 大肥鱼研究员…）；
+  // 用户还可以自己加「开头词 / 中间包含词 / 结尾词」，任一命中就算鱼。
+  // 宁可极小概率把真人认成鱼，也别漏掉同类 bot。群名判断仍只用 肥鱼/fish，不跟着放宽。
   namePrefixes: [],
-  nameContains: [],
-  nameSuffixes: [],
-  groupNameSuffixes: [],
+  nameContains: ['肥鱼'],
+  nameSuffixes: ['肥鱼', 'fish', '鱼'],
+  groupNameSuffixes: ['肥鱼', 'fish'],
   exemptNames: [],
   exemptIds: [],
   fishIds: [],
@@ -132,7 +131,7 @@ export function isFishGroupName(name, guard = DEFAULT_QQ_FISH_GUARD) {
   const cfg = normalizeQqFishGuard(guard);
   const n = normalizeName(name);
   if (!n) return false;
-  // 群名用“包含”而不是“结尾”：同类 bot 群常把同一个后缀放进群名，
+  // 群名用“包含”而不是“结尾”：鱼窝群常叫「摸鱼后援会」「摸鱼肥鱼窝」，
   // 它只用于收紧阈值，不会把群里的真人算成鱼。
   return cfg.groupNameSuffixes.some((keyword) => {
     const k = normalizeName(keyword);

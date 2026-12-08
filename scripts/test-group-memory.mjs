@@ -24,9 +24,9 @@ const DAY = '2026-11-13';
 const T0 = Date.parse('2026-11-13T14:00:00+08:00');
 const GKEY = 'group:1132808329';
 const GOID = 'group:1132808329';
-const OWNER = '1000000001';
-const FRIEND = '1000000003';
-const SELF = '1000000002';
+const OWNER = '3025145051';
+const FRIEND = '2493502782';
+const SELF = '2601728971';
 
 function addGroup(speakerId, speakerName, role, text, at) {
   return db.append({
@@ -49,9 +49,9 @@ test.after(() => {
 test('群里她没插话的一段 → 切成旁观话题，标题带上首句', () => {
   // 4 条 / 80 字是 worker 里的门槛，这里刚好过线
   addGroup(FRIEND, '测试员A', 'user', '周末有人去爬山吗，天气预报说这两天是晴天', T0);
-  addGroup(OWNER, '示例主人', 'user', '我周六下午有空，可以一起去', T0 + 20000);
+  addGroup(OWNER, '柳畔微风', 'user', '我周六下午有空，可以一起去', T0 + 20000);
   addGroup(FRIEND, '测试员A', 'user', '那就定周六两点山脚下集合吧', T0 + 40000);
-  addGroup(OWNER, '示例主人', 'user', '好，我带水和你上次说的那个零食', T0 + 60000);
+  addGroup(OWNER, '柳畔微风', 'user', '好，我带水和你上次说的那个零食', T0 + 60000);
   const res = worker.runSplit({ now: T0 + 120000 });
   assert.equal(res.ambient >= 1, true, '旁观段应该切出至少一个话题');
   const cat = db.catalog({ ownerId: GOID });

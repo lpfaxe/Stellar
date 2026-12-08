@@ -104,5 +104,42 @@ console.log('## 桥接侧自愈（源码级）');
   ok(/persistToken/.test(bridge), 'bridge 会把有效 token 写回 config.json');
 }
 
+console.log('## 2026-12-07：SnowLuma 新版快照格式 {"0": {...}}');
+{
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sl-snap-'));
+  fs.mkdirSync(path.join(home, 'config'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'config', 'onebot_2601.json'), JSON.stringify({
+    mode: 'snapshot',
+    networks: {
+      httpServers: { 0: { accessToken: 'snap-http', host: '127.0.0.1', port: 3000 } },
+      wsServers: { 0: { accessToken: 'snap-ws', host: '127.0.0.1', port: 3001 } }
+    }
+  }), 'utf8');
+  const toks = readOneBotTokens(home);
+  ok(toks.length === 1, '快照格式也能解析出账号', String(toks.length));
+  ok(toks[0]?.http?.token === 'snap-http' && toks[0]?.http?.port === 3000, 'HTTP 取自快照对象');
+  ok(toks[0]?.ws?.token === 'snap-ws' && toks[0]?.ws?.port === 3001, 'WS 取自快照对象');
+
+  console.log('## 2026-12-07：accountUin 锁定账号（防止自愈连到同机另一个号）');
+  fs.writeFileSync(path.join(home, 'config', 'onebot_2700.json'), JSON.stringify({
+    networks: {
+      httpServers: { 0: { accessToken: 'other-http', host: '127.0.0.1', port: 3002 } },
+      wsServers: { 0: { accessToken: 'other-ws', host: '127.0.0.1', port: 3003 } }
+    }
+  }), 'utf8');
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const tk = String(init?.headers?.authorization ?? '').replace('Bearer ', '');
+    const uin = tk === 'other-http' ? 2700 : 2601;
+    return { ok: true, status: 200, json: async () => ({ status: 'ok', retcode: 0, data: { user_id: uin, nickname: 'n' + uin } }) };
+  };
+  try {
+    const pin = await discoverSnowLumaConnection({ cfg: { snowluma: { accountUin: '2601', accessToken: 'other-http' } }, baseUrl: 'http://127.0.0.1:3002', homeDirs: [home], timeoutMs: 300 });
+    ok(pin.ok === true, '锁定后仍能找到目标账号');
+    ok(pin.self?.user_id === 2601, '锁定时拒绝先通过探测的另一个号', String(pin.self?.user_id));
+    ok(pin.wsUrl === 'ws://127.0.0.1:3001', 'WS 端点跟着锁定账号走', String(pin.wsUrl));
+  } finally { globalThis.fetch = realFetch; }
+}
+
 console.log(`\n结果：${pass} 通过，${fail} 失败`);
 if (fail > 0) process.exit(1);

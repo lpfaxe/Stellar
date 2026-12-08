@@ -7,7 +7,7 @@
 
 | | |
 | --- | --- |
-| 版本 | `1.4.4` |
+| 版本 | `1.5.0` |
 | 目标 DSH | `0.2.1-rc.2 或更新`（本机长期跑在 `0.2.2-rc.1`；`node scripts/verify-dsh-020-adaptation.mjs` 可逐项复核） |
 | 平台 | Windows 10/11（沙箱 ACL、SnowLuma 接入与启动脚本都与它绑定） |
 | 许可 | MIT（SnowLuma 是第三方专有运行时，**不随本仓库分发**） |
@@ -109,7 +109,7 @@ node scripts/bootstrap.mjs --dry-run   # 只看计划，什么都不改
 > 它**不做**：不代你登录/扫码/绕过平台风控，不做多用户，不把控制台暴露到公网，
 > 不删除任何不可恢复的数据。完整边界见 [BOUNDARIES.md](docs/guides/operations/BOUNDARIES.md)。
 
-> 只有文字与图片：`config.json` 里的 `socialV2.voice` / `tools.sendVoice` 是两个死键（为保持两份配置字节一致而保留），改了不会生效。
+> 语音是可选项、出厂关闭：`socialV2.voice.enabled` 与 `tools.sendVoice` 都打开、并装好 `@memef1f1y/dsh-plugin-tts` 之后，她才能把一句话合成语音发出去（默认 Edge，可选 RVC 音色）。细节见 [QQ-VOICE.md](docs/guides/features/QQ-VOICE.md)。
 
 ---
 

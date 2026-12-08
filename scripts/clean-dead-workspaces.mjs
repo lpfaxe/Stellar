@@ -2,7 +2,7 @@
 // clean-dead-workspaces.mjs — 清掉 DSH 里「指向已删目录」的工作区（以及它们的会话映射）。
 //
 // 为什么需要：工作区的 path 被删掉之后，DSH 下次用到它时会把目录**重新建出来**（空目录），
-// 而桥接/插件是按「会话 cwd 是否存在」来投递提醒的。本机真实事故：某个已被删除的旧工作区
+// 而桥接/插件是按「会话 cwd 是否存在」来投递提醒的。本机真实事故：旧 `<工作区>\surface_core`
 // 被删后群会话 cwd 不存在，唤醒提醒连续两次投递失败；同时那个旧路径又被 DSH 复活成一个空目录。
 // 清掉尸体工作区，这条复活链才会断。
 //
@@ -31,7 +31,7 @@ const SESSIONS_DIR = path.join(DSH_HOME, 'sessions');
 
 const APPLY = process.argv.includes('--apply');
 // 目录还存在、但里面是空的：多半是 DSH 按工作区路径「复活」出来的空壳
-// 空目录也可能是用户刚建的干净工作区，所以默认不动。
+// （本机 surface_core 就是这种）。空目录也可能是用户刚建的干净工作区，所以默认不动。
 const INCLUDE_EMPTY = process.argv.includes('--include-empty');
 const argvValue = (name) => {
   const i = process.argv.indexOf(name);
@@ -54,7 +54,7 @@ function readWorkspaces() {
 }
 
 function sessionDirOf(sessionId) {
-  // 会话目录名形如 --D-work-old-project--/session-<id>；id 是唯一的，扫一层即可。
+  // 会话目录名形如 --D-deepseekwork-surface_core--/session-<id>；id 是唯一的，扫一层即可。
   let entries = [];
   try { entries = fs.readdirSync(SESSIONS_DIR, { withFileTypes: true }); } catch { return null; }
   for (const entry of entries) {

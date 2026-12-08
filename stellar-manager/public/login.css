@@ -1,13 +1,13 @@
-/* Stellar 控制台 · 口令页（不加载 style.css，所以令牌在这里独立定义一份） */
+/* Stellar 控制台 · 口令页（不加载 style.css，所以令牌在这里独立定义一份；2026-12-07 同步双主题质感） */
 :root {
-  color-scheme: dark;
+  color-scheme: dark light;
   --bg: #080a11;
   --bg-elev: #0b0f18;
   --card: #111623;
   --card-2: #161c2b;
   --line: #232c3f;
   --text: #e9edf7;
-  --muted: #7e8aa2;
+  --muted: #8b95a7;
   --accent: #6f8cff;
   --accent-2: #9c7bff;
   --accent-ink: #cdd8ff;
@@ -15,10 +15,10 @@
   --accent-line: rgba(111, 140, 255, .38);
   --bad: #f07070;
   --radius: 18px;
-  --font: "Segoe UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --font: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
 }
 *{box-sizing:border-box}
-html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font:15px/1.6 var(--font)}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font:15px/1.6 var(--font);line-break:strict}
 body{
   display:flex;align-items:center;justify-content:center;padding:24px;
   background:
@@ -29,7 +29,7 @@ body{
   background-attachment:fixed;
 }
 .box{
-  width:100%;max-width:370px;padding:26px 24px 24px;border-radius:var(--radius);
+  width:100%;max-width:376px;padding:26px 24px 24px;border-radius:var(--radius);
   background:linear-gradient(180deg, rgba(255,255,255,.03), transparent 46%), var(--card);
   border:1px solid var(--line);
   box-shadow:0 30px 60px -40px #000, inset 0 1px 0 rgba(255,255,255,.04);
@@ -54,6 +54,7 @@ p{color:var(--muted);font-size:12.5px;margin:0 0 18px;line-height:1.65}
 input{
   width:100%;background:var(--bg-elev);border:1px solid var(--line);border-radius:11px;
   color:var(--text);padding:13px 12px;font:16px/1.4 var(--font);letter-spacing:2px;text-align:center;
+  transition:border-color .15s, box-shadow .15s;
 }
 input::placeholder{letter-spacing:0;color:var(--muted)}
 input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
@@ -63,7 +64,7 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--a
   flex:none;width:64px;margin:0;padding:0;border:1px solid var(--line);border-radius:11px;
   background:var(--card-2);box-shadow:none;color:var(--muted);
   display:flex;align-items:center;justify-content:center;gap:4px;
-  font:600 12px/1 var(--font);letter-spacing:0;
+  font:600 12px/1 var(--font);letter-spacing:0;cursor:pointer;
 }
 .reveal:hover{background:var(--card-2);background-image:none;color:var(--text);border-color:var(--accent-line)}
 .reveal:focus-visible{outline:none;box-shadow:0 0 0 3px var(--accent-soft);color:var(--text)}
@@ -73,7 +74,45 @@ button{
   border:1px solid #5d79f2;background:linear-gradient(180deg,#5d79f2,#4155c4);
   color:#fff;font:600 15px/1.4 var(--font);letter-spacing:.04em;
   box-shadow:0 14px 30px -22px var(--accent);
+  transition:background .15s, transform .1s;
 }
 button:hover{background:linear-gradient(180deg,#6c86ff,#4a5fd6)}
+button:active{transform:translateY(1px)}
 button:disabled{opacity:.6;cursor:default}
 .err{color:var(--bad);font-size:12.5px;min-height:18px;margin-top:10px;text-align:center}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f4f6fa;
+    --bg-elev: #ffffff;
+    --card: #ffffff;
+    --card-2: #f1f4f9;
+    --line: #d8dfeb;
+    --text: #141824;
+    --muted: #5a6476;
+    --accent: #3b5bdb;
+    --accent-ink: #2b45a8;
+    --accent-soft: rgba(59, 91, 219, .10);
+    --accent-line: rgba(59, 91, 219, .34);
+    --bad: #c93b42;
+  }
+  body {
+    background:
+      radial-gradient(640px 380px at 20% -8%, rgba(59,91,219,.08), transparent 60%),
+      radial-gradient(500px 320px at 85% 6%, rgba(124,147,255,.06), transparent 58%),
+      var(--bg);
+  }
+  .box {
+    background:var(--card);
+    box-shadow:0 20px 50px -28px rgba(15,23,42,.18);
+  }
+  .mark { background:var(--accent-soft); box-shadow:none; }
+  .mark svg { filter:none; }
+  h1 { color:var(--text); }
+  @supports ((-webkit-background-clip:text) or (background-clip:text)) {
+    h1 { background:linear-gradient(100deg,#141824 12%,#3b5bdb 92%);
+      -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent; }
+  }
+  button { border-color:#3b5bdb; background:linear-gradient(180deg,#4c6ef5,#3b5bdb); box-shadow:0 10px 24px -14px rgba(59,91,219,.55); }
+  button:hover { background:linear-gradient(180deg,#5c7cfa,#4263eb); }
+}

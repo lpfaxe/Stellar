@@ -9,9 +9,11 @@
  *       notepad 先改名为 .before-restore-<时间>，再整目录复制。
  */
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { SURF } from './paths.js'
+import { archiveFiles, archivePath, backupPassword, extractArchive, isEncryptedBackup, PASSWORD_FILE } from './backup-crypto.js'
 import { memoryDbInfo } from './memory-db.js'
 import { atomicWriteJson, readJson, todayKey } from './util.js'
 
@@ -187,6 +189,9 @@ export function listBackups() {
     const meta = readMeta(dir)
     if (!meta) continue
     let size = Number(meta.bytes) || 0
+    if (!size && isEncryptedBackup(meta, dir)) {
+      size = safe(() => fs.statSync(archivePath(dir)).size, 0)
+    }
     if (!size) size = dirSize(dir)
     items.push({ name, dir, ...meta, bytes: size })
   }
@@ -217,12 +222,26 @@ export function createBackup({ by = 'panel', keep = MAX_BACKUPS } = {}) {
     const size = fs.statSync(target).size
     const notepad = fs.existsSync(NOTEPAD)
     if (notepad) copyDir(NOTEPAD, path.join(dir, 'notepad'))
+    // 2026-12-08 安全改造：备份目录里不再留明文 memory.db / notepad。
+    // 先打包加密，成功后才删明文；任何一步失败都整目录回滚（不会留下半个明文备份）。
+    const archive = archivePath(dir)
+    const archiveBytes = archiveFiles({
+      cwd: dir,
+      files: ['memory.db', 'notepad'],
+      archive,
+      password: backupPassword(),
+    })
+    fs.rmSync(path.join(dir, 'memory.db'), { force: true })
+    fs.rmSync(path.join(dir, 'notepad'), { recursive: true, force: true })
     const meta = {
       name,
       createdAt: new Date().toISOString(),
       role: info.role,
       source: info.file,
-      bytes: size,
+      bytes: archiveBytes,
+      plainBytes: size,
+      encrypted: true,
+      format: '7z-aes256',
       notepad: Boolean(notepad),
       auto,
       by
@@ -319,10 +338,24 @@ export function restoreBackup({ name, by = 'panel' } = {}) {
   const dir = path.join(BACKUPS, wanted)
   const meta = readMeta(dir)
   if (!meta) return { ok: false, message: '找不到这个备份' }
+  if (isEncryptedBackup(meta, dir)) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stellar-restore-'))
+    try {
+      extractArchive({ archive: archivePath(dir), outDir: tmp, password: backupPassword() })
+      const memory = restoreMemory(path.join(tmp, 'memory.db'))
+      if (!memory.ok) return memory
+      const notepad = restoreNotepad(tmp)
+      return { ok: true, name: wanted, encrypted: true, memory, notepad, by, restoredAt: new Date().toISOString() }
+    } catch (e) {
+      return { ok: false, code: 'BACKUP_DECRYPT_FAILED', message: '备份解密/解压失败：' + String(e && e.message || e), hint: '确认 7-Zip 已安装且备份口令未丢失；口令在 ' + PASSWORD_FILE } }
+    finally {
+      safe(() => fs.rmSync(tmp, { recursive: true, force: true }), null)
+    }
+  }
   const memory = restoreMemory(path.join(dir, 'memory.db'))
   if (!memory.ok) return memory
   const notepad = restoreNotepad(dir)
-  return { ok: true, name: wanted, memory, notepad, by, restoredAt: new Date().toISOString() }
+  return { ok: true, name: wanted, encrypted: false, memory, notepad, by, restoredAt: new Date().toISOString() }
 }
 
 export function backupInfo() {

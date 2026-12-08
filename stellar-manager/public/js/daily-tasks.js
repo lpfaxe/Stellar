@@ -59,6 +59,13 @@ function renderDailyTasks(d) {
     if (data.ok === false) sum.textContent = '读取失败：' + (data.message || '未知原因');
     else sum.textContent = (data.day || '') + ' · ' + (data.headline || ('共 ' + items.length + ' 件'));
   }
+  var counts = (data && data.counts) || {};
+  var done = Number(counts.done) || 0;
+  var total = done + (Number(counts.partial) || 0) + (Number(counts.pending) || 0);
+  if (!total) total = items.filter(function (it) { return it.state !== 'off'; }).length;
+  var pct = total ? Math.round(done / total * 100) : 0;
+  if (el('dlProgressText')) el('dlProgressText').textContent = total ? ('完成 ' + done + ' / ' + total) : '今天还没有任务';
+  if (el('dlProgressBar')) el('dlProgressBar').style.width = pct + '%';
   dlRings(items, data);
   var box = el('dlList');
   if (!box) return;
@@ -100,4 +107,15 @@ async function loadDailyTasks() {
 document.addEventListener('DOMContentLoaded', function () {
   var b = el('dlRefresh');
   if (b) b.addEventListener('click', loadDailyTasks);
+  var btn = el('dlExpand');
+  var detail = el('dlDetail');
+  if (btn && detail) {
+    btn.addEventListener('click', function () {
+      var open = detail.hidden;
+      detail.hidden = !open;
+      detail.classList.toggle('open', open);
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      btn.textContent = open ? '收起详情' : '详细任务';
+    });
+  }
 });

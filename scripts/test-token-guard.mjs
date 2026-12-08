@@ -153,7 +153,8 @@ assert.equal(evaluateWakeBudget({ key: 'group:402', wakeTimes: group20, now, gua
 assert.equal(evaluateOutbound({ used: 99, count: 99, guard: { ...DEFAULT_TOKEN_GUARD, enabled: false } }).blocked, false);
 
 // 桥接接线：鱼群守则在 token 守则之前，且发送/唤醒两处都接
-const bridge = fs.readFileSync(new URL('../src/bridge.js', import.meta.url), 'utf8');
+const bridge = fs.readFileSync(new URL('../src/bridge.js', import.meta.url), 'utf8')
+  + '\n' + fs.readFileSync(new URL('../src/bridge/routes/social-v2.js', import.meta.url), 'utf8');
 assert.ok(bridge.includes('evaluateWakeBudget'));
 assert.ok(bridge.includes('evaluateOutbound'));
 assert.ok(bridge.includes('directBypassGap'), '桥接没有接 directBypassGap');

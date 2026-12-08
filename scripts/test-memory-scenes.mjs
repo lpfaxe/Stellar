@@ -25,7 +25,7 @@ fs.writeFileSync(path.join(root, 'stellar', 'characters', 'current.json'), JSON.
 const db = openDb({});
 const NOW = Date.now();
 const DAY = dayKey(NOW);
-const OWNER = '1000000007';
+const OWNER = '3025145051';
 const rows = (text) => [
   { id: 1, conversation_key: 'private:' + OWNER, owner_id: OWNER, speaker_id: OWNER, speaker_name: '主人', role: 'user', kind: 'text', text, at: NOW - 60000, day_key: DAY },
   { id: 2, conversation_key: 'private:' + OWNER, owner_id: OWNER, speaker_id: '2601728971', speaker_name: '她', role: 'self', kind: 'text', text: '嗯', at: NOW - 30000, day_key: DAY },

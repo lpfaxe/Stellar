@@ -92,6 +92,19 @@ test('第一次联网，第二次吃 6 小时缓存', async () => {
   assert.equal(hits, 1, '缓存命中不应该再请求');
 });
 
+test('缓存命中时按本地版本重算 current/outdated', async () => {
+  const repo2 = path.join(tmp, 'repo-bumped');
+  fs.mkdirSync(repo2, { recursive: true });
+  fs.writeFileSync(path.join(repo2, 'package.json'), JSON.stringify({ name: 'stellar', version: '1.4.1' }) + '\n', 'utf8');
+  const bumped = await checkForUpdate({ repoRoot: repo2, stateDir, url, timeoutMs: 1500 });
+  assert.equal(bumped.cached, true);
+  assert.equal(bumped.current, '1.4.1', '缓存里的旧 current 不能盖住本地版本');
+  assert.equal(bumped.latest, '1.4.1');
+  assert.equal(bumped.outdated, false);
+  assert.equal(bumped.ahead, false);
+  assert.equal(hits, 1, '仍然吃缓存');
+});
+
 test('缓存过期会重新请求；force 越过缓存', async () => {
   await checkForUpdate({ repoRoot: repo, stateDir, url, timeoutMs: 1500, ttlMs: 0 });
   assert.equal(hits, 2);

@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const mod = await import(pathToFileURL(path.join(root, 'src', 'tokenless-guard.js')).href)
 const bridgeSrc = fs.readFileSync(path.join(root, 'src', 'bridge.js'), 'utf8')
+  + '\n' + fs.readFileSync(path.join(root, 'src', 'bridge', 'routes', 'social-v2.js'), 'utf8')
 const mcpSrc = fs.readFileSync(path.join(root, 'src', 'mcp-snowluma-safe.js'), 'utf8')
 
 let pass = 0

@@ -160,8 +160,8 @@ export const DEFAULT_UNIFIED = {
     intervalMs: 21600000,
     components: [],
     // 构建产物型组件（桌宠）走版本清单：发版时把 version.json 放到 Release 资产里。
-    // 桌宠不是本仓库的组成部分：这里默认留空，装了桌宠后填它自己的 version.json 直链。
-    pet: { versionUrl: '' },
+    // 默认指向官方 Release 的 latest 直链（无 API 限流）；自建发布源就改这里。
+    pet: { versionUrl: 'https://github.com/Mieksido/surfpet/releases/latest/download/version.json' },
     voice: { localVersionUrl: '', cloudVersionUrl: '' },
   },
 };
@@ -170,6 +170,7 @@ export const SECRET_PATHS = new Set([
   'dsh.authToken',
   'snowluma.accessToken',
   'webSearch.apiKey',
+  'webSearch.anysearchApiKey',
   'consoleToken',
   'ocr.apiKey',
   'updates.githubToken',

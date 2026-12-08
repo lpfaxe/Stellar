@@ -74,6 +74,16 @@ for (const f of files) {
 function resolveRef(ref) {
   const exact = relOf.get(ref);
   if (exact) return exact;
+  const caseArchive = /^docs\/cases\/(\d{4}-\d{2})-([^/]+\.md)$/.exec(ref);
+  if (caseArchive) {
+    const archived = relOf.get('docs/cases/archive/' + caseArchive[1] + '/' + caseArchive[1] + '-' + caseArchive[2]);
+    if (archived) return archived;
+  }
+  const legacyScript = /^scripts\/([^/]+)$/.exec(ref);
+  if (legacyScript) {
+    const archived = relOf.get('scripts/legacy/' + legacyScript[1]);
+    if (archived) return archived;
+  }
   const hits = [];
   for (const [rel, abs] of relOf) {
     if (rel === ref || rel.endsWith('/' + ref)) hits.push(abs);

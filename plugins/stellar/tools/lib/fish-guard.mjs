@@ -56,12 +56,12 @@ export const DEFAULT_BILI_FISH_GUARD = Object.freeze({
   failCooldownMinutes: 60,
   // 同时取“时间序”和“热度序”，降低采样偏差
   includeHotSample: true,
-  // 识别：可配「开头词 / 中间包含词 / 结尾词」，任一命中就算同类；
-  // **出厂为空**：填你自己这台机器人的人格名，例如你叫「<角色名>」就把它填进 nameSuffixes。
-  // 空名单 = 不做同类识别（宁可不动，也不误伤真人）。
+  // 识别：用户可配「开头词 / 中间包含词 / 结尾词」，任一命中就算鱼；
+  // 2026-10-23 用户定：最后一个字是「鱼」也算（咸鱼/摸鱼/鱿鱼…）；
+  // 并且名字里**只要包含「肥鱼」**就算（肥鱼观察员 / 大肥鱼研究员…）。接受极小概率误伤真人。
   namePrefixes: [],
-  nameSuffixes: [],
-  nameContains: [],
+  nameSuffixes: ['肥鱼', 'fish', '鱼'],
+  nameContains: ['肥鱼'],
   extraFishMids: [],
   exemptNames: [],
   exemptMids: [],

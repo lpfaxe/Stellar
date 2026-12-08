@@ -2,14 +2,14 @@
  * 主人 B 站账号的凭据解析（只读用）。
  *
  * 正常情况：owner-credentials.json（设置页「扫码登录主人的 B站 账号」写入）。
- * 单账号情况（config.self.mid === config.owner.mid，主人和示例账号本来就是一个号）：
+ * 单账号情况（config.self.mid === config.owner.mid，主人和小肥鱼本来就是一个号）：
  *   没有 owner-credentials.json 时复用 credentials.json —— 同一个号不需要两份 cookie。
  *
  * 边界不变：这里只给「只读」命令用（看历史/收藏/关注/推荐/口味抓取）；
  * 用主人号发评论/动态/私信仍然是被禁止的（见 lib/bili-qr-login.mjs:9-13）。
  */
-import fs from 'node:fs'
 import { accountBili } from './state-paths.mjs'
+import { readCredentialsFile } from '../../../../src/bili-credentials.js'
 import { config } from './config.mjs'
 
 const fishFile = () => process.env.STELLAR_FISH_CREDENTIALS || accountBili('credentials.json')
@@ -17,7 +17,7 @@ const ownerFile = () => process.env.STELLAR_OWNER_CREDENTIALS || accountBili('ow
 
 function readCred(file) {
   try {
-    const data = JSON.parse(fs.readFileSync(file, 'utf8'))
+    const data = readCredentialsFile(file)
     if (!data?.sessdata || !data?.bili_jct) return null
     return data
   } catch {
@@ -33,7 +33,7 @@ export function sameAccount(cfg = config()) {
 
 /**
  * @returns {{cred:object, file:string, shared:boolean, mid:string, name:string}|null}
- *   shared=true 表示主人号与示例账号是同一个号、复用的是 credentials.json
+ *   shared=true 表示主人号与小肥鱼是同一个号、复用的是 credentials.json
  */
 export function resolveOwnerCredentials() {
   const cfg = config()

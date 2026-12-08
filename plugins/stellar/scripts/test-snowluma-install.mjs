@@ -1,7 +1,7 @@
 // SnowLuma 安装位置识别回归（纯离线：临时目录夹具，不装、不启动 SnowLuma）。
 //
 // 背景（2026-10-29 用户反馈）：装好 SnowLuma2 后点「检测已安装」仍然找不到。
-// 旧实现只在一组写死的常见目录里猜；用户解压到 C:\Program Files\SnowLuma2 这类位置就永远猜不到，
+// 旧实现只在一组写死的常见目录里猜；用户解压到 D:\软件\SnowLuma2 这类位置就永远猜不到，
 // 而手动填路径的入口藏在 QQ 页高级设置里。
 //
 // 这条测试钉三件事：
@@ -96,7 +96,7 @@ try {
     const found = findSnowLumaInstall({ snowluma: { launcherPath: missing } });
     ok(Array.isArray(found.tried) && found.tried.length > 1, '无论命中与否都带 tried 列表（给用户看试过哪些地方）');
     ok(found.tried[0].path === missing && found.tried[0].ok === false, 'tried 第一条就是配置里那个路径');
-    // 注意：不写死「必然 ok:false」——开发机上 C:\work\SnowLuma2 恰好是兜底候选；
+    // 注意：不写死「必然 ok:false」——开发机上 D:\deepseekwork\SnowLuma2 恰好是兜底候选；
     // 这里只钉「不能把那个不存在的路径当成命中」。
     ok(found.ok !== true || found.root !== missing, '不存在的路径绝不被当成命中');
     ok(normalizeSnowLumaInstall(missing) === null, '浏览… 选到不存在的路径 → 校验直接拒绝');

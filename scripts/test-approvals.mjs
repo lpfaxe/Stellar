@@ -103,26 +103,26 @@ ok('approved but unconsumed expires', () => {
   assert.equal(a.getApproval(r4.requestId).status, 'expired');
 });
 ok('private approval records targetQQ and targetSession', () => {
-  fs.writeFileSync(path.join(dir, 'sessions.json'), JSON.stringify({ 'private:1000000005': 'session-alt' }));
+  fs.writeFileSync(path.join(dir, 'sessions.json'), JSON.stringify({ 'private:3909220047': 'session-alt' }));
   const r = a.createApproval({
-    key: 'private:1000000005',
-    requester: { key: 'private:1000000005', userId: '1000000005', nickname: '小号' },
+    key: 'private:3909220047',
+    requester: { key: 'private:3909220047', userId: '3909220047', nickname: '小号' },
     action: 'image_generate',
     args: { prompt: '月亮' },
   });
   assert.equal(r.targetKind, 'private');
-  assert.equal(r.targetQQ, '1000000005');
+  assert.equal(r.targetQQ, '3909220047');
   assert.equal(r.targetSession, 'session-alt');
 });
 
 ok('requester overrides mismatched owner key', () => {
   const r = a.createApproval({
-    key: 'private:1000000001',
-    requester: { key: 'private:1000000005', userId: '1000000005', nickname: '小号' },
+    key: 'private:3025145051',
+    requester: { key: 'private:3909220047', userId: '3909220047', nickname: '小号' },
     action: 'image_generate',
     args: { prompt: '串 key' },
   });
-  assert.equal(r.targetQQ, '1000000005');
+  assert.equal(r.targetQQ, '3909220047');
 });
 
 ok('group approval records targetGroup', () => {

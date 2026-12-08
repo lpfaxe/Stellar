@@ -10,14 +10,16 @@
  *   2. 代理 start / poll / cancel / verify；
  *   3. 缓存主动核查结果，避免每开一次页面都去问 B站。
  */
-import {
+import { pluginImport } from './plugin-root.js'
+
+const {
   cancelQrLogin,
   pollQrLogin,
   readFishAccount,
   startQrLogin,
   verifyStoredCredentials,
-} from '../../plugins/stellar/lib/bili-qr-login.mjs'
-import { readBiliConfig } from '../../plugins/stellar/lib/store.js'
+} = await pluginImport('plugins/stellar/lib/bili-qr-login.mjs')
+const { readBiliConfig } = await pluginImport('plugins/stellar/lib/store.js')
 
 const TARGET = 'fish'
 const VERIFY_TTL_MS = 60_000

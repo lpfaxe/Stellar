@@ -27,7 +27,7 @@ function clean(value, max) {
   return String(value ?? '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, max);
 }
 
-/** QQ 号打码：保留前 3 后 3（`1000000007` → `328****288`）。认自己够用，又不至于被抄进公开内容。 */
+/** QQ 号打码：保留前 3 后 3（`3287064288` → `328****288`）。认自己够用，又不至于被抄进公开内容。 */
 export function maskQqUin(uin) {
   const s = String(uin ?? '').trim();
   if (!/^\d{5,12}$/.test(s)) return '';
@@ -79,7 +79,7 @@ const PROVENANCE_RULES = [
  *
  * 为什么需要单独一份：QQ 侧的身份锚点已经在 B站记忆简报里了（2026-10-23 实测
  * 她认自己的 B站 主页没问题），再加一份锚点只会重复占 token；QQ 侧真正缺的是
- * 「转发/截图属于哪个平台」这条规则。见 历史踩坑记录。
+ * 「转发/截图属于哪个平台」这条规则。见 PITFALLS #40。
  */
 export function buildProvenanceBlock() {
   return ['【来源判断】', ...PROVENANCE_RULES, ''].join('\n') + '\n';

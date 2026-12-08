@@ -9,7 +9,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 
 test('桥接：读 mode / 检索块 / 只在 vector 模式注入，不写向量文件', () => {
-  const bridge = read('src/bridge.js');
+  const bridge = read('src/bridge.js') + '\n' + read('src/bridge/routes/social-v2.js');
   assert.match(bridge, /import\s*\{[\s\S]*?embedTexts[\s\S]*?\}\s*from '\.\/vector-memory\.js'/);
   assert.match(bridge, /function memoryMode\(\)/);
   assert.match(bridge, /async function vectorRecallBlockForWake\(key\)/);

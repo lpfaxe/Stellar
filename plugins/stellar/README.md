@@ -99,4 +99,4 @@ node scripts/test-audit.mjs
 - 改 QQ 配置后桥接要重启（它只在启动时读 `config.json`）；B站 配置下一轮生效。
 - 扩展默认关闭；开启等于允许执行本地代码，只开信得过的。
 - 贴吧只是接口预留，没接真实平台。
-- 只发文字和图片：不合成语音，也不发图片以外的富媒体。
+- 语音默认关闭：`tools.sendVoice` / `socialV2.voice.enabled` 打开才会发语音（需装 `@memef1f1y/dsh-plugin-tts`）；其余只发文字与图片。

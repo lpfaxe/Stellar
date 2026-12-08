@@ -18,6 +18,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { writeCredentialsFile } from '../../../src/bili-credentials.js';
 import net from 'node:net';
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -189,11 +190,11 @@ export function apply(ctx) {
   // 这里重新排队，用户下次退出 DSH 就会应用（2026-10-28 反馈：点几次都还是旧版本）。
   try { resumePendingApply({ stateDir: STATE_DIR, pluginLog }); } catch (error) { pluginLog('[updates] 启动重试失败：', String(error?.message ?? error)); }
 
-  // 2026-10-22 起：`Stellar` 迁移期的一次性逻辑**已整段删除**。
+  // 2026-10-22 起：`surface_core` 迁移期的一次性逻辑**已整段删除**。
   // 原因：当年为了把旧工作区改名，留了「有 .legacy-workspace 标记就删/移旧目录」的代码；
   // 这类「启动时按标记动用户目录」的代码风险远大于收益（误删不可逆），迁移也早已完成。
   // 现在的约定：插件**不碰**任何工作区目录；清理旧目录一律由人工或用脚本先备份再动。
-  // 相关事故与处置见 CHANGELOG.md #1/#3。
+  // 相关事故与处置见 docs/PITFALLS.md #1/#3。
 
   const platforms = new PlatformRegistry();
   platforms.setStatus('qq', () => bridgeStatus());
@@ -300,11 +301,11 @@ let memoryDbTimer = null;
     },
   });
 
-  // ── 每日 token 额度 / 用量采集（2026-11-11 从 Stellar 移植回来）──────────
+  // ── 每日 token 额度 / 用量采集（2026-11-11 从 SurfCore 移植回来）──────────
   // 插件是唯一能同时看到 QQ、B站、黑话学习会话的地方：用 session/event 实时累计，
   // 设置页展示、B站调度器拦截、QQ 桥接（读 daily 快照）都共用这一份。
   // 2026-11-11 之前这段被 feature-strip 剥掉了，快照冻结在 08:47，面板把 6.27M token
-  // 全算成 B站（qq 显示 0）—— 修法是把采集器装回来，见 CHANGELOG.md
+  // 全算成 B站（qq 显示 0）—— 修法是把采集器装回来，见 docs/cases/2026-11-11-*.md。
   const tokenBudget = createTokenBudgetService({
     ctx,
     dshHome: DSH_HOME,
@@ -1847,7 +1848,7 @@ ${body}`;
   // ── 诊断 / 备份 ─────────────────────────────────────────────────────────
   // ── 新手体检（只读）＋ 一键配置（只写"缺失项"，绝不覆盖已有值）────────────
   // 目标：新人装完点一下就知道"还差什么、在哪补"，不用去翻文档。
-  function dshProfileWithStellar() {
+  function dshProfileWithSurfcore() {
     const root = path.join(DSH_HOME, 'profiles');
     let names = [];
     try { names = fs.readdirSync(root).filter((n) => { try { return fs.statSync(path.join(root, n)).isDirectory(); } catch { return false; } }); } catch { return ''; }
@@ -1891,7 +1892,7 @@ ${body}`;
       wakeGuard: runtimeBridge?.wakeGuard ?? null,
       bridgeSrc: fs.existsSync(bridgeSrc),
       bridgeMasked: maskPath(bridgeSrc),
-      profile: dshProfileWithStellar(),
+      profile: dshProfileWithSurfcore(),
       token: String(qqCfg.consoleToken ?? '').trim(),
     });
   }
@@ -1932,7 +1933,7 @@ ${body}`;
 
       // 2) 装进 DSH
       const dshStep = installStep('dsh', '装进 DSH（预设 / MCP / bundle）');
-      if (dshProfileWithStellar()) {
+      if (dshProfileWithSurfcore()) {
         done(dshStep, true, '已注册，跳过');
       } else {
         // profile 必须跟着"当前 DSH 用的那个"走：setup-dsh 默认写 web，
@@ -3579,7 +3580,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [System.IO.Fi
         archive(ownerCred, 'owner-credentials');
         try { fs.rmSync(ownerCred, { force: true }); } catch {}
       }
-      // 清掉配置里对应的 mid，避免下一次扫码又被"不是当前示例账号/主人"挡住
+      // 清掉配置里对应的 mid，避免下一次扫码又被"不是当前小肥鱼/主人"挡住
       try {
         const bili = readBiliConfig().config ?? {};
         if (target === 'fish' || target === 'both') bili.self = { mid: '', name: '' };
@@ -3604,7 +3605,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [System.IO.Fi
       const buvid3 = String(body.buvid3 ?? '').trim();
       if (!sessdata || !bili_jct) { json(res, 400, { ok: false, error: 'SESSDATA 和 bili_jct 必填' }); return; }
       fs.mkdirSync(path.dirname(BILI_CRED), { recursive: true });
-      writeJsonAtomic(BILI_CRED, { sessdata, bili_jct, buvid3 });
+      writeCredentialsFile({ sessdata, bili_jct, buvid3 }, BILI_CRED);
       try { fs.chmodSync(BILI_CRED, 0o600); } catch {}
       let whoNow = null;
       try {

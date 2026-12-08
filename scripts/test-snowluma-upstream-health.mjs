@@ -5,7 +5,7 @@
 // 真实发生过的误诊：SnowLuma 的原生 `[Hook]` 收不到 QQ 数据时，它的进程与 OneBot
 // WebSocket **都还活着**，于是桥接这边一切正常（WebSocket 通、日志打过「SnowLuma 已连接」），
 // 但群里一条消息都不来。**桥接当时对这个状态没有任何观测**：没有状态字段、没有看门狗、
-// 没有控制台指示、文档里也没有对应排查分支 —— 于是它被报成「Stellar 注入失败」。
+// 没有控制台指示、文档里也没有对应排查分支 —— 于是它被报成「qq-bridge 注入失败」。
 //
 // 这个文件把「桥接必须观测上游健康」这件事固定下来，并盯住几处**容易静默退化**的地方：
 //   ① 客户端库版本：`bot_status` 是 SnowLuma 1.14.17 才有的，库低于此就永远收不到；
@@ -163,10 +163,10 @@ test('/api/status 暴露 snowluma 健康快照，且只给操作者', () => {
   );
 });
 
-test('控制台有对应的告警条与卡片', () => {
-  assert.match(consoleHtml, /id="snowlumaWarn"/, '控制台应有 SnowLuma 告警条');
-  assert.match(consoleHtml, /renderSnowlumaHealth\(/, '告警条必须被接线到 /api/status 的渲染路径');
-  assert.match(consoleHtml, /\[Hook\]/, '告警文案必须把排查方向指向 SnowLuma 的 [Hook] 日志');
+test('控制台页已精简为引导前往 :3300 新版面板诊断', () => {
+  assert.match(consoleHtml, /id="goPanelBtn"/, '轻页应提供前往新面板按钮');
+  assert.match(consoleHtml, /:3300/, '轻页应明确指向 :3300 面板');
+  assert.match(consoleHtml, /stellar-manager/, '轻页应提示运行 stellar-manager');
 });
 
 test('端点自愈可关，且默认保持「跟随」（向后兼容）', () => {

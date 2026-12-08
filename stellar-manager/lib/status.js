@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
-import { AUDIT_FILE, BILI, BRIDGE, BRIDGE_CFG, CFG_FILE, KEEPALIVE, LOGS, NODE, PORT, REPO, REPORT_REQ, SNOW, SURF } from './paths.js'
+import { AUDIT_FILE, BILI, BRIDGE, BRIDGE_CFG, CFG_FILE, DSH_EXE, KEEPALIVE, LOGS, NODE, PORT, REPO, REPORT_REQ, SNOW, SURF } from './paths.js'
 import { clampNum, findWhale, logLine, maskText, portOpen, readJson, readTail, run, todayKey } from './util.js'
 import { qzoneStats, readReports } from './report.js'
 import { buildHerStatus } from './her.js'
@@ -22,9 +22,11 @@ import { buildRestartAdvice } from './restart-advice.js'
 import { buildTurns } from './turns.js'
 import { readState as readCookieGuardState } from './cookie-guard.js'
 import { ensureTunnel } from './tunnel.js'
-import { isPeakAt, resolvePriceTable } from '../../src/model-prices.js'
-import { approvalStatus } from '../../plugins/stellar/lib/image-budget.js'
-import { readStop, setStop } from '../../plugins/stellar/lib/emergency-stop.js'
+import { pluginImport } from './plugin-root.js'
+
+const { isPeakAt, resolvePriceTable } = await pluginImport('src/model-prices.js')
+const { approvalStatus } = await pluginImport('plugins/stellar/lib/image-budget.js')
+const { readStop, setStop } = await pluginImport('plugins/stellar/lib/emergency-stop.js')
 
 // ── /api/status 缓存 ─────────────────────────────────────────────────────
 // buildStatus 每次要跑 tasklist + PowerShell 查计划任务、读一堆文件，几百毫秒。
@@ -126,7 +128,7 @@ async function collectStatus() {
     ports,
     snowluma: ports[5099], bridge: ports[3100], onebot: ports[3000] || ports[3001],
     dshRunning: dshUp,
-    dsh: { running: dshUp, supported: dshAvailable(), exe: 'D:/dsh/DeepSeek Harness.exe', restart: readRestartState() },
+    dsh: { running: dshUp, supported: dshAvailable(), exe: DSH_EXE, restart: readRestartState() },
     // 重启时机建议：重启 DSH = 会话重新 seed，整段上下文按未命中重算（见 lib/restart-advice.js）
     restartAdvice: buildRestartAdvice({ dshRunning: dshUp, turns }),
     keepalive: { configured: fs.existsSync(KEEPALIVE), lastRun: lastRun.trim(), lastResult: lastResult.trim() },

@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { EMOTION_LABELS } from '../src/sticker-semantics.js';
 
 // 剥离 import 必须按行扫描：多行 import（import {\n a,\n b\n} from 'x';）用单行正则
-// 永远剥不干净，vm 直接 SyntaxError。
+// 永远剥不干净，vm 直接 SyntaxError（PITFALLS #129）。
 function stripImports(code) {
   const out = [];
   let skipping = false;

@@ -17,14 +17,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bridgeHarness } from './audit-bridge-harness.mjs';
 import {
+  anysearchSearch,
   bingSearch,
   clearSearchCache,
   deepseekSearch,
   loadSearchConfig,
+  mapAnySearchResponse,
   mapDeepSeekResponse,
   parseBingHtml,
   parseBingRss,
   readDshCredential,
+  resolveAnySearchKey,
   resolveSearchApiKey,
   webSearch
 } from '../src/web-search.js';
@@ -396,6 +399,105 @@ await test('webSearch：空结果提示在写缓存之前生成（缓存命中�
   assert.ok(noteAt > 0, 'webSearch 必须给空结果附 note');
   assert.ok(cacheAt > 0, 'webSearch 必须有 5 分钟查询缓存');
   assert.ok(noteAt < cacheAt, 'note 必须在 cache.set 之前生成：缓存存的是 value 的引用，反过来写会让缓存命中丢掉提示');
+});
+
+// ── AnySearch（2026-11-21：她的联网搜索优先走它，别人挂了再回退） ──────────────
+await test('loadSearchConfig：provider 收 anysearch，旧字段不受影响', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qq-search-any-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
+      webSearch: {
+        provider: 'anysearch',
+        anysearchApiKey: ' as_sk_test ',
+        anysearchBaseURL: 'https://api.example.com/',
+        anysearchApiKeyEnv: ' MY_ANY_KEY '
+      }
+    }));
+    const cfg = loadSearchConfig(dir);
+    assert.equal(cfg.provider, 'anysearch');
+    assert.equal(cfg.anysearchApiKey, 'as_sk_test', 'anysearchApiKey 必须 trim');
+    assert.equal(cfg.anysearchBaseURL, 'https://api.example.com', 'anysearchBaseURL 必须去掉尾部斜杠');
+    assert.equal(cfg.anysearchApiKeyEnv, 'MY_ANY_KEY');
+    assert.equal(cfg.apiKeyEnv, 'DEEPSEEK_API_KEY', '旧字段默认值不能被带偏');
+
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ webSearch: {} }));
+    const fallback = loadSearchConfig(dir);
+    assert.equal(fallback.provider, 'auto', '未配置时仍是 auto（auto 内部 first=anysearch）');
+    assert.equal(fallback.anysearchApiKeyEnv, 'ANYSEARCH_API_KEY');
+    assert.equal(fallback.anysearchBaseURL, '');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+await test('resolveAnySearchKey：config > env > DSH 凭据 > 匿名', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'qq-dsh-any-'));
+  const oldHome = process.env.DSH_HOME;
+  const oldKey = process.env.QQ_TEST_ANY_KEY;
+  try {
+    fs.writeFileSync(path.join(home, '.credentials.yaml'), [
+      'version: 1',
+      'refs:',
+      '  QQ_TEST_ANY_KEY: as_sk_from_dsh',
+      'records: {}',
+      ''
+    ].join('\n'));
+    process.env.DSH_HOME = home;
+    delete process.env.QQ_TEST_ANY_KEY;
+    assert.deepEqual(resolveAnySearchKey({ anysearchApiKeyEnv: 'QQ_TEST_ANY_KEY' }), { key: 'as_sk_from_dsh', source: 'dsh-credentials' });
+
+    process.env.QQ_TEST_ANY_KEY = 'as_sk_from_env';
+    assert.deepEqual(resolveAnySearchKey({ anysearchApiKeyEnv: 'QQ_TEST_ANY_KEY' }), { key: 'as_sk_from_env', source: 'env' });
+
+    assert.deepEqual(
+      resolveAnySearchKey({ anysearchApiKey: 'as_sk_from_config', anysearchApiKeyEnv: 'QQ_TEST_ANY_KEY' }),
+      { key: 'as_sk_from_config', source: 'config' }
+    );
+
+    delete process.env.QQ_TEST_ANY_KEY;
+    fs.writeFileSync(path.join(home, '.credentials.yaml'), 'version: 1\nrefs: {}\nrecords: {}\n');
+    assert.deepEqual(resolveAnySearchKey({ anysearchApiKeyEnv: 'QQ_TEST_ANY_KEY' }), { key: '', source: 'anonymous' }, '没 key 也必须能用（匿名额度）');
+  } finally {
+    if (oldHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = oldHome;
+    if (oldKey === undefined) delete process.env.QQ_TEST_ANY_KEY; else process.env.QQ_TEST_ANY_KEY = oldKey;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+await test('mapAnySearchResponse：去重、丢非法 URL、snippet 缺失用 content、上限', async () => {
+  const payload = {
+    code: 0,
+    data: {
+      results: [
+        { title: 'A', url: 'https://example.com/a#1', snippet: 'A 摘要' },
+        { title: '重复', url: 'https://example.com/a' },
+        { title: 'B', url: 'https://example.com/b', content: 'B 的正文' },
+        { title: '非法', url: 'ftp://example.com/c' },
+        { title: '无 URL', snippet: '只有摘要' },
+        { title: 'C', url: 'https://example.com/c' }
+      ]
+    }
+  };
+  const results = mapAnySearchResponse(payload, 8);
+  assert.equal(results.length, 3, '非法 URL / 无 URL / 重复都要丢掉');
+  assert.deepEqual(results.map((r) => r.url), ['https://example.com/a', 'https://example.com/b', 'https://example.com/c']);
+  assert.equal(results[0].title, 'A');
+  assert.equal(results[1].snippet, 'B 的正文', 'snippet 缺失时用 content 顶上');
+  assert.equal(mapAnySearchResponse(payload, 2).length, 2, 'maxResults 必须生效');
+  assert.deepEqual(mapAnySearchResponse({}, 8), [], '没有 data.results 时是空数组而不是抛错');
+});
+
+await test('anysearchSearch：端点必须 https；坏端点不会被当成搜索成功', async () => {
+  const insecure = await anysearchSearch('测试', { anysearchBaseURL: 'http://api.anysearch.com' }).catch((e) => e);
+  assert.match(String(insecure?.message), /https/, '自定义 anysearchBaseURL 也必须是 https');
+  const privateHost = await anysearchSearch('测试', { anysearchBaseURL: 'https://127.0.0.1' }).catch((e) => e);
+  assert.match(String(privateHost?.message), /内网|本机|禁止/, '不允许把请求打到本机/内网');
+});
+
+await test('接线：auto 的第一位是 anysearch，MCP 描述也这么说', async () => {
+  const source = fs.readFileSync(path.join(ROOT, 'src', 'web-search.js'), 'utf8');
+  assert.match(source, /wanted === 'auto' \? \['anysearch', 'deepseek-api', 'deepseek', 'bing'\]/, 'auto 的顺序必须是 AnySearch 优先');
+  const mcp = fs.readFileSync(path.join(ROOT, 'src', 'mcp-web-search-safe.js'), 'utf8');
+  assert.match(mcp, /优先走 AnySearch/, 'MCP 工具描述必须告诉模型优先 AnySearch');
+  assert.ok(!/优先使用与 DSH 相同的 DeepSeek 联网搜索/.test(mcp), '旧描述（DeepSeek 优先）必须清掉');
 });
 
 if (failures) {

@@ -18,7 +18,7 @@ function test(name, run) {
   catch (error) { fail += 1; console.error('FAIL', name, error.message); }
 }
 const local = (h, m = 0, day = 24) => new Date(2026, 9, day, h, m, 0, 0).getTime(); // 2026-10-24 本地
-const owner = '1000000007';
+const owner = '3287064288';
 
 test('配置归一化：默认值 / owner 回退 / 区间收敛 / 安静时段格式', () => {
   const c = normalizePurposeConfig({}, { ownerQQ: owner });
@@ -122,7 +122,7 @@ test('素材：主人私聊优先、QQ 号脱敏、拍一拍跳过、群/ B站/�
     {
       key: 'group:456',
       recentMessages: [
-        { text: '示例账号你看过那个养鱼游戏吗', sender: '群友A', time: now - 3600000 },
+        { text: '小肥鱼你看过那个养鱼游戏吗', sender: '群友A', time: now - 3600000 },
         { text: '回头我发你', isSelf: true, time: now - 3500000 },
         { text: '无关紧要的一句', sender: '群友B', time: now - 3400000 },
       ],
@@ -138,7 +138,7 @@ test('素材：主人私聊优先、QQ 号脱敏、拍一拍跳过、群/ B站/�
     { id: 'm2', text: '不重要的小事', importance: 5, lastSeenAt: now - 86400000 },
     { id: 'm3', text: '很久以前的重要事', importance: 80, lastSeenAt: now - 60 * 86400000 },
   ];
-  const packet = collectMaterials({ now, config: c, ownerUin: owner, roleName: '示例账号', conversations, biliEntries, memoryRecords });
+  const packet = collectMaterials({ now, config: c, ownerUin: owner, roleName: '小肥鱼', conversations, biliEntries, memoryRecords });
   assert.equal(packet.stats.qq >= 4, true);
   assert.equal(packet.stats.bili, 2);
   assert.equal(packet.stats.memory, 1);
@@ -164,7 +164,7 @@ test('目的候选：未答的问题 / 已答不再提 / 计划关心 / B站想�
     { id: 't1', source: 'thought', kind: 'thought', at: now - 600000, text: '想问主人周末有没有空', meta: { motivation: 'curiosity' } },
     { id: 'm1', source: 'memory', kind: 'memory', at: now - 86400000, text: '第一次一起看番' },
   ];
-  const seeds = minePurposeSeeds({ materials, now, roleName: '示例账号', config: c });
+  const seeds = minePurposeSeeds({ materials, now, roleName: '小肥鱼', config: c });
   assert.ok(seeds.some((s) => s.kind === 'care' && s.text.includes('面试')));
   assert.equal(seeds.some((s) => s.text.includes('睡得好吗')), false);
   assert.ok(seeds.some((s) => s.kind === 'ask' && s.text.includes('养鱼游戏')));
@@ -348,14 +348,14 @@ test('目标假设：群友的目标不冒充我的 / 单次视频低置信 / �
     ],
   }];
   const biliEntries = [
-    { id: 'v1', type: 'video', title: '示例账号的DSH插件真的好用', text: '装上之后刷B站顺手多了', score: 18, favorite: true, at: new Date(now - 3600000).toISOString() },
+    { id: 'v1', type: 'video', title: '小肥鱼的DSH插件真的好用', text: '装上之后刷B站顺手多了', score: 18, favorite: true, at: new Date(now - 3600000).toISOString() },
     { id: 'v2', type: 'video', title: '人类和机器人的爱情', text: '看着看着就想起自己和主人', score: 9, at: new Date(now - 7200000).toISOString() },
   ];
-  const packet = collectMaterials({ now, config: c, ownerUin: '123', roleName: '示例账号', conversations, biliEntries, memoryRecords: [] });
+  const packet = collectMaterials({ now, config: c, ownerUin: '123', roleName: '小肥鱼', conversations, biliEntries, memoryRecords: [] });
   const derived = deriveDrives({ drives: {}, materials: packet.items, now, lastMasterAt: now - 20 * 3600000 });
   const formed = formGoalHypotheses({
     materials: packet.items, goals: [], observations: [], drives: derived.drives,
-    now, lastMasterAt: now - 20 * 3600000, config: c, roleName: '示例账号',
+    now, lastMasterAt: now - 20 * 3600000, config: c, roleName: '小肥鱼',
   });
   const goals = formed.goals;
 
@@ -366,7 +366,7 @@ test('目标假设：群友的目标不冒充我的 / 单次视频低置信 / �
 
   // 显式种子层不做推断：群聊聊游戏不应直接产出一个「我想玩」的种子。
   const seeds = minePurposeSeeds({
-    materials: packet.items, now, roleName: '示例账号', config: c,
+    materials: packet.items, now, roleName: '小肥鱼', config: c,
     drives: derived.drives, history: [], lastMasterAt: now - 20 * 3600000,
   });
   assert.equal(seeds.some((s) => s.need === 'play' && s.text.includes('养鱼游戏')), false);
@@ -395,7 +395,7 @@ test('目标假设：群友的目标不冒充我的 / 单次视频低置信 / �
   ];
   const formed2 = formGoalHypotheses({
     materials: repeated, goals: formed.goals, observations: formed.observations,
-    drives: derived.drives, now, lastMasterAt: now - 20 * 3600000, config: c, roleName: '示例账号',
+    drives: derived.drives, now, lastMasterAt: now - 20 * 3600000, config: c, roleName: '小肥鱼',
   });
   const selfPlay = formed2.goals.find((g) => g.owner === 'self' && g.domain === 'play');
   assert.ok(selfPlay, '同一话题反复出现后，才允许升级成「我也有点想试」');
@@ -412,7 +412,7 @@ test('目标假设：群友的目标不冒充我的 / 单次视频低置信 / �
 
   assert.equal(extractTopic('那个养鱼游戏怎么玩啊'), '养鱼游戏');
   assert.equal(extractTopic('《凡人修仙传》最新一集'), '凡人修仙传');
-  assert.ok(extractTopic('示例账号的DSH插件真的好用').includes('插件'));
+  assert.ok(extractTopic('小肥鱼的DSH插件真的好用').includes('插件'));
   assert.ok(needAffinity('想玩这个游戏').play > 0.5);
   assert.ok(needAffinity('装个插件试试').install > 0.5);
 });

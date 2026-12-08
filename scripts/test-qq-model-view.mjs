@@ -191,10 +191,13 @@ test('MCP validates/forwards read watermarks and wait purposes against an isolat
     for (const gone of [
       'qq_read', 'qq_reply', 'qq_send_burst',
       'qq_get_unread_messages', 'qq_get_recent_messages',
-      'qq_send_voice', 'qq_list_voices',
+      'qq_list_voices',
     ]) {
       assert.equal(listedNames.has(gone), false, gone + ' 已删除，不应再出现在工具表里');
     }
+    // 2026-12-07：qq_send_voice 按新契约（socialV2.tools.sendVoice + dsh-plugin-tts）重新加回，
+    // 不再是 11-11 那套旧语音接口；这条钉子跟着改成「必须存在」。
+    assert.equal(listedNames.has('qq_send_voice'), true, 'qq_send_voice 应按新语音契约存在');
     for (const name of ['qq_mark_read', 'qq_set_wake_config']) {
       const schema = listed.tools.find((tool) => tool.name === name).inputSchema;
       assert.equal(schema.properties.throughSeq.type, 'integer');

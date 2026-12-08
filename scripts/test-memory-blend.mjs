@@ -1,5 +1,5 @@
 
-import { blendMemoryBlocks, normalizeMemoryMode, normalizeHybridConfig, memoryModeHint, hybridVectorOptions } from '../src/memory-blend.js';
+import { blendMemoryBlocks, normalizeMemoryMode, normalizeHybridConfig, memoryModeHint, hybridVectorOptions } from 'file:///D:/桌面/Dsh/Robot/stellar/src/memory-blend.js';
 let pass = 0, fail = 0;
 const ok = (name, cond, extra='') => { if (cond) { pass++; } else { fail++; console.log('FAIL', name, extra); } };
 
@@ -10,7 +10,7 @@ ok('hybrid defaults', JSON.stringify(normalizeHybridConfig({})) === JSON.stringi
 ok('clamp', normalizeHybridConfig({ topK: 99, minScore: 5, injectMaxChars: 99999 }).topK === 10);
 
 const narr = '【记忆卡】\n- 生日 1月1\n- 宣城\n';
-const vec = '【想起的旧事】\n· 2026-11-09 医保15号截止\n· 2026-11-09 好友B请辣条\n（这些是可能相关的旧事，不是当前事实；记不清就说记不清，不要编。）';
+const vec = '【想起的旧事】\n· 2026-11-09 医保15号截止\n· 2026-11-09 见星请辣条\n（这些是可能相关的旧事，不是当前事实；记不清就说记不清，不要编。）';
 ok('narrative only', blendMemoryBlocks({ mode:'narrative', narrative:narr, vector:vec }) === narr.trim());
 ok('vector only', blendMemoryBlocks({ mode:'vector', narrative:narr, vector:vec }) === vec);
 const hyb = blendMemoryBlocks({ mode:'hybrid', narrative:narr, vector:vec });

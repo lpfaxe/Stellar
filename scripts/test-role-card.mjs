@@ -92,18 +92,17 @@ test('统计与小节报告可用于控制台预览', () => {
   assert.equal(common.injected, true);
 });
 
-test('仓库自带的模板人格卡可用，且筛选不丢公共内容', () => {
-  // 仓库不附带任何现成人格，只带一张占位模板（roles/示例角色.md）。
-  const file = new URL('../roles/示例角色.md', import.meta.url);
-  const raw = fs.readFileSync(file, 'utf8');
+// 发布仓库不带人格卡（roles/ 只有 README 与示例）；开发树里有就仍然校验它。
+const ROLE_CARD = new URL('../roles/小鲸鱼.md', import.meta.url);
+test('真实人格卡可用，且筛选不丢公共内容', { skip: !fs.existsSync(ROLE_CARD) && '发布仓库不带人格卡，跳过真实卡校验' }, () => {
+  const raw = fs.readFileSync(ROLE_CARD, 'utf8');
   const v2 = selectRoleText(raw, 'v2');
   const v1 = selectRoleText(raw, 'v1');
   assert.ok(v2.length > 0 && v1.length > 0);
-  // 模板结构两种模式都必须保留（占位符仍在 = 使用者打开就知道该填哪里）
+  // 人设部分两种模式都必须保留
   for (const text of [v1, v2]) {
-    assert.match(text, /角色卡/);
-    assert.match(text, /<角色名>/);
-    assert.match(text, /说话风格/);
+    assert.match(text, /小鲸鱼/);
+    assert.match(text, /AI 味|去 AI 味/);
   }
   // 二代注入的文本里不应再出现一代的分条机制
   assert.doesNotMatch(v2, /空格分隔（例如|\[SILENT\]/);

@@ -11,6 +11,7 @@
 // 状态文件 %USERPROFILE%\.dsh\stellar\bili\wait-state.json 记录最后处理时间，
 // 启动时会用 gethistory 补一遍"我上任监听退出到这次启动之间"漏掉的弹幕。
 import { accountBili, biliState, biliStateDir } from '../lib/state-paths.mjs'
+import { readCredentialsFile } from '../../../../src/bili-credentials.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
@@ -24,7 +25,7 @@ import crypto from 'node:crypto'
 //
 // 按「不假装修好」处理：退出码 3 = 未实现，调度器收到后停止重试（只记一条日志）。
 // 要真正实现需要：① 补上状态文件路径（本文件头注写的是 bili/await-state.json）；
-// ② 在真机开一次直播间验证；③ 补一条回归。见 `../../../../docs/guides/operations/BOUNDARIES.md` R30。
+// ② 在真机开一次直播间验证；③ 补一条回归。见 docs/RISK_REGISTER.md R30。
 console.error('[danmaku-await] 未实现：直播间弹幕监听尚未实现（2026-10-26 标注，RISK R30）。')
 process.exit(3)
 
@@ -57,7 +58,7 @@ const ignoreUids = String(args.get('ignore-uid') ?? '')
 if (!roomArg) { console.error('需要 --room <房间号>'); process.exit(2) }
 
 const credDir = biliStateDir()
-const cred = JSON.parse(fs.readFileSync(path.join(credDir, 'credentials.json'), 'utf8'))
+const cred = readCredentialsFile(path.join(credDir, 'credentials.json'))
 // 状态文件 ~/.dsh/stellar/bili/await-state.json 记录最后处理时间
 const state = fs.existsSync(statePath) ? JSON.parse(fs.readFileSync(statePath, 'utf8')) : { lastTs: 0 }
 const recentIds = new Set(state.recentIds ?? []) // 已处理过的消息 id（跨进程持久，防止重挂后重复回）

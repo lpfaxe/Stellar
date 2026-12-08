@@ -1,5 +1,5 @@
 /* // 通讯录：谁在跟她说话 · 备注 / 类型 / 关系，保存后桥接下一句话生效 */
-var CT = { people: [], groups: [], allowPrivate: [], ownerQQ: null, canWrite: true, loaded: false };
+var CT = { people: [], groups: [], allowPrivate: [], ownerQQ: null, canWrite: true, loaded: false, index: 0, count: 0, tab: 'friends', page: { friends: 0, groups: 0 }, pageSize: 5 };
 
 function ctAvatar(src) {
   var img = document.createElement('img');
@@ -74,6 +74,19 @@ function renderContacts() {
       head.appendChild(tag);
     }
     row.appendChild(head);
+    var editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'ct-edit';
+    editBtn.textContent = '编辑';
+    editBtn.disabled = !CT.canWrite;
+    editBtn.onclick = function () {
+      var on = !row.classList.contains('editing');
+      row.classList.toggle('editing', on);
+      editBtn.textContent = on ? '收起' : '编辑';
+    };
+    row.appendChild(editBtn);
+    row.dataset.ctKind = 'friends';
+    row.appendChild(ctPersona(p.uin));
 
     var grid = document.createElement('div');
     grid.className = 'ct-grid';
@@ -108,6 +121,8 @@ function renderContacts() {
     box.appendChild(row);
   });
 
+  ctCounts();
+
   if (gbox) {
     gbox.textContent = '';
     if (!CT.groups.length) gbox.appendChild(document.createTextNode('还没有群档案（群列表为空）。'));
@@ -127,6 +142,19 @@ function renderContacts() {
       who.appendChild(nm); who.appendChild(qq);
       head.appendChild(who);
       row.appendChild(head);
+      var gEdit = document.createElement('button');
+      gEdit.type = 'button';
+      gEdit.className = 'ct-edit';
+      gEdit.textContent = '编辑';
+      gEdit.disabled = !CT.canWrite;
+      gEdit.onclick = function () {
+        var on = !row.classList.contains('editing');
+        row.classList.toggle('editing', on);
+        gEdit.textContent = on ? '收起' : '编辑';
+      };
+      row.appendChild(gEdit);
+      row.dataset.ctKind = 'groups';
+      row.appendChild(ctPersona('group:' + g.groupId));
       var grid = document.createElement('div');
       grid.className = 'ct-grid';
       grid.appendChild(ctField('备注', g.remark, 40, function (v) { g.remark = v; }, !CT.canWrite));
@@ -135,10 +163,133 @@ function renderContacts() {
       row.appendChild(ctField('补充', g.relationNote, 200, function (v) { g.relationNote = v; }, !CT.canWrite, 'wide'));
       gbox.appendChild(row);
     });
-    var cnt = el('ctGroupCount');
-    if (cnt) cnt.textContent = CT.groups.length ? CT.groups.length + ' 个' : '';
+    ctCounts();
+    ctApplyPage();
   }
 }
+
+
+/* 通讯录卡片轮播：首尾相接，1 往右滑到 4、往左滑到 2。 */
+function ctCarouselSlides() {
+  var track = el('ctPeople');
+  return track ? Array.prototype.slice.call(track.querySelectorAll('.ct-row')) : [];
+}
+
+function ctCarouselRender() {
+  var track = el('ctPeople');
+  var slides = ctCarouselSlides();
+  CT.count = slides.length;
+  if (!CT.count) {
+    if (el('ctDots')) el('ctDots').textContent = '';
+    if (el('ctCount')) el('ctCount').textContent = '0 人';
+    if (el('ctPrev')) el('ctPrev').disabled = true;
+    if (el('ctNext')) el('ctNext').disabled = true;
+    return;
+  }
+  if (CT.index >= CT.count || CT.index < 0) CT.index = ((CT.index % CT.count) + CT.count) % CT.count;
+  if (track) track.style.transform = 'translateX(-' + (CT.index * 100) + '%)';
+  var count = el('ctCount');
+  if (count) count.textContent = (CT.index + 1) + ' / ' + CT.count;
+  var dots = el('ctDots');
+  if (dots) {
+    dots.textContent = '';
+    slides.forEach(function (_, i) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ct-dot' + (i === CT.index ? ' on' : '');
+      b.setAttribute('aria-label', '第 ' + (i + 1) + ' 张');
+      b.onclick = function () { CT.index = i; ctCarouselRender(); };
+      dots.appendChild(b);
+    });
+  }
+  if (el('ctPrev')) el('ctPrev').disabled = false;
+  if (el('ctNext')) el('ctNext').disabled = false;
+}
+
+function ctCarouselGo(delta) {
+  if (!CT.count) return;
+  CT.index = ((CT.index + delta) % CT.count + CT.count) % CT.count;
+  ctCarouselRender();
+}
+
+function ctCarouselInit() {
+  var track = el('ctPeople');
+  if (!track) return;
+  ctCarouselSlides().forEach(function (row, i) {
+    row.classList.add('ct-slide');
+    row.dataset.ctIndex = String(i);
+  });
+  if (!track.dataset.carouselBound) {
+    track.dataset.carouselBound = '1';
+    track.style.touchAction = 'pan-y';
+    var sx = 0, sy = 0, down = false, moved = false;
+    track.addEventListener('pointerdown', function (ev) {
+      if (ev.target && ev.target.closest && ev.target.closest('input,select,textarea,button,label,option')) return;
+      down = true; moved = false; sx = ev.clientX; sy = ev.clientY;
+    });
+    track.addEventListener('pointermove', function (ev) {
+      if (!down) return;
+      if (Math.abs(ev.clientX - sx) > 8 || Math.abs(ev.clientY - sy) > 8) moved = true;
+    });
+    track.addEventListener('pointerup', function (ev) {
+      if (!down) return;
+      down = false;
+      var dx = ev.clientX - sx, dy = ev.clientY - sy;
+      if (moved && Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy)) ctCarouselGo(dx > 0 ? -1 : 1);
+    });
+    track.addEventListener('pointercancel', function () { down = false; });
+  }
+  ctCarouselRender();
+}
+
+
+function ctProfileFor(ownerId) {
+  var items = (typeof PROFILES !== 'undefined' && PROFILES && Array.isArray(PROFILES.items)) ? PROFILES.items : [];
+  for (var i = 0; i < items.length; i++) if (String(items[i].ownerId) === String(ownerId)) return items[i];
+  return null;
+}
+
+function ctPersona(ownerId) {
+  var p = ctProfileFor(ownerId);
+  var elP = document.createElement('p');
+  elP.className = 'ct-persona';
+  var text = p && p.persona ? String(p.persona) : '还没有侧写；等记忆里生成，或在这里补充。';
+  elP.textContent = text;
+  return elP;
+}
+
+function ctApplyPage() {
+  var kind = CT.tab === 'groups' ? 'groups' : 'friends';
+  var box = el(kind === 'groups' ? 'ctGroups' : 'ctPeople');
+  var other = el(kind === 'groups' ? 'ctPeople' : 'ctGroups');
+  if (other) other.hidden = true;
+  if (box) box.hidden = false;
+  var rows = box ? Array.prototype.slice.call(box.querySelectorAll('.ct-row')) : [];
+  var size = CT.pageSize || 5;
+  var pages = Math.max(1, Math.ceil(rows.length / size));
+  var page = Math.min(Math.max(Number(CT.page[kind]) || 0, 0), pages - 1);
+  CT.page[kind] = page;
+  rows.forEach(function (row, i) { row.hidden = !(i >= page * size && i < (page + 1) * size); });
+  var info = el('ctPageInfo');
+  if (info) info.textContent = rows.length ? ((page + 1) + ' / ' + pages + ' 页 · ' + rows.length + (kind === 'groups' ? ' 群' : ' 人')) : '0';
+  var prev = el('ctPagePrev'), next = el('ctPageNext');
+  if (prev) prev.disabled = page <= 0;
+  if (next) next.disabled = page >= pages - 1;
+  document.querySelectorAll('#ctTabs [data-ct-tab]').forEach(function (b) {
+    b.classList.toggle('active', String(b.dataset.ctTab) === kind);
+  });
+}
+
+function ctSetTab(tab) {
+  CT.tab = tab === 'groups' ? 'groups' : 'friends';
+  ctApplyPage();
+}
+
+function ctCounts() {
+  if (el('ctFriendCount')) el('ctFriendCount').textContent = CT.people.length ? String(CT.people.length) : '';
+  if (el('ctGroupCount')) el('ctGroupCount').textContent = CT.groups.length ? String(CT.groups.length) : '';
+}
+
 
 function ctToggleAllow(p, allow, btn) {
   if (!CT.canWrite) return setMsg(el('ctMsg'), '公网只能查看，改不了', false);
@@ -160,7 +311,8 @@ function ctToggleAllow(p, allow, btn) {
 }
 
 function loadContacts() {
-  return api('/api/contacts').then(function (d) {
+  return Promise.all([api('/api/contacts'), (typeof loadProfiles === 'function' ? loadProfiles() : Promise.resolve())]).then(function (rs) {
+    var d = rs[0];
     CT.people = d.people || [];
     CT.groups = d.groups || [];
     CT.allowPrivate = (d.allowPrivate || []).map(String);
@@ -209,3 +361,19 @@ if (el('ctSave')) el('ctSave').onclick = function () {
     return loadContacts();
   }).catch(function (e) { setMsg(el('ctMsg'), e.message, false); });
 };
+
+(function () {
+  document.querySelectorAll('#ctTabs [data-ct-tab]').forEach(function (b) {
+    b.addEventListener('click', function () { ctSetTab(b.dataset.ctTab); });
+  });
+  var prev = el('ctPagePrev'), next = el('ctPageNext');
+  if (prev) prev.onclick = function () {
+    CT.page[CT.tab] = Math.max(0, (CT.page[CT.tab] || 0) - 1);
+    ctApplyPage();
+  };
+  if (next) next.onclick = function () {
+    CT.page[CT.tab] = (CT.page[CT.tab] || 0) + 1;
+    ctApplyPage();
+  };
+  ctSetTab('friends');
+})();

@@ -9,7 +9,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { AGENT_STATE_FILE, REPO, SURF } from './paths.js'
 import { readJson, readTail, todayKey } from './util.js'
-import { ratesAt } from '../../src/model-prices.js'
+import { pluginImport } from './plugin-root.js'
+
+const { ratesAt } = await pluginImport('src/model-prices.js')
 
 // 未命中输入的单价**不写死**：从价目表按当前时刻取（高峰是空闲的 2 倍）。
 // 以前这里是常量 1，等于把所有重启成本都按谷价估，高峰时段少算一半。

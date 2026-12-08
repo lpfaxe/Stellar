@@ -92,8 +92,7 @@ export function townGuideText({ stellarDir, mode = 'normal' } = {}) {
     // town 是「她每天做什么」的旋钮，和 vlog/triple 一样放在 bili.config.json（不是主配置）。
     let townCfg = null;
     try { townCfg = JSON.parse(fs.readFileSync(path.join(stellarDir, 'bili.config.json'), 'utf8'))?.town; } catch {}
-    // 发布版默认不启用：必须显式 town.enabled=true 才给指针（接口留着，行为不动）。
-    if (!townCfg || townCfg.enabled !== true) return '';
+    if (townCfg && townCfg.enabled === false) return '';
     const digest = townDigestLine(stellarDir);
     return [
       '# 小镇 · 游戏（按需读，不是现实）',

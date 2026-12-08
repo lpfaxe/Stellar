@@ -15,14 +15,6 @@ import {
   likeFishComments, normalizeBiliFishGuard, planFishGuard, recordFishGuardCheck,
 } from '../plugins/stellar/tools/lib/fish-guard.mjs';
 
-// 出厂默认的名字名单是**空的**（仓库不预设使用者的人格名），
-// 所以这里显式给一份「肥鱼/fish/鱼」配置来验规则本身；默认值另有用例单独钉住。
-const FISH_CFG = {
-  ...DEFAULT_QQ_FISH_GUARD,
-  nameContains: ['肥鱼'], nameSuffixes: ['肥鱼', 'fish', '鱼'], groupNameSuffixes: ['肥鱼', 'fish'],
-};
-const BILI_FISH_CFG = { ...DEFAULT_BILI_FISH_GUARD, nameContains: ['肥鱼'], nameSuffixes: ['肥鱼', 'fish', '鱼'] };
-
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stellar-fish-guard-'));
 const tmpState = () => path.join(tmpDir, `state-${Math.random().toString(36).slice(2)}.json`);
 
@@ -31,43 +23,36 @@ const qqMsg = (name, secondsAgo, extra = {}) => ({
   sender: name, userId: extra.userId ?? String(1000 + Math.floor(secondsAgo)), time: now - secondsAgo * 1000, ...extra,
 });
 
-// 出厂默认不带任何具体人格词（仓库不预设使用者的人格）：名字名单全空 = 不误判任何人。
-assert.deepEqual(DEFAULT_QQ_FISH_GUARD.nameSuffixes, [], 'QQ 默认结尾词应为空');
-assert.deepEqual(DEFAULT_QQ_FISH_GUARD.nameContains, [], 'QQ 默认包含词应为空');
-assert.deepEqual(DEFAULT_BILI_FISH_GUARD.nameSuffixes, [], 'B站 默认结尾词应为空');
-assert.deepEqual(DEFAULT_BILI_FISH_GUARD.nameContains, [], 'B站 默认包含词应为空');
-assert.equal(qqIsFish('测试肥鱼'), false, '空默认名单下不该识别任何名字');
-
 // ── QQ：名字识别 ───────────────────────────────────────────────────────────
-assert.equal(qqIsFish('测试肥鱼', FISH_CFG), true);
-assert.equal(qqIsFish('littlefish', FISH_CFG), true);
-assert.equal(qqIsFish('摸鱼糕手', FISH_CFG), false);
-assert.equal(qqIsFish('肥鱼', { ...FISH_CFG, exemptNames: ['肥鱼'] }), false);
+assert.equal(qqIsFish('测试肥鱼'), true);
+assert.equal(qqIsFish('littlefish'), true);
+assert.equal(qqIsFish('摸鱼糕手'), false);
+assert.equal(qqIsFish('肥鱼', { ...DEFAULT_QQ_FISH_GUARD, exemptNames: ['肥鱼'] }), false);
 assert.equal(qqIsFish('测试肥鱼', normalizeQqFishGuard({ nameSuffixes: ['肥鱼'] })), true);
-assert.equal(qqIsFish('测试肥鱼2', FISH_CFG), true, '尾部数字不应成为绕过');
-assert.equal(qqIsFish('测试肥鱼✨', FISH_CFG), true, '尾部装饰符不应成为绕过');
+assert.equal(qqIsFish('测试肥鱼2'), true, '尾部数字不应成为绕过');
+assert.equal(qqIsFish('测试肥鱼✨'), true, '尾部装饰符不应成为绕过');
 // 2026-10-23 用户定：最后一个字是「鱼」也算；接受极小概率误伤真人
-assert.equal(qqIsFish('咸鱼', FISH_CFG), true);
-assert.equal(qqIsFish('摸鱼', FISH_CFG), true);
-assert.equal(qqIsFish('鱼', FISH_CFG), true);
-assert.equal(qqIsFish('鱼糕', FISH_CFG), false, '鱼在中间/不是结尾不算');
-assert.equal(qqIsFish('咸鱼', { ...FISH_CFG, exemptNames: ['咸鱼'] }), false, '豁免优先级更高');
+assert.equal(qqIsFish('咸鱼'), true);
+assert.equal(qqIsFish('摸鱼'), true);
+assert.equal(qqIsFish('鱼'), true);
+assert.equal(qqIsFish('鱼糕'), false, '鱼在中间/不是结尾不算');
+assert.equal(qqIsFish('咸鱼', { ...DEFAULT_QQ_FISH_GUARD, exemptNames: ['咸鱼'] }), false, '豁免优先级更高');
 // 2026-10-23 用户定：名字里只要包含「肥鱼」就算（位置不限）
-assert.equal(qqIsFish('肥鱼观察员', FISH_CFG), true);
-assert.equal(qqIsFish('大肥鱼研究员', FISH_CFG), true);
-assert.equal(qqIsFish('观察员肥鱼', FISH_CFG), true);
-assert.equal(qqIsFish('肥鱼观察员', { ...FISH_CFG, exemptNames: ['肥鱼观察员'] }), false, '豁免优先级更高');
+assert.equal(qqIsFish('肥鱼观察员'), true);
+assert.equal(qqIsFish('大肥鱼研究员'), true);
+assert.equal(qqIsFish('观察员肥鱼'), true);
+assert.equal(qqIsFish('肥鱼观察员', { ...DEFAULT_QQ_FISH_GUARD, exemptNames: ['肥鱼观察员'] }), false, '豁免优先级更高');
 // 2026-10-23 用户可配三条独立规则：开头 / 中间 / 结尾，任一命中就算鱼
-const prefixCfg = { ...FISH_CFG, namePrefixes: ['DSH'], nameContains: [], nameSuffixes: [] };
+const prefixCfg = { ...DEFAULT_QQ_FISH_GUARD, namePrefixes: ['DSH'], nameContains: [], nameSuffixes: [] };
 assert.equal(qqIsFish('DSH小助手', prefixCfg), true, '开头词要能命中');
 assert.equal(qqIsFish('我是DSH小助手', prefixCfg), false, '开头词不能命中中间');
-const middleCfg = { ...FISH_CFG, namePrefixes: [], nameContains: ['吃白饭'], nameSuffixes: [] };
+const middleCfg = { ...DEFAULT_QQ_FISH_GUARD, namePrefixes: [], nameContains: ['吃白饭'], nameSuffixes: [] };
 assert.equal(qqIsFish('爱吃白饭的鱼', middleCfg), true, '中间词要能命中');
 assert.equal(qqIsFish('吃白饭', middleCfg), true);
-const suffixCfg = { ...FISH_CFG, namePrefixes: [], nameContains: [], nameSuffixes: ['DSH'] };
+const suffixCfg = { ...DEFAULT_QQ_FISH_GUARD, namePrefixes: [], nameContains: [], nameSuffixes: ['DSH'] };
 assert.equal(qqIsFish('小助手DSH', suffixCfg), true, '结尾词要能命中');
 assert.equal(qqIsFish('DSH小助手', suffixCfg), false, '结尾词不能命中间');
-assert.equal(qqIsFish('DSH小助手', FISH_CFG), false, '默认不配 DSH 时不该误判');
+assert.equal(qqIsFish('DSH小助手'), false, '默认不配 DSH 时不该误判');
 assert.deepEqual(normalizeQqFishGuard({}).namePrefixes, [], '默认开头词为空');
 assert.deepEqual(normalizeQqFishGuard({ namePrefixes: ['DSH'] }).namePrefixes, ['DSH']);
 
@@ -81,7 +66,7 @@ assert.deepEqual(normalizeQqFishGuard({ namePrefixes: ['DSH'] }).namePrefixes, [
     qqMsg('鱼鱼', 2, { userId: '5', fish: true }),
     qqMsg('真人', 1, { userId: '9' }),
   ];
-  const result = assessFishDensity(messages, { now, guard: FISH_CFG });
+  const result = assessFishDensity(messages, { now, guard: DEFAULT_QQ_FISH_GUARD });
   assert.equal(result.blocked, true, JSON.stringify(result));
   assert.equal(result.reason, 'fish-count');
   assert.equal(result.fishCount, 5);
@@ -93,7 +78,7 @@ assert.deepEqual(normalizeQqFishGuard({ namePrefixes: ['DSH'] }).namePrefixes, [
     qqMsg('真人', 60, { userId: '9' }),
     ...Array.from({ length: 5 }, (_, i) => qqMsg('测试肥鱼', 10 - i, { userId: String(i + 1) })),
   ];
-  const result = assessFishDensity(messages, { now, guard: { ...FISH_CFG, maxFish: 99 } });
+  const result = assessFishDensity(messages, { now, guard: { ...DEFAULT_QQ_FISH_GUARD, maxFish: 99 } });
   assert.equal(result.blocked, true);
   assert.equal(result.reason, 'fish-streak');
 }
@@ -110,10 +95,10 @@ assert.deepEqual(normalizeQqFishGuard({ namePrefixes: ['DSH'] }).namePrefixes, [
 // ── QQ：单只鱼连续 4 条不拦、5 条拦 ───────────────────────────────────────
 {
   const four = Array.from({ length: 4 }, (_, i) => qqMsg('测试肥鱼', 10 - i, { userId: '1' }));
-  const a = assessFishDensity(four, { now, guard: FISH_CFG });
+  const a = assessFishDensity(four, { now, guard: DEFAULT_QQ_FISH_GUARD });
   assert.equal(a.blocked, false);
   const five = Array.from({ length: 5 }, (_, i) => qqMsg('测试肥鱼', 20 - i, { userId: '1' }));
-  const b = assessFishDensity(five, { now, guard: FISH_CFG });
+  const b = assessFishDensity(five, { now, guard: DEFAULT_QQ_FISH_GUARD });
   assert.equal(b.blocked, true);
   assert.equal(b.reason, 'fish-streak-single');
 }
@@ -125,7 +110,7 @@ assert.deepEqual(normalizeQqFishGuard({ namePrefixes: ['DSH'] }).namePrefixes, [
     { sender: '我', isSelf: true, time: now - 5000 },
     ...Array.from({ length: 4 }, (_, i) => qqMsg('测试肥鱼', 4 - i, { userId: String(i + 5) })),
   ];
-  const result = assessFishDensity(messages, { now, guard: FISH_CFG });
+  const result = assessFishDensity(messages, { now, guard: DEFAULT_QQ_FISH_GUARD });
   assert.equal(result.reason, 'fish-count');
   assert.notEqual(result.reason, 'fish-streak');
 }
@@ -138,7 +123,7 @@ assert.deepEqual(normalizeQqFishGuard({ namePrefixes: ['DSH'] }).namePrefixes, [
     qqMsg('fish', 10, { userId: '3' }),
     qqMsg('真人', 5, { userId: '9' }),
   ];
-  const result = assessFishDensity(messages, { now, guard: FISH_CFG, groupName: '摸鱼肥鱼窝' });
+  const result = assessFishDensity(messages, { now, guard: DEFAULT_QQ_FISH_GUARD, groupName: '摸鱼肥鱼窝' });
   assert.equal(result.groupIsFishNest, true);
   assert.equal(result.effectiveMaxFish, 3);
   assert.equal(result.blocked, true);
@@ -147,32 +132,32 @@ assert.deepEqual(normalizeQqFishGuard({ namePrefixes: ['DSH'] }).namePrefixes, [
 // ── QQ：窗口外的鱼不计入 ──────────────────────────────────────────────────
 {
   const messages = Array.from({ length: 5 }, (_, i) => qqMsg('测试肥鱼', 700 + i, { userId: String(i) }));
-  const result = assessFishDensity(messages, { now, guard: FISH_CFG });
+  const result = assessFishDensity(messages, { now, guard: DEFAULT_QQ_FISH_GUARD });
   assert.equal(result.blocked, false, JSON.stringify(result));
 }
 
 // ── B站：名字识别 + 泛滥判定 ───────────────────────────────────────────────
-assert.equal(biliIsFish('测试肥鱼', BILI_FISH_CFG), true);
-assert.equal(biliIsFish('肥鱼观察员', BILI_FISH_CFG), true, '名字里包含肥鱼也算（2026-10-23 用户定）');
-assert.equal(biliIsFish('fish', { ...BILI_FISH_CFG, exemptNames: ['fish'] }), false);
+assert.equal(biliIsFish('测试肥鱼'), true);
+assert.equal(biliIsFish('肥鱼观察员'), true, '名字里包含肥鱼也算（2026-10-23 用户定）');
+assert.equal(biliIsFish('fish', { ...DEFAULT_BILI_FISH_GUARD, exemptNames: ['fish'] }), false);
 // 2026-10-23 用户定：最后一个字是「鱼」也算（咸鱼/摸鱼/鱿鱼…），接受极小概率误伤真人
-assert.equal(biliIsFish('大咸鱼', BILI_FISH_CFG), true);
-assert.equal(biliIsFish('摸鱼', BILI_FISH_CFG), true);
-assert.equal(biliIsFish('鱼', BILI_FISH_CFG), true);
-assert.equal(biliIsFish('鱼糕', BILI_FISH_CFG), false, '鱼在中间/不是结尾不算');
-assert.equal(biliIsFish('咸鱼', { ...BILI_FISH_CFG, exemptNames: ['咸鱼'] }), false, '豁免优先级更高');
+assert.equal(biliIsFish('大咸鱼'), true);
+assert.equal(biliIsFish('摸鱼'), true);
+assert.equal(biliIsFish('鱼'), true);
+assert.equal(biliIsFish('鱼糕'), false, '鱼在中间/不是结尾不算');
+assert.equal(biliIsFish('咸鱼', { ...DEFAULT_BILI_FISH_GUARD, exemptNames: ['咸鱼'] }), false, '豁免优先级更高');
 // 2026-10-23 用户定：名字里只要包含「肥鱼」就算（位置不限）
-assert.equal(biliIsFish('大肥鱼研究员', BILI_FISH_CFG), true);
-assert.equal(biliIsFish('观察员肥鱼', BILI_FISH_CFG), true);
-assert.equal(biliIsFish('这条肥鱼不太冷', BILI_FISH_CFG), true);
-assert.equal(biliIsFish('肥鱼观察员', { ...BILI_FISH_CFG, exemptNames: ['肥鱼观察员'] }), false, '豁免优先级更高');
+assert.equal(biliIsFish('大肥鱼研究员'), true);
+assert.equal(biliIsFish('观察员肥鱼'), true);
+assert.equal(biliIsFish('这条肥鱼不太冷'), true);
+assert.equal(biliIsFish('肥鱼观察员', { ...DEFAULT_BILI_FISH_GUARD, exemptNames: ['肥鱼观察员'] }), false, '豁免优先级更高');
 // B站同样支持 开头 / 中间 / 结尾 三条独立规则
-const biliPrefix = { ...BILI_FISH_CFG, namePrefixes: ['DSH'], nameContains: [], nameSuffixes: [] };
+const biliPrefix = { ...DEFAULT_BILI_FISH_GUARD, namePrefixes: ['DSH'], nameContains: [], nameSuffixes: [] };
 assert.equal(biliIsFish('DSH小助手', biliPrefix), true);
 assert.equal(biliIsFish('我是DSH小助手', biliPrefix), false);
-const biliMiddle = { ...BILI_FISH_CFG, namePrefixes: [], nameContains: ['吃白饭'], nameSuffixes: [] };
+const biliMiddle = { ...DEFAULT_BILI_FISH_GUARD, namePrefixes: [], nameContains: ['吃白饭'], nameSuffixes: [] };
 assert.equal(biliIsFish('爱吃白饭的鱼', biliMiddle), true);
-const biliSuffix = { ...BILI_FISH_CFG, namePrefixes: [], nameContains: [], nameSuffixes: ['DSH'] };
+const biliSuffix = { ...DEFAULT_BILI_FISH_GUARD, namePrefixes: [], nameContains: [], nameSuffixes: ['DSH'] };
 assert.equal(biliIsFish('小助手DSH', biliSuffix), true);
 assert.equal(biliIsFish('DSH小助手', biliSuffix), false);
 assert.deepEqual(normalizeBiliFishGuard({}).namePrefixes, [], 'B站默认开头词为空');
@@ -203,7 +188,7 @@ const biliReply = (rpid, root, uname, { mid = rpid, ctime = now } = {}) => ({
     2: [],
     3: [biliReply(31, 3, '测试肥鱼')],
   };
-  const result = assessFishFlood({ topLevel, repliesByRoot, config: BILI_FISH_CFG, selfMid: '999', ownerMid: '888' });
+  const result = assessFishFlood({ topLevel, repliesByRoot, config: DEFAULT_BILI_FISH_GUARD, selfMid: '999', ownerMid: '888' });
   assert.equal(result.flooded, true);
   assert.equal(result.fishTopLevel, 3);
   assert.equal(result.gatherTarget.rpid, '3', '应优先选回复最少（0 条）的鱼楼');
@@ -223,13 +208,13 @@ const biliReply = (rpid, root, uname, { mid = rpid, ctime = now } = {}) => ({
     biliComment(4, '真人甲'), biliComment(5, '真人乙'), biliComment(6, '真人丙'),
     biliComment(7, '真人丁'), biliComment(8, '真人戊'),
   ];
-  const old = assessFishFlood({ topLevel, repliesByRoot: {}, config: BILI_FISH_CFG, selfMid: '999', ownerMid: '888' });
+  const old = assessFishFlood({ topLevel, repliesByRoot: {}, config: DEFAULT_BILI_FISH_GUARD, selfMid: '999', ownerMid: '888' });
   assert.equal(old.flooded, true);
   assert.equal(old.gatherTarget, null, '旧行为：没有满足条件的鱼楼就不聚拢');
   assert.equal(old.gatherFallback, false);
 
   const forced = assessFishFlood({
-    topLevel, repliesByRoot: {}, config: BILI_FISH_CFG, selfMid: '999', ownerMid: '888',
+    topLevel, repliesByRoot: {}, config: DEFAULT_BILI_FISH_GUARD, selfMid: '999', ownerMid: '888',
     forceGather: true,
   });
   assert.ok(forced.gatherTarget, '强制模式必须选一条鱼楼');
@@ -251,7 +236,7 @@ assert.equal(normalizeBiliFishGuard({ forceGather: false }).forceGather, false);
   const result = assessFishFlood({
     topLevel,
     repliesByRoot: {},
-    config: BILI_FISH_CFG,
+    config: DEFAULT_BILI_FISH_GUARD,
     selfMid: '999',
     ownerMid: '888',
     state: { liked: { 3: new Date().toISOString() }, gathered: {}, daily: {} },
@@ -268,7 +253,7 @@ assert.equal(normalizeBiliFishGuard({ forceGather: false }).forceGather, false);
     cred: { sessdata: 'x', bili_jct: 'x', buvid3: 'x' },
     state,
     stateFile: tmpState(),
-    config: normalizeBiliFishGuard({ ...BILI_FISH_CFG, maxLikesPerDay: 2, likeGapMinMs: 0, likeGapMaxMs: 0 }),
+    config: normalizeBiliFishGuard({ ...DEFAULT_BILI_FISH_GUARD, maxLikesPerDay: 2, likeGapMinMs: 0, likeGapMaxMs: 0 }),
     dry: true,
     fetchImpl: () => { throw new Error('dry-run 不应访问网络'); },
   });
@@ -291,7 +276,7 @@ assert.equal(normalizeBiliFishGuard({ forceGather: false }).forceGather, false);
   const planned = await planFishGuard({
     oid: '123', bvid: 'BV1xx411c7mD',
     cred: { sessdata: 'S', bili_jct: 'J', buvid3: 'B' },
-    config: { ...BILI_FISH_CFG, likeFishReplies: false, gatherEnabled: false },
+    config: { ...DEFAULT_BILI_FISH_GUARD, likeFishReplies: false, gatherEnabled: false },
     state: { liked: {}, gathered: {}, daily: {} },
     fetchImpl: fakeFetch,
   });
@@ -303,7 +288,7 @@ assert.equal(normalizeBiliFishGuard({ forceGather: false }).forceGather, false);
 
 // ── B站：mid 白名单能认出改名的鱼，也不能漏掉豁免 mid ─────────────────────
 {
-  const cfg = normalizeBiliFishGuard({ ...BILI_FISH_CFG, extraFishMids: ['555555'], exemptMids: ['666666'] });
+  const cfg = normalizeBiliFishGuard({ ...DEFAULT_BILI_FISH_GUARD, extraFishMids: ['555555'], exemptMids: ['666666'] });
   assert.equal(isFishComment({ mid: '555555', uname: '改名的鱼' }, cfg), true);
   assert.equal(isFishComment({ mid: '666666', uname: '测试肥鱼' }, cfg), false);
   const result = assessFishFlood({
@@ -343,7 +328,7 @@ assert.equal(normalizeBiliFishGuard({ forceGather: false }).forceGather, false);
     },
   });
   const planned = await planFishGuard({
-    oid: '123', bvid: 'BV1xx411c7mD', config: BILI_FISH_CFG, state: { liked: {}, gathered: {}, daily: {} }, fetchImpl: fakeFetch,
+    oid: '123', bvid: 'BV1xx411c7mD', config: DEFAULT_BILI_FISH_GUARD, state: { liked: {}, gathered: {}, daily: {} }, fetchImpl: fakeFetch,
   });
   assert.equal(planned.ok, true, JSON.stringify(planned));
   assert.equal(planned.flooded, true);
@@ -362,7 +347,7 @@ assert.equal(normalizeBiliFishGuard({ forceGather: false }).forceGather, false);
     }],
     oid: '123', bvid: 'BV1xx411c7mD',
     cred: { sessdata: 'x', bili_jct: 'x', buvid3: 'x' }, state, stateFile,
-    config: normalizeBiliFishGuard({ ...BILI_FISH_CFG, likeGapMinMs: 0, likeGapMaxMs: 0 }),
+    config: normalizeBiliFishGuard({ ...DEFAULT_BILI_FISH_GUARD, likeGapMinMs: 0, likeGapMaxMs: 0 }),
     fetchImpl: async () => ({ json: async () => ({ code: 0 }) }),
   });
   assert.equal(ok.liked.length, 1);
@@ -371,7 +356,7 @@ assert.equal(normalizeBiliFishGuard({ forceGather: false }).forceGather, false);
   assert.equal(state.likeLog[0].bvid, 'BV1xx411c7mD');
   assert.equal(state.likeLog[0].rpid, '77');
   assert.match(state.likeLog[0].message, /测试鱼评论/);
-  const summary = fishGuardStateSummary(state, BILI_FISH_CFG);
+  const summary = fishGuardStateSummary(state, DEFAULT_BILI_FISH_GUARD);
   assert.equal(summary.likeHistory.length, 1);
   assert.equal(summary.likeHistory[0].uname, '测试肥鱼');
   assert.equal(summary.likedCount, 1);
@@ -385,7 +370,7 @@ assert.equal(normalizeBiliFishGuard({ forceGather: false }).forceGather, false);
   const first = await likeFishComments({
     targets: [{ rpid: '9', uname: '测试肥鱼', kind: 'root' }],
     oid: '123', cred: { sessdata: 'x', bili_jct: 'x', buvid3: 'x' }, state, stateFile,
-    config: normalizeBiliFishGuard({ ...BILI_FISH_CFG, failCooldownMinutes: 30, likeGapMinMs: 0, likeGapMaxMs: 0 }),
+    config: normalizeBiliFishGuard({ ...DEFAULT_BILI_FISH_GUARD, failCooldownMinutes: 30, likeGapMinMs: 0, likeGapMaxMs: 0 }),
     fetchImpl: fake,
   });
   assert.equal(first.ok, false);
@@ -395,7 +380,7 @@ assert.equal(normalizeBiliFishGuard({ forceGather: false }).forceGather, false);
   const second = await likeFishComments({
     targets: [{ rpid: '9', uname: '测试肥鱼', kind: 'root' }],
     oid: '123', cred: { sessdata: 'x', bili_jct: 'x', buvid3: 'x' }, state, stateFile,
-    config: normalizeBiliFishGuard({ ...BILI_FISH_CFG, failCooldownMinutes: 30, likeGapMinMs: 0, likeGapMaxMs: 0 }),
+    config: normalizeBiliFishGuard({ ...DEFAULT_BILI_FISH_GUARD, failCooldownMinutes: 30, likeGapMinMs: 0, likeGapMaxMs: 0 }),
     fetchImpl: fake,
   });
   assert.ok(second.skipped.some((x) => x.includes('风控冷却')));
@@ -422,7 +407,7 @@ assert.equal(normalizeBiliFishGuard({ forceGather: false }).forceGather, false);
   assert.equal(state.fishGuardLog.length, 1);
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.equal(saved.fishGuardLog[0].bvid, 'BV1xx411c7mD');
-  const summary = fishGuardStateSummary(saved, BILI_FISH_CFG);
+  const summary = fishGuardStateSummary(saved, DEFAULT_BILI_FISH_GUARD);
   assert.equal(summary.checkCount, 1);
   assert.equal(summary.records[0].source, 'comment');
   assert.equal(summary.records[0].fishTopLevel, 4);
@@ -431,7 +416,7 @@ assert.equal(normalizeBiliFishGuard({ forceGather: false }).forceGather, false);
     recordFishGuardCheck({ state, plan, oid: '123', bvid: 'BV1xx411c7mD', source: 'comment', stateFile: file });
   }
   assert.equal(state.fishGuardLog.length, 50);
-  assert.equal(fishGuardStateSummary(state, BILI_FISH_CFG).records.length, 10);
+  assert.equal(fishGuardStateSummary(state, DEFAULT_BILI_FISH_GUARD).records.length, 10);
 }
 
 // 2026-10-23 用户定：聚拢回复占主动评论额度（comment），不是回复额度（reply）。

@@ -3,14 +3,14 @@
 import assert from 'node:assert/strict';
 import { validateQrAccount } from '../plugins/stellar/lib/bili-qr-login.mjs';
 
-const fish = { mid: '1000000024', name: '示例账号' };
-const owner = { mid: '1000000026', name: '示例主人' };
+const fish = { mid: '1483638708', name: '卡哇伊的小肥鱼' };
+const owner = { mid: '37634003', name: '玛露Marrow' };
 const other = { mid: '99999999', name: '路人' };
 const base = { selfMid: fish.mid, ownerMid: owner.mid };
 
 // 主人目标：鱼号不能当主人；配置的 owner.mid 必须一致
 assert.equal(validateQrAccount({ ...base, target: 'owner', account: fish }).ok, false, '鱼号不能当主人');
-assert.match(validateQrAccount({ ...base, target: 'owner', account: fish }).error, /示例账号/);
+assert.match(validateQrAccount({ ...base, target: 'owner', account: fish }).error, /小肥鱼/);
 assert.equal(validateQrAccount({ ...base, target: 'owner', account: owner }).ok, true, '主人号应通过');
 assert.equal(validateQrAccount({ ...base, target: 'owner', account: other, expectedMid: owner.mid, expectedName: owner.name }).ok, false, '扫错主人号应拒绝');
 assert.match(validateQrAccount({ ...base, target: 'owner', account: other, expectedMid: owner.mid }).error, /不是配置里的主人/);
@@ -20,7 +20,7 @@ assert.equal(validateQrAccount({ ...base, target: 'fish', account: owner }).ok, 
 assert.match(validateQrAccount({ ...base, target: 'fish', account: owner }).error, /主人账号/);
 assert.equal(validateQrAccount({ ...base, target: 'fish', account: fish }).ok, true, '现有鱼号应通过');
 assert.equal(validateQrAccount({ ...base, target: 'fish', account: other }).ok, false, '已有 self 时换号应拒绝');
-assert.match(validateQrAccount({ ...base, target: 'fish', account: other }).error, /不是当前示例账号/);
+assert.match(validateQrAccount({ ...base, target: 'fish', account: other }).error, /不是当前小肥鱼/);
 
 // 新用户：self.mid 为空时，扫任何非主人号都可以当鱼
 assert.equal(validateQrAccount({ selfMid: '', ownerMid: owner.mid, target: 'fish', account: other }).ok, true, '新用户应能绑定账号');

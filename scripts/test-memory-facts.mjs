@@ -21,8 +21,8 @@ const mod = await import('../src/memory-db.js');
 const facts = await import('../src/memory-facts.js');
 const { openDb, closeDb, upsertFact, listFacts, getFact, searchFacts, updateFact, deleteFact, factStats, formatFactsForModel, formatFactLine, catalog, insertTopic } = mod;
 
-const OWNER = '1000000007';
-const OTHER = '1000000028';
+const OWNER = '3025145051';
+const OTHER = '2493502782';
 const db = openDb({ file: dbFile });
 
 test.after(() => {

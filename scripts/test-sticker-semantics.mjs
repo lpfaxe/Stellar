@@ -247,7 +247,7 @@ console.log('## 编号引用');
 
 test('#03 / 3 / 03号 都解析成 3', () => {
   for (const ref of ['#03', '3', '03号', ' #3 ']) assert.equal(parseStickerNumber(ref), 3, ref);
-  assert.equal(parseStickerNumber('1000000010_0_0_0_AA6B'), 0, '长 id 不能被当成编号');
+  assert.equal(parseStickerNumber('3760717363_0_0_0_AA6B'), 0, '长 id 不能被当成编号');
   assert.equal(parseStickerNumber('12345'), 0);
   assert.equal(parseStickerNumber(''), 0);
 });

@@ -1,6 +1,11 @@
 // 联网搜索（MCP `web_search` 的实现）。
 //
-// 设计目标：**优先复用 DSH 原本的联网搜索能力**，而不是自己抓 Bing 的搜索结果页。
+// 设计目标：**优先复用宿主已有的联网搜索能力**，而不是自己抓 Bing 的搜索结果页。
+//
+// 2026-11-21 起 provider 顺序是 **AnySearch → DeepSeek → DeepSeek 模型轮次 → Bing**：
+// AnySearch（DSH 侧装了 @anysearch/anysearch-dsh，走 https://api.anysearch.com/v1/search）
+// 返回结构化条目、一次 HTTP、比自己拼 Bing 稳；没有 key 时走它自己的匿名额度，
+// 有 key（`ANYSEARCH_API_KEY`）就带 Bearer。它挂了/限流了再按老链路回退。
 //
 // DSH 的 `web_search` 工具背后是 `@deepseek-ai/dsh-web-search-deepseek`：
 // 向 DeepSeek 的 Anthropic 兼容 Messages 端点发一次带 `web_search_20250305`
@@ -35,6 +40,8 @@ const DEFAULT_API_VERSION = '2023-06-01';
 const DEFAULT_API_KEY_ENV = 'DEEPSEEK_API_KEY';
 const DEFAULT_ACCOUNT_CREDENTIAL = 'deepseek-account-platform/default';
 const DEFAULT_API_SEARCH_URL = 'https://api.deepseek.com/v1/tools';
+const DEFAULT_ANYSEARCH_BASE_URL = 'https://api.anysearch.com';
+const DEFAULT_ANYSEARCH_KEY_ENV = 'ANYSEARCH_API_KEY';
 const DEFAULT_TIMEOUT_MS = 35000;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -48,6 +55,9 @@ const defaultConfig = Object.freeze({
   apiKeyEnv: DEFAULT_API_KEY_ENV,
   baseURL: '',
   apiSearchURL: '',
+  anysearchBaseURL: '',
+  anysearchApiKey: '',
+  anysearchApiKeyEnv: DEFAULT_ANYSEARCH_KEY_ENV,
   model: DEFAULT_MODEL,
   maxUses: 5,
   maxTokens: 4096,
@@ -69,7 +79,7 @@ export function loadSearchConfig(root) {
     file = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
   } catch {}
   const raw = file?.webSearch && typeof file.webSearch === 'object' && !Array.isArray(file.webSearch) ? file.webSearch : {};
-  const provider = raw.provider === 'deepseek' || raw.provider === 'bing' ? raw.provider : 'auto';
+  const provider = ['anysearch', 'deepseek-api', 'deepseek', 'bing'].includes(raw.provider) ? raw.provider : 'auto';
   return {
     ...defaultConfig,
     provider,
@@ -77,6 +87,11 @@ export function loadSearchConfig(root) {
     apiKeyEnv: typeof raw.apiKeyEnv === 'string' && raw.apiKeyEnv.trim() ? raw.apiKeyEnv.trim() : DEFAULT_API_KEY_ENV,
     baseURL: typeof raw.baseURL === 'string' ? raw.baseURL.trim().replace(/\/+$/, '') : '',
     apiSearchURL: typeof raw.apiSearchURL === 'string' ? raw.apiSearchURL.trim().replace(/\/+$/, '') : '',
+    anysearchBaseURL: typeof raw.anysearchBaseURL === 'string' ? raw.anysearchBaseURL.trim().replace(/\/+$/, '') : '',
+    anysearchApiKey: typeof raw.anysearchApiKey === 'string' ? raw.anysearchApiKey.trim() : '',
+    anysearchApiKeyEnv: typeof raw.anysearchApiKeyEnv === 'string' && raw.anysearchApiKeyEnv.trim()
+      ? raw.anysearchApiKeyEnv.trim()
+      : DEFAULT_ANYSEARCH_KEY_ENV,
     model: typeof raw.model === 'string' && raw.model.trim() ? raw.model.trim() : DEFAULT_MODEL,
     maxUses: num(raw.maxUses, defaultConfig.maxUses, 1, 5),
     maxTokens: num(raw.maxTokens, defaultConfig.maxTokens, 256, 8192),
@@ -331,6 +346,81 @@ export function mapApiSearchResponse(payload, maxResults = 10) {
 }
 
 /**
+ * AnySearch 的 key：config > env > DSH 凭据；**都没有就用匿名额度**（key 为空不算错误）。
+ * 匿名是 AnySearch 官方支持的用法（plugin 的 client 里 resolveApiKey 返回 undefined 即匿名）。
+ */
+export function resolveAnySearchKey(config) {
+  const literal = String(config?.anysearchApiKey ?? '').trim();
+  if (literal) return { key: literal, source: 'config' };
+  const envName = String(config?.anysearchApiKeyEnv || DEFAULT_ANYSEARCH_KEY_ENV);
+  const fromEnv = String(process.env[envName] ?? '').trim();
+  if (fromEnv) return { key: fromEnv, source: 'env' };
+  const fromDsh = readDshCredential(envName);
+  if (fromDsh) return { key: fromDsh, source: 'dsh-credentials' };
+  return { key: '', source: 'anonymous' };
+}
+
+/** AnySearch 的 `data.results[]` → 统一的 {title,url,snippet}（snippet 缺失时用 content 开头）。 */
+export function mapAnySearchResponse(payload, maxResults = 8) {
+  const items = Array.isArray(payload?.data?.results) ? payload.data.results : [];
+  const out = [];
+  const seen = new Set();
+  for (const item of items) {
+    const url = normalizeSearchUrl(item?.url);
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    const title = String(item?.title ?? '').trim().slice(0, 200) || url;
+    const rawSnippet = String(item?.snippet ?? '').trim() || String(item?.content ?? '').trim();
+    const snippet = rawSnippet.slice(0, 500);
+    out.push({ title, url, ...(snippet ? { snippet } : {}) });
+    if (out.length >= maxResults) break;
+  }
+  return out;
+}
+
+/**
+ * AnySearch 搜索（https://api.anysearch.com/v1/search）：一次 POST，返回结构化条目。
+ * 端点同样要求 https + 公网地址（自定义 baseURL 不能把请求带到内网）；
+ * 没有 key 时不发 authorization，走它的匿名额度。
+ */
+export async function anysearchSearch(query, config = defaultConfig) {
+  const { key } = resolveAnySearchKey(config);
+  const baseURL = config.anysearchBaseURL || process.env.ANYSEARCH_BASE_URL || DEFAULT_ANYSEARCH_BASE_URL;
+  const { url, addresses } = await validateSearchEndpoint(baseURL);
+  const endpoint = new URL(`${url.toString().replace(/\/+$/, '')}/v1/search`);
+  const body = JSON.stringify({ query, max_results: Math.min(50, config.maxResults || 8) });
+  const response = await postJson(endpoint, addresses, {
+    headers: {
+      ...(key ? { authorization: `Bearer ${key}` } : {}),
+      'content-type': 'application/json',
+      accept: 'application/json',
+      'user-agent': 'stellar-web-search/1.0.0',
+    },
+    body,
+    timeoutMs: config.timeoutMs || DEFAULT_TIMEOUT_MS,
+  });
+  if (response.status < 200 || response.status >= 300) {
+    let detail = '';
+    try {
+      const parsed = JSON.parse(response.text);
+      const message = typeof parsed?.message === 'string' ? parsed.message : parsed?.error?.message;
+      if (typeof message === 'string') detail = message.slice(0, 200);
+    } catch {}
+    throw new Error(`AnySearch HTTP ${response.status}${detail ? `：${detail}` : ''}`);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(response.text);
+  } catch {
+    throw Object.assign(new Error('AnySearch 返回了非 JSON 响应'), { code: 'BAD_JSON' });
+  }
+  if (parsed?.code !== undefined && parsed.code !== 0) {
+    throw new Error(`AnySearch 返回错误 ${parsed.code}：${String(parsed.message ?? '').slice(0, 200)}`);
+  }
+  return mapAnySearchResponse(parsed, config.maxResults || 8);
+}
+
+/**
  * DeepSeek Search API 直连：一次 HTTP，不再走模型轮次。
  * 账号平台 token 只允许发 api.deepseek.com；API key 才允许自定义 endpoint。
  */
@@ -351,7 +441,7 @@ export async function deepseekApiSearch(query, config = defaultConfig) {
         : { authorization: `Bearer ${key}` }),
       'content-type': 'application/json',
       accept: 'application/json',
-      'user-agent': 'stellar-web-search/1.0.0',
+      'user-agent': 'qq-bridge-web-search/0.2.0',
     },
     body,
     timeoutMs: config.timeoutMs || DEFAULT_TIMEOUT_MS,
@@ -405,7 +495,7 @@ export async function deepseekSearch(query, config = defaultConfig) {
       'anthropic-version': DEFAULT_API_VERSION,
       'content-type': 'application/json',
       accept: 'application/json',
-      'user-agent': 'stellar-web-search/1.0.0'
+      'user-agent': 'qq-bridge-web-search/0.2.0'
     },
     body,
     timeoutMs: config.timeoutMs || DEFAULT_TIMEOUT_MS
@@ -530,18 +620,22 @@ export function clearSearchCache() {
 }
 
 /**
- * 统一入口：按配置选择 provider；`auto` 先试 DeepSeek（与 DSH 同源），失败回退 Bing。
- * @returns {{query:string, provider:'deepseek'|'deepseek-api'|'bing', results:object[], fallbackFrom?:string, note?:string}}
+ * 统一入口：按配置选择 provider；`auto` 是 AnySearch → DeepSeek 直连 → 模型轮次 → Bing。
+ * @returns {{query:string, provider:'anysearch'|'deepseek'|'deepseek-api'|'bing', results:object[], fallbackFrom?:string, note?:string}}
  */
 export async function webSearch(query, options = {}) {
   const q = String(query ?? '').trim();
   if (!q) throw new Error('查询词为空');
   const config = { ...loadSearchConfig(options.root ?? process.cwd()), ...(options.config ?? {}) };
   const wanted = options.provider ?? config.provider;
-  const cacheKey = `${wanted}|${q}|${config.maxResults}|${config.apiSearchURL ?? ''}`;
+  const cacheKey = `${wanted}|${q}|${config.maxResults}|${config.apiSearchURL ?? ''}|${config.anysearchBaseURL ?? ''}`;
   const cached = cache.get(cacheKey);
   if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.value;
 
+  const attemptAnySearch = async () => {
+    const results = await anysearchSearch(q, config);
+    return { query: q, provider: 'anysearch', results };
+  };
   const attemptApi = async () => {
     const results = await deepseekApiSearch(q, config);
     return { query: q, provider: 'deepseek-api', results };
@@ -555,35 +649,40 @@ export async function webSearch(query, options = {}) {
     return { query: q, provider: 'bing', results };
   };
 
+  const runners = {
+    anysearch: { run: attemptAnySearch, reason: (e) => `AnySearch 不可用：${e?.message ?? e}` },
+    'deepseek-api': {
+      run: attemptApi,
+      reason: (e) => (e?.code === 'NO_KEY' ? '未配置 DeepSeek 搜索凭据' : `DeepSeek Search API 不可用：${e?.message ?? e}`),
+    },
+    deepseek: {
+      run: attemptDeepSeek,
+      reason: (e) => (e?.code === 'NO_KEY' ? '未配置 DeepSeek 搜索凭据' : `DeepSeek 搜索不可用：${e?.message ?? e}`),
+    },
+    bing: { run: attemptBing, reason: (e) => `Bing 兜底也失败：${e?.message ?? e}` },
+  };
+  // auto：AnySearch → DeepSeek 直连 → 模型轮次 → Bing；每一步失败原因都要带出来。
+  const order = wanted === 'auto' ? ['anysearch', 'deepseek-api', 'deepseek', 'bing'] : [wanted];
+  const reasons = [];
   let value;
-  if (wanted === 'deepseek') {
-    value = await attemptDeepSeek();
-  } else if (wanted === 'bing') {
-    value = await attemptBing();
-  } else {
-    // auto：直连 Search API → 模型轮次 → Bing；每一步失败原因都要带出来。
+  let lastError;
+  for (const name of order) {
+    const step = runners[name];
+    if (!step) throw new Error(`未知的搜索 provider：${name}`);
     try {
-      value = await attemptApi();
-    } catch (apiError) {
-      const apiReason = apiError?.code === 'NO_KEY'
-        ? '未配置 DeepSeek 搜索凭据'
-        : `DeepSeek Search API 不可用：${apiError?.message ?? apiError}`;
-      try {
-        value = await attemptDeepSeek();
-        value = { ...value, fallbackFrom: 'deepseek-api', note: `${apiReason}，已回退模型轮次搜索` };
-      } catch (deepseekError) {
-        const reason = deepseekError?.code === 'NO_KEY'
-          ? '未配置 DeepSeek 搜索凭据'
-          : `DeepSeek 搜索不可用：${deepseekError?.message ?? deepseekError}`;
-        try {
-          value = await attemptBing();
-        } catch (bingError) {
-          // 所有后端都失败时把每条原因都带出来，避免只看到 Bing 的错。
-          throw new Error(`${apiReason}；${reason}；Bing 兜底也失败：${bingError?.message ?? bingError}`);
-        }
-        value = { ...value, fallbackFrom: 'deepseek', note: `${apiReason}；${reason}，已回退 Bing` };
-      }
+      value = await step.run();
+      break;
+    } catch (error) {
+      lastError = error;
+      reasons.push(step.reason(error));
     }
+  }
+  // 显式指定 provider（order 只有一项）时把原始错误原样抛回去：调用方要能拿到
+  // `code`（例如 NO_KEY），别包成一句人话把判据吃掉。
+  if (!value) throw order.length === 1 && lastError ? lastError : new Error(reasons.join('；') || '搜索失败');
+  if (reasons.length) {
+    const tried = order.slice(0, reasons.length);
+    value = { ...value, fallbackFrom: tried[tried.length - 1], note: `${reasons.join('；')}，已回退 ${value.provider}` };
   }
   // 空结果必须显式说明：以前直接返回 `results: []`，模型分不清「真没搜到」和
   // 「搜索接口静默失效」，会一直换关键词重试（issue #17）。现在给出可操作的下一步。

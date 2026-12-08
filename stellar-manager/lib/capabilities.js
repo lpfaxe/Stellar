@@ -2,7 +2,9 @@
 import fs from 'node:fs'
 import { CFG_FILE } from './paths.js'
 import { atomicWriteJson, readJson } from './util.js'
-import { CAPABILITY_BY_ID, listCapabilities, setCapabilityPath } from '../../src/capabilities.js'
+import { pluginImport } from './plugin-root.js'
+
+const { CAPABILITY_BY_ID, listCapabilities, setCapabilityPath } = await pluginImport('src/capabilities.js')
 
 export function capabilitiesSnapshot() {
   let mtime = 0

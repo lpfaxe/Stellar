@@ -110,7 +110,6 @@ function normalizeRows(rows, preset) {
     // 小镇影子会话的硬边界是 town-tool-restrict（只放行小镇只读工具），不能缺。
     : preset === 'town-act' ? ['persona', 'town-tool-restrict']
     : ['persona', 'qq-tool-restrict'];
-  // 注意：publish 树里这条三元必须与 dev 一致，否则 town-act.patch.yml 生成不了。
   for (const required of requiredRows) {
     if (!seen.has(required)) throw new Error(`${preset}: 行列表缺少 ${required} 行（安全/人格边界不允许缺失）`);
   }

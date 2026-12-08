@@ -5,7 +5,7 @@
 // 两处都要算同一本账；只放在内存里重启就清零，等于没限。
 //
 // 文件：~/.dsh/stellar/state/bili-share.json
-//   { day: '2026-11-11', by: { '1000000003': 2 }, items: [{ at, uin, bvid, title }] }
+//   { day: '2026-11-11', by: { '2493502782': 2 }, items: [{ at, uin, bvid, title }] }
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'

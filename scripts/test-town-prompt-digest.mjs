@@ -62,8 +62,6 @@ const RECALL = [
 function tmpHome() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stellar-town-digest-'))
   fs.mkdirSync(path.join(dir, 'state', 'town'), { recursive: true })
-  // 发布版默认关：要测规则/近况，先把小镇显式打开。
-  fs.writeFileSync(path.join(dir, 'bili.config.json'), JSON.stringify({ town: { enabled: true } }))
   return dir
 }
 {

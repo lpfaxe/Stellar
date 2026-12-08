@@ -52,10 +52,7 @@ if (pkg) {
 const patchFile = path.join(PROFILE_DIR, 'cordis.patch.yml');
 let patchText = '';
 try { patchText = fs.readFileSync(patchFile, 'utf8'); } catch {}
-// 旧版本写的是 qq-bridge 标记，两种都要能认出来（否则老安装卸不干净）
-const BLOCK_BEGIN = /# === (?:qq-bridge|stellar) MCP BEGIN ===/;
-const BLOCK_END = /# === (?:qq-bridge|stellar) MCP END ===/;
-const hasPatchBlock = BLOCK_BEGIN.test(patchText);
+const hasPatchBlock = /# === qq-bridge MCP BEGIN ===/.test(patchText);
 if (hasPatchBlock) note('cordis.patch.yml 里由 setup-dsh 维护的 MCP 区块', patchFile);
 
 // 3) 链接
@@ -108,8 +105,8 @@ if (hasPatchBlock) {
   const out = [];
   let skipping = false;
   for (const line of lines) {
-    if (BLOCK_BEGIN.test(line)) { skipping = true; continue; }
-    if (BLOCK_END.test(line)) { skipping = false; continue; }
+    if (line.includes('# === qq-bridge MCP BEGIN ===')) { skipping = true; continue; }
+    if (line.includes('# === qq-bridge MCP END ===')) { skipping = false; continue; }
     if (!skipping) out.push(line);
   }
   fs.writeFileSync(patchFile, `${out.join('\n').trimEnd()}\n`, 'utf8');

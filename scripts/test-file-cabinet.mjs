@@ -125,6 +125,7 @@ ok(mcp.includes('只有主人能用 path/url 存本机或网上的文件'), '非
 ok(/GATED_TOPICS = Object\.freeze\(\{[\s\S]*?stellar_file_save: 'file'/.test(mcp), 'stellar_file_save 也挂上 file 规则门')
 
 const bridge = fs.readFileSync(path.join(ROOT, 'src', 'bridge.js'), 'utf8')
+  + '\n' + fs.readFileSync(path.join(ROOT, 'src', 'bridge', 'routes', 'social-v2.js'), 'utf8')
 const bridgeHits = (bridge.match(/stellar_file_save/g) || []).length
 ok(bridgeHits >= 3, '唤醒提示里有 3 处以上「存下来就调 stellar_file_save」', String(bridgeHits))
 ok(bridge.includes('没调工具就说「收好了」是骗人'), '提示里明确禁止空口说收好了')

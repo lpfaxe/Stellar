@@ -380,6 +380,8 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     cacheInbound: () => {},
     cacheOutbound: () => {},
     catalogSnapshot: () => null,
+    // awaitCatalog 是 2026-11-15 加的（唤醒前有界等待目录预热）；桩成 null 让桥接走回退分支。
+    awaitCatalog: async () => null,
     // factSnapshot 也必须桩：ROOT/config.json 带 memory 段（1.0.0 起默认有）时
     // memoryDbEngine() 返回 true，桥接会去取事实快照；vm 里没有这个导出就会 ReferenceError。
     factSnapshot: () => null,

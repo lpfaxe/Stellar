@@ -140,6 +140,7 @@ console.log('## 4. bundle 声明与安全边界');
   ok(Array.isArray(townMod.ALLOWED_TOOLS) && townMod.ALLOWED_TOOLS.every((n) => String(n).startsWith('mcp__snowluma__stellar_town') || n === 'mcp__snowluma__stellar_rules'),
     'town-tool-restrict 白名单只含小镇工具');
   ok(Array.isArray(townMod.HIDDEN_TOOLS) && townMod.HIDDEN_TOOLS.length > 30, 'town-tool-restrict 隐藏了重工具');
+
   const whaleFile = path.join(BUNDLE_DIR, 'whale-tool-restrict.mjs');
   ok(fs.existsSync(whaleFile), 'whale-tool-restrict.mjs 存在（bili-slim 的唯一实现）');
   const whaleMod = await import(pathToFileURL(whaleFile).href);

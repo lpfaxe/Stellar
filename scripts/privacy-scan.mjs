@@ -52,11 +52,7 @@ const DEFAULT_RULES = {
     // 报它属于纯粹的噪音（会让整个扫描被无视）。所以只报"含非 hex 字符的长串"。
     { name: '疑似令牌/密钥（高熵串）', pattern: '(?<![0-9a-zA-Z])[0-9a-zA-Z_-]{32,}(?![0-9a-zA-Z])', flags: '', requireNonHex: true },
     // 凭据赋值：**空值/占位符不算**（`accessToken: ''` 是模板常态，报它只会制造噪音）。
-    // 2026-11-13：值必须是**带引号的字面量**才算命中。原规则把值的引号写成可选的，
-    // 于是形参默认值（password = snowWebuiPass）与对象引用（apiKey: cloud.apiKey）
-    // 这类「右值是个变量」的写法全被当成硬编码凭据 —— 实测真实仓库里 5 命中 5 误报。
-    // 真泄漏几乎都是引号里的字面量；宁可漏掉「赋值给变量」的写法，也不要让闸门长期变红。
-    { name: '疑似凭据赋值（有实际值）', pattern: '(?:access[_-]?token|api[_-]?key|password|passwd|secret)["\']?\\s*[:=]\\s*["\'][A-Za-z0-9_\\-./+=]{12,}', flags: 'i' },
+    { name: '疑似凭据赋值（有实际值）', pattern: '(?:access[_-]?token|api[_-]?key|password|passwd|secret)["\']?\\s*[:=]\\s*["\']?[A-Za-z0-9_\\-./+=]{12,}', flags: 'i', requireDigit: true },
     { name: '私钥头', pattern: '-----BEGIN [A-Z ]*PRIVATE KEY-----', flags: '' },
     { name: '带凭据的 URL', pattern: 'https?://[^/\\s:@]+:[^/\\s:@]+@', flags: 'i' },
   ],
@@ -65,11 +61,7 @@ const DEFAULT_RULES = {
   // 路径/整行匹配到这些就跳过（脱敏模板、示例、测试夹具、已声明含占位符的文档）。
   // 注意：这是**误报白名单**，不是"这些文件不用检查"——加入前先确认里面确实只有占位数据。
   allowPaths: [
-    'scripts/privacy-', 'config.example.json', 'package-lock.json', 'src/sensitive.js',
-    // 2026-11-13：allowPaths 是 `^` 前缀匹配，所以根目录那份 lockfile 被放行、
-    // 插件与 vendor 下的两份却仍因 sha512-... integrity 被判「高熵串」。
-    // integrity 是 npm 的公开校验哈希，不是密钥。
-    'plugins/stellar/package-lock.json', 'plugins/stellar/tools/vendor/package-lock.json',
+    'scripts/privacy-', 'config.example.json', 'package-lock.json', '**/package-lock.json', 'src/sensitive.js',
     // 测试夹具/回归脚本：里面是刻意构造的假 ID 与假凭据
     'scripts/test-', 'scripts/console-ui-', 'scripts/fixtures/', 'scripts/audit-bridge-harness.mjs',
     // 插件自己的测试也是同一性质（2026-10-26：test-store.mjs 的 `apiKey: 'sk-test-secret'` 被报）。
@@ -79,15 +71,15 @@ const DEFAULT_RULES = {
     // ── 以下三项来自一次独立复核：在**全新克隆**里扫描会报 15 条命中，全部是误报，
     //    但它们此前只写在本地 privacy-rules.json（不入库）里，所以对外部验证者而言
     //    这道闸门永远是红的。把误报放进来，闸门才是可用的。
-    //    逐条依据：../docs/guides/operations/PRIVACY.md 是**讲解脱敏规则**的文档，里面的
+    //    逐条依据：docs/guides/PRIVACY.md 是**讲解脱敏规则**的文档，里面的
     //    `C:\Users\<名字>\…` / `https://user:pass@host` / `-----BEGIN … PRIVATE KEY-----`
-    //    就是它要举例的占位符；src/bridge.js:1706 是注释里的示例 `C:\...\audio\xxx.mp3`；
+    //    就是它要举例的占位符；src/bridge.js:1706 是注释里的示例 `D:\...\audio\xxx.mp3`；
     //    src/bridge.js 的 `accessToken:` 与 src/dsh-client.js 的 `secret =` 命中的都是
     //    **运行时从配置/凭据文件读取**的赋值，源码里没有任何凭据字面量。
     //    ⚠️ 代价必须说清：allowPaths 是**按文件**粒度放行的，所以 bridge.js / dsh-client.js
     //    今后新增的真实泄漏不会被扫出来。要收紧，正确做法是给扫描器加
     //    「文件 + 规则名」粒度（或让凭据规则只认高熵字面量），而不是继续往这里加文件。
-    '../docs/guides/operations/PRIVACY.md', 'src/bridge.js', 'src/dsh-client.js',
+    'docs/guides/PRIVACY.md', 'src/bridge.js', 'src/dsh-client.js',
   ],
 };
 

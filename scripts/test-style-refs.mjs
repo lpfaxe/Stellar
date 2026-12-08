@@ -173,7 +173,7 @@ test('傲娇是组合特征：嘴硬 + 心软同现才算，单嘴硬/单心软�
   // 只有心软：不算傲娇（是暧昧）
   const softOnly = SLICE.detectStyleTags('我很喜欢这个');
   assert.ok(!softOnly.tags.includes('傲娇'));
-  // 两句之间没有转折：不算（窗口法曾在这里误判，见 历史踩坑记录）
+  // 两句之间没有转折：不算（窗口法曾在这里误判，见 PITFALLS #177）
   assert.ok(!SLICE.detectStyleTags('今天好烦。我挺喜欢你上次说的那个').tags.includes('傲娇'));
   // 群聊没点名：仍然一律不注入
   assert.equal(SLICE.detectStyleTags('麻烦死了，但我喜欢', { isGroup: true, addressed: false }).high, false);
@@ -195,7 +195,7 @@ test('连读节流：同一组标签连续第 3 次起跳过，换标签重置',
 });
 
 test('真实参考库：能切出够用的片，且不带参考角色名', (t) => {
-  const dir = path.join(import.meta.dirname, '..', '..', '角色设定参考');
+  const dir = path.join('D:/桌面/Dsh/Robot', '角色设定参考');
   const file = fs.existsSync(dir) ? fs.readdirSync(dir).find((n) => n.endsWith('.txt')) : null;
   if (!file) return t.skip('参考库不在本机');
   const text = fs.readFileSync(path.join(dir, file), 'utf8');

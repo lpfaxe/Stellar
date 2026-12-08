@@ -4,7 +4,7 @@
 //   SnowLuma 的 OneBot 配置是**按账号分文件**的：<SnowLuma>/config/onebot_<QQ号>.json，
 //   每个账号有各自的 httpServers[].accessToken（**HTTP 与 WebSocket 的 token 还是不同的**）。
 //   换账号登录后，旧的 accessToken 直接 401（retcode 1401），
-//   于是任何把它硬编码在 config.json 里的工具（独立工具、图形界面、甚至本程序）全部失效。
+//   于是任何把它硬编码在 config.json 里的工具（独立工具、图形界面、甚至 qq-bridge）全部失效。
 //
 // 本模块的做法：**不猜**，而是拿候选 token 真去问一次 get_login_info，谁通就用谁，
 // 并把"当前是哪个账号"一并回报出来。候选来源：
@@ -29,7 +29,7 @@ export function snowLumaHomeCandidates({ cfg = null } = {}) {
   const push = (p) => { const v = String(p || '').trim(); if (v && !out.includes(v)) out.push(v); };
   const sl = cfg?.snowluma ?? cfg ?? {};
   // 一个"根目录"可能有两种写法：SnowLuma2 根（里面是 app/）或 app 目录（里面有 config/）。
-  // 以前只取 dirname(launcherPath)：用户填 C:\Tools\SnowLuma2 时会被算成 C:\Tools → 永远检测不到。
+  // 以前只取 dirname(launcherPath)：用户填 <盘>:\Tools\SnowLuma2 时会被算成 <盘>:\Tools → 永远检测不到。
   const expand = (raw) => {
     const v = String(raw || '').trim();
     if (!v) return;
@@ -69,8 +69,11 @@ export function readOneBotTokens(homeDir) {
     try {
       const j = JSON.parse(fs.readFileSync(path.join(dir, e.name), 'utf8'));
       const nets = j?.networks ?? {};
-      const http = Array.isArray(nets.httpServers) ? nets.httpServers[0] : null;
-      const ws = Array.isArray(nets.wsServers) ? nets.wsServers[0] : null;
+      // 2026-12-07：SnowLuma 新版把 httpServers / wsServers 写成 {"0": {...}} 这种快照对象，
+      // 旧代码只认数组 → 一个账号都读不到 → 自愈只剩 config.json 里的旧 token（连错账号）。
+      const firstServer = (v) => (Array.isArray(v) ? v[0] : (v && typeof v === 'object' ? Object.values(v)[0] : null));
+      const http = firstServer(nets.httpServers);
+      const ws = firstServer(nets.wsServers);
       out.push({
         uin: m[1],
         file: path.join(dir, e.name),
@@ -129,6 +132,10 @@ export async function discoverSnowLumaConnection({
   const base = String(baseUrl || process.env.SNOWLUMA_HTTP_URL || sl.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
   const homes = homeDirs ?? snowLumaHomeCandidates({ cfg });
   const explicit = token || process.env.SNOWLUMA_TOKEN || sl.accessToken || '';
+  // 账号锁定：配置了 snowluma.accountUin 后，只接受这个 QQ 号的候选（config 显式 token 也要先验证账号）。
+  // 为什么需要：同一份 SnowLuma 里可以同时登录多个账号，自愈按"谁能用"挑，谁先通过就用谁 ——
+  // 2026-12-07 实测因此把 Vela 的桥接连到了 Cetus（3003），Vela 的消息全部收不到。
+  const pinnedUin = String(sl.accountUin ?? process.env.SNOWLUMA_UIN ?? '').trim();
 
   // 候选顺序：显式配置优先（尊重用户选择），然后才是 per-account 文件里的其它账号
   const candidates = [];
@@ -145,6 +152,7 @@ export async function discoverSnowLumaConnection({
   const wsInfo = new Map();   // uin -> { token, url }
   for (const home of homes) {
     for (const entry of readOneBotTokens(home)) {
+      if (pinnedUin && entry.uin !== pinnedUin) continue;
       if (entry.http) add(entry.http.token, `onebot_${entry.uin}.json`, `http://${entry.http.host}:${entry.http.port}`);
       if (entry.ws?.token) wsInfo.set(entry.uin, { token: entry.ws.token, url: `ws://${entry.ws.host}:${entry.ws.port}` });
     }
@@ -159,6 +167,11 @@ export async function discoverSnowLumaConnection({
       // 找到有效 HTTP token 后，把**同一个账号**的 WS 信息也带回去：
       // 桥接走 WebSocket，用另一个 token、另一个端口 —— 只修 HTTP 的话桥接仍然 1006 重连。
       const uin = /onebot_(\d+)\.json/.exec(c.source)?.[1] ?? String(r.data?.user_id ?? '');
+      // 锁定了账号时，显式 token 也要核对登录身份：token 能用不代表是我们要的那个号。
+      if (pinnedUin && String(r.data?.user_id ?? '') !== pinnedUin) {
+        tried[tried.length - 1].mismatch = `账号 ${r.data?.user_id ?? '?'} 不是锁定的 ${pinnedUin}`;
+        continue;
+      }
       const w = wsInfo.get(uin) ?? null;
       return {
         ok: true,
@@ -184,7 +197,7 @@ export async function discoverSnowLumaConnection({
 }
 
 /**
- * 把当前有效的 token 写回 config.json（可选动作，供本程序这类"必须持久化 token"的组件用）。
+ * 把当前有效的 token 写回 config.json（可选动作，供 qq-bridge 这类"必须持久化 token"的组件用）。
  * 只在真的换过账号时才写，避免无谓改动。
  * 返回 { updated, from, to }。
  */

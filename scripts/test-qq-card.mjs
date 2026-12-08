@@ -33,7 +33,7 @@ const QZONE_RAW = JSON.stringify({
   prompt: '[分享]空间说说',
   meta: {
     news: {
-      desc: '示例账号的说说',
+      desc: '柳畔微风的说说',
       jumpUrl: 'mqqapi://qzoneschema/?schema=' + SCHEMA,
       preview: 'https://qzonestyle.gtimg.cn/qzone/client/mqq/aio/Qzone-logo-ark.png',
       tag: 'QQ空间',
@@ -52,7 +52,7 @@ ok(card.cellId === 'db0c50b4c006f06aec7c0100', '抠出 cellid（24 位）')
 ok(card.uin === '3025145051', '抠出作者 QQ')
 ok(/^https:\/\/mobile\.qzone\.qq\.com\//.test(card.url), '链接给的是 https，不是 mqqapi://')
 ok(card.title === '分享了一条说说', '标题取 meta.news.title')
-ok(card.desc === '示例账号的说说', '简介取 meta.news.desc')
+ok(card.desc === '柳畔微风的说说', '简介取 meta.news.desc')
 ok(card.tag === 'QQ空间', '带出卡片来源标签')
 
 /* 2. 渲染：够她说清「谁分享了什么」，且 token 绝不出现 */
@@ -153,11 +153,11 @@ const BV_RAW = JSON.stringify({ meta: { detail_1: { title: '哔哩哔哩', desc:
 ok(q.cardText(q.parseCard(BV_RAW)).includes('BV1yvaT65EGk'), '有 BV 号时直接给 BV 号')
 
 /* 4. XML 卡：属性/标题/摘要都要，&amp; 要还原 */
-const XML = '<msg serviceID="1" templateID="1" action="web" brief="[分享] 一条说说" url="https://mobile.qzone.qq.com/l?i=db0c50b4c006f06aec7c0100&amp;u=3025145051"><item layout="2"><title>一条说说</title><summary>示例账号的说说</summary></item><source name="QQ空间"/></msg>'
+const XML = '<msg serviceID="1" templateID="1" action="web" brief="[分享] 一条说说" url="https://mobile.qzone.qq.com/l?i=db0c50b4c006f06aec7c0100&amp;u=3025145051"><item layout="2"><title>一条说说</title><summary>柳畔微风的说说</summary></item><source name="QQ空间"/></msg>'
 const xmlCard = q.parseCard(XML)
 ok(xmlCard && xmlCard.kind === 'qzone', 'XML 空间卡认成 qzone')
 ok(xmlCard.title === '一条说说', 'XML 取 title')
-ok(xmlCard.desc === '示例账号的说说', 'XML 取 summary')
+ok(xmlCard.desc === '柳畔微风的说说', 'XML 取 summary')
 ok(xmlCard.url.includes('&u=3025145051') && !xmlCard.url.includes('&amp;'), 'XML 属性里的 &amp; 还原成 &')
 ok(xmlCard.cellId === 'db0c50b4c006f06aec7c0100', 'XML 卡也能抠出说说 id')
 
@@ -180,14 +180,14 @@ ok(!q.cardTextFromSegmentData({ data: QZONE_RAW }).includes(FAKE_TOKEN), '段数
 /* 7. feed 详情渲染（qzone card 命令的输出形态） */
 const FEED = {
   cell_common: { feed_id: 'db0c50b44995026beb4f0d00', time: '1795331401' },
-  cell_user_info: { user: { uin: '3025145051', nick: '示例账号' } },
+  cell_user_info: { user: { uin: '3025145051', nick: '柳畔微风' } },
   cell_summary: { summary: [{ content: '因为一些不可抗因素，猫老弟可能要离开我们一段时间了😓' }] },
   cell_media: { media_items: [{}, {}] },
   cell_comment: { num: 4 }
 }
 const feedText = q.feedCardText(FEED, { tid: 'db0c50b44995026beb4f0d00' })
 ok(feedText.includes('[空间说说]'), 'feed 渲染带 [空间说说]')
-ok(feedText.includes('示例账号（3025145051）'), 'feed 渲染带作者昵称与 QQ')
+ok(feedText.includes('柳畔微风（3025145051）'), 'feed 渲染带作者昵称与 QQ')
 ok(feedText.includes('2026-11-22'), 'feed 渲染把 epoch 秒转成日期（本地时区）')
 ok(feedText.includes('猫老弟'), 'feed 渲染带正文')
 ok(feedText.includes('图 2 张'), 'feed 渲染带图数')
@@ -217,8 +217,8 @@ ok(!JSON.stringify(urls).includes('v.mp4'), '视频不算图')
 /* 8. 合并转发：这才是主人这次遇到的那条路 */
 const forwardPayload = {
   messages: [
-    { sender: { nickname: '示例账号', user_id: 3025145051 }, time: 1795331401, content: [{ type: 'json', data: { data: QZONE_RAW } }] },
-    { sender: { nickname: '示例账号', user_id: 3025145051 }, time: 1795331402, content: [{ type: 'text', data: { text: '你之前说的那个' } }] }
+    { sender: { nickname: '柳畔微风', user_id: 3025145051 }, time: 1795331401, content: [{ type: 'json', data: { data: QZONE_RAW } }] },
+    { sender: { nickname: '柳畔微风', user_id: 3025145051 }, time: 1795331402, content: [{ type: 'text', data: { text: '你之前说的那个' } }] }
   ]
 }
 const out = fw.formatForwardResponse(forwardPayload)

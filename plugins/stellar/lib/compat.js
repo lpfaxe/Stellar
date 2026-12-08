@@ -49,7 +49,7 @@ function readProfile(profileDir, name) {
     bundles,
     patch,
     patchFile,
-    hasStellar: bundles.includes('stellar')
+    hasSurfcore: bundles.includes('stellar')
       || (() => { try { return /stellar|mcp-snowluma/.test(fs.readFileSync(patchFile, 'utf8')); } catch { return false; } })(),
   };
 }
@@ -62,7 +62,7 @@ export function listProfiles(dshHome = DSH_HOME) {
 function pickProfile(profiles, requested = '') {
   const wanted = String(requested || process.env.DSH_PROFILE || '').trim();
   if (wanted) return profiles.find((p) => p.name === wanted) ?? null;
-  return profiles.find((p) => p.hasStellar) ?? profiles[0] ?? null;
+  return profiles.find((p) => p.hasSurfcore) ?? profiles[0] ?? null;
 }
 
 function packageDirs(profileDir) {

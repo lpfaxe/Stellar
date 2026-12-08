@@ -42,3 +42,11 @@ __pycache__/
 
 # Windows 某些组件会把缓存写到「字面量 %SystemDrive%」目录（测试跑完会冒出来，不是我们的文件）
 /%SystemDrive%/
+
+
+# ── 内部文档保护（照 dev 树规则补齐）──────────────────────────────────
+docs/audits/
+docs/design/
+docs/legacy/
+docs/research/
+/roles/小咪.md

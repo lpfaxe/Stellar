@@ -369,3 +369,4 @@ CREATE TABLE IF NOT EXISTS memory_scene_quote (
   PRIMARY KEY (scene_id, topic_id, seq)
 );
 CREATE INDEX IF NOT EXISTS idx_squote_scene ON memory_scene_quote(scene_id, score DESC);
+

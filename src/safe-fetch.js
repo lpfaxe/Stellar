@@ -1,4 +1,4 @@
-// 只读 HTTP(S) 安全抓取工具：供 MCP 工具共用。
+// 只读 HTTP(S) 安全抓取工具：供 qq-bridge / MCP 共用。
 // 设计目标与 mcp-web-search-safe 一致：
 // - 仅 http/https
 // - 禁止 localhost / .local / 私有 IP / 环回 / 链路本地 / CGNAT 等内网地址
@@ -118,6 +118,33 @@ export function isPrivateIp(ip) {
   return true;
 }
 
+/** 判断是否是 TUN/Clash/Mihomo 等代理虚拟网卡返回的 Fake-IP 段（198.18.0.0/15 或 2001:2::/48）。 */
+export function isTunFakeIp(ip) {
+  let h = String(ip || '').toLowerCase().replace(/^\[|\]$/g, '');
+  const family = net.isIP(h);
+  if (!family || h.includes('%')) return false;
+  if (family === 4) {
+    const parts = h.split('.').map(Number);
+    return parts[0] === 198 && (parts[1] === 18 || parts[1] === 19);
+  }
+  if (family === 6) {
+    h = new URL(`http://[${h}]/`).hostname.slice(1, -1);
+    return h.startsWith('2001:2:');
+  }
+  return false;
+}
+
+/** 仅允许像公网域名的目标（含点且非本机/内网保留后缀）走 Fake-IP 放行，绝不放行裸 IP 或内网域名。 */
+export function isLikelyPublicDomain(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!h || net.isIP(h)) return false;
+  if (!h.includes('.')) return false;
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal') || h.endsWith('.lan') || h.endsWith('.home.arpa')) {
+    return false;
+  }
+  return true;
+}
+
 /**
  * 把校验过的地址排成「尝试顺序」。
  *
@@ -145,7 +172,7 @@ function orderAddresses(addresses) {
 export async function resolveSafeAddresses(hostname) {
   const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
   if (!h) throw new Error('主机名为空');
-  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local')) {
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) {
     throw new Error('禁止访问内网/本机地址');
   }
   if (net.isIP(h)) {
@@ -159,8 +186,10 @@ export async function resolveSafeAddresses(hostname) {
     throw new Error(`域名解析失败：${error?.message ?? error}`);
   }
   if (!addresses.length) throw new Error('域名没有解析结果');
+  const allowFakeIp = isLikelyPublicDomain(h);
   for (const { address } of addresses) {
     if (isPrivateIp(address)) {
+      if (allowFakeIp && isTunFakeIp(address)) continue;
       throw new Error('域名解析到内网/本机地址，已阻止');
     }
   }

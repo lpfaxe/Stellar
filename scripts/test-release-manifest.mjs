@@ -18,7 +18,7 @@ const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
 const keys = Object.keys(manifest.files ?? {});
 ok(keys.length > 0, `清单非空（${keys.length} 个文件）`);
 
-// 2026-11-13：本机部署是 zip 解压目录，不是 git clone。没有 git 时
+// 2026-11-13：本机部署是 zip 解压目录，不是 git clone（PITFALLS #128）。没有 git 时
 // 「清单只含 git 跟踪文件」这条根本无法判定 —— 与其抛 ENOENT 把整套基线钉红，
 // 不如明确跳过并打印原因，其余与 git 无关的检查（目录黑名单/文件存在/版本一致）照跑。
 const hasGitRepo = (() => {

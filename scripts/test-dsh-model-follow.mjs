@@ -73,9 +73,8 @@ test('writesGlobalDefault：跟随成功且值相同就是 false', () => {
   assert.equal(writesGlobalDefault({ followed: null, provider: 'dfy', model: 'm1', reasoningEffort: 'max' }), true);
 });
 
-test('接线：bridge 跟随、控制台和设置页都有开关', () => {
+test('接线：bridge 跟随和设置页都有开关', () => {
   const bridge = fs.readFileSync(path.join(ROOT, 'src/bridge.js'), 'utf8');
-  const consoleHtml = fs.readFileSync(path.join(ROOT, 'public/console.html'), 'utf8');
   const client = fs.readFileSync(path.join(ROOT, 'plugins/stellar/lib/client.js'), 'utf8');
   assert.match(bridge, /from '\.\/dsh-model-follow\.js'/);
   assert.match(bridge, /const followDefault = followsDefaultModel\(\);/);
@@ -87,9 +86,7 @@ test('接线：bridge 跟随、控制台和设置页都有开关', () => {
   assert.match(bridge, /code: 'config-write-failed'/);
   assert.match(bridge, /does not support reasoning effort/);
   assert.match(bridge, /modelsWithoutEffort/);
-  assert.match(consoleHtml, /id="dshFollowDefault"/);
-  assert.match(consoleHtml, /id="dshFollowNote"/);
-  assert.match(consoleHtml, /\/api\/dsh\/follow-default/);
+  // public/console.html 已于 2026-12-08 精简为跳转 :3300 的轻页，保留设置页与桥接接口断言。
   assert.match(client, /dsh\.followDefaultModel/);
   assert.match(client, /跟随 DSH 默认模型/);
   assert.match(client, /\/dsh\/follow-default/);

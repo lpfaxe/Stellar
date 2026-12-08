@@ -60,8 +60,10 @@ function contactsTerms() {
 /**
  * 检查一段文本。
  * @param {string} text
- * @param {{audience?: 'public'|'private'|'owner', allowPeople?: string[]}} opts
- *   audience=owner 表示只发给主人本人（此时不拦）；public 是视频/说说/动态/评论/群聊。
+ * @param {{audience?: 'public'|'private'|'chat'|'owner', allowPeople?: string[]}} opts
+ *   audience=owner 表示只发给主人本人（此时不拦）；
+ *   public 是视频/说说/动态/评论这类「发出去谁都能看」的内容，别人的名字/备注要拦；
+ *   private / chat 是私聊与群聊——聊天里提一句「Cetus 在吗」不算泄密，只拦别人的 QQ 号和主人自己的私人信息。
  * @returns {{ok: boolean, hits: Array<{why: string, text: string}>}}
  */
 export function checkPrivacy(text, opts = {}) {
@@ -79,7 +81,8 @@ export function checkPrivacy(text, opts = {}) {
     }
   }
   // 通讯录：别人的 QQ 号到哪都不能随便报；别人的名字/关系只在公开内容（视频/说说/评论）里拦，
-  // 私聊时提一句「我今天跟好友B聊天」不算泄密，拦了反而像审囚。
+  // 私聊/群聊时提一句「我今天跟见星聊天」「Cetus 在吗」不算泄密，拦了反而像审囚
+  // （2026-12-08：群聊以前错传成 public，把她 @Cetus 的回复全拦了）。
   const selfUin = String(opts.selfUin || '')
   const allow = new Set([selfUin, ...(Array.isArray(opts.allowPeople) ? opts.allowPeople : [])].filter(Boolean))
   for (const c of contactsTerms()) {

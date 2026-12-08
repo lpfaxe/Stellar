@@ -17,8 +17,9 @@
 > every group / member / QQ id / Bilibili mid is a placeholder, and the factory persona is empty (yours to fill).
 > Runtime data only ever lives on your own machine.
 
-> **Text and images only**: no voice, no desktop pet — this repo covers QQ / Bilibili / QZone. The `socialV2.voice`
-> and `tools.sendVoice` keys in `config.json` are dead keys kept only so the two configs stay byte-identical.
+> **Voice is optional and off by default**: enable `socialV2.voice.enabled` and `tools.sendVoice` (and install
+> `@memef1f1y/dsh-plugin-tts`) to let her send synthesized voice notes. Otherwise it is text, images and documents;
+> no desktop pet — this repo covers QQ / Bilibili / QZone.
 
 ---
 

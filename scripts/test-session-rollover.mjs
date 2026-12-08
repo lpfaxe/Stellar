@@ -14,6 +14,7 @@ import { createTokenLedger } from '../src/token-ledger.js'
 
 const root = path.resolve(import.meta.dirname, '..')
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8')
+const readBridgeWithRoutes = () => read('src/bridge.js') + '\n' + read('src/bridge/routes/social-v2.js')
 let passed = 0
 const ok = (cond, label) => {
   assert.ok(cond, label)
@@ -207,7 +208,7 @@ console.log('## 7. 账本：今日用量与渠道（会话页的数据源）')
 
 console.log('## 8. 回合形态 / 峰时 / 等待方式（接线 + 默认值）')
 {
-  const bridge = read('src/bridge.js')
+  const bridge = readBridgeWithRoutes()
   ok(/function engineMode\(\)/.test(bridge), '有 engineMode()')
   ok(/mode === 'machine'/.test(bridge) && /machinePreset/.test(bridge), '机器模式会换 preset')
   ok(/function peakOffloadActive\(at = Date\.now\(\)\)/.test(bridge), '有峰时判断')
@@ -335,7 +336,7 @@ console.log('## 11. 交付位置：省钱入口必须在 Token 额度页最上�
 console.log('## 12. 成本标签 / 重启标记 / 每会话额度 / 表情频率 / 搜索框')
 {
   const ui = read('plugins/stellar/lib/client.js')
-  const bridge = read('src/bridge.js')
+  const bridge = readBridgeWithRoutes()
   const example = JSON.parse(read('config.example.json'))
 
   ok(ui.includes('const FIELD_META = {'), '设置页有成本标签表')

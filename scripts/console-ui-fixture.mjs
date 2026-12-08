@@ -286,10 +286,10 @@ function usageRecentFixture() {
 
 export function makeFixtureState() {
   return {
-    mode: 'reserved2', role: '示例角色', roleMode: 'active', closedAgentPreset: '', paused: false,
-    roles: ['示例角色', '温柔助手', '技术伙伴'],
+    mode: 'reserved2', role: '小鲸鱼', roleMode: 'active', closedAgentPreset: '', paused: false,
+    roles: ['小鲸鱼', '温柔助手', '技术伙伴'],
     roleContents: {
-      示例角色: '# 示例角色\n\n- 性格：好奇、爱接梗，遇到不懂的会直接问\n- 说话风格：简短，偶尔用 emoji',
+      小鲸鱼: '# 小鲸鱼\n\n- 性格：好奇、爱接梗，遇到不懂的会直接问\n- 说话风格：简短，偶尔用 emoji',
       温柔助手: '# 温柔助手\n\n- 性格：温和、有耐心\n- 说话风格：先共情再回答',
       技术伙伴: '# 技术伙伴\n\n- 性格：直接、爱讲原理\n- 说话风格：先给结论再解释',
     },
@@ -313,7 +313,7 @@ export function makeFixtureState() {
       surrenderProbability: 0.08, contextWindow: 20, maxReplyChars: 500,
       burstEnabled: true, burstIntervalMinMs: 1000, burstIntervalMaxMs: 3000,
       longGapProbability: 0.1, longGapMinMs: 2500, longGapMaxMs: 5000,
-      mustReplyKeywords: ['示例角色', 'DeepSeek'], proactiveEnabled: true,
+      mustReplyKeywords: ['小鲸鱼', 'DeepSeek'], proactiveEnabled: true,
       proactiveIdleThresholdMs: 1800000, proactiveCheckMinMs: 300000,
       proactiveCheckMaxMs: 900000, proactiveProbability: 0.2,
     },
@@ -463,7 +463,7 @@ export async function startConsoleFixture({ port = 0, original = false, htmlPath
           case '/api/socialV2/tool-log': return json({ ok: true, entries: state.toolLog });
           case '/api/socialV2/feedback': return json({ ok: true, entries: state.feedback });
           case '/api/socialV2/memory': return json({ ok: true, raw: { activeTopics: [{ text: '周末的阅读计划', pendingQuestion: '有没有推荐的书？' }], pendingThoughts: [{ text: '分享一张风景照片', motivation: '轻松交流' }], memberImpressions: { 演示群友: { traits: ['友善', '喜欢技术'], interactionCount: 6 } } } });
-          case '/api/socialV2/state': return json({ ok: true, key: url.searchParams.get('key'), wakeConfig: { mode: 'diving', infinite: false, sleepUntil: '2026-09-20T09:00:00.000Z', triggers: { atMention: true, keywords: ['示例角色'] }, wakeCount: 4 }, wakeSafety: { guaranteed: true }, unreadCount: 2, lastWakeReason: 'atMention' });
+          case '/api/socialV2/state': return json({ ok: true, key: url.searchParams.get('key'), wakeConfig: { mode: 'diving', infinite: false, sleepUntil: '2026-09-20T09:00:00.000Z', triggers: { atMention: true, keywords: ['小鲸鱼'] }, wakeCount: 4 }, wakeSafety: { guaranteed: true }, unreadCount: 2, lastWakeReason: 'atMention' });
           case '/api/socialV2/states': return json({ ok: true, conversations: state.sessions.map(x => ({ key: x.key, phase: 'diving', unreadCount: 2 })) });
           case '/api/socialV2/initial-prompt': {
             const key = url.searchParams.get('key') || '';
@@ -505,8 +505,8 @@ export async function startConsoleFixture({ port = 0, original = false, htmlPath
             ok: true,
             security: state.security,
             stateDir: state.hardenStateDir
-              ? { hardened: true, path: 'C:\\demo\\stellar\\state', manualCommand: '' }
-              : { hardened: false, path: 'C:\\demo\\stellar\\state', manualCommand: manualDirCommand('C:\\demo\\stellar\\state') }
+              ? { hardened: true, path: 'D:\\demo\\qq-bridge\\state', manualCommand: '' }
+              : { hardened: false, path: 'D:\\demo\\qq-bridge\\state', manualCommand: manualDirCommand('D:\\demo\\qq-bridge\\state') }
           });
           // 令牌与花费：全部为离线示例数据，不含任何真实用量。
           case '/api/tokens/summary': return json(usageSummaryFixture());
@@ -573,7 +573,7 @@ export async function startConsoleFixture({ port = 0, original = false, htmlPath
             if (body.rehardenStateDir === true) {
               // 离线演示：把「重新检测」当成一次成功的收紧（真实实现要管理员权限）
               state.hardenStateDir = true;
-              return json({ ok: true, hardened: true, path: 'C:\\demo\\stellar\\state' });
+              return json({ ok: true, hardened: true, path: 'D:\\demo\\qq-bridge\\state' });
             }
             state.security = body;
             return json({ ok: true });

@@ -25,7 +25,7 @@ async function loadGuard() {
   return guard
 }
 
-const KEY = 'private:1000000001'
+const KEY = 'private:3025145051'
 const WAIT = 'mcp__snowluma__qq_wait_for_messages'
 const CLOSE = 'mcp__snowluma__qq_close_conversation'
 const exec = (name, args) => ({ name, arguments: args })

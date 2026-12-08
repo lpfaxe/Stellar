@@ -409,7 +409,9 @@ export function buildStickers({ q = '', limit = 24, offset = 0 } = {}) {
 // ── 记忆热修改（面板）──────────────────────────────────────────────────────
 // 一次 saveMemoryCardOutputs 同时写 memory-card.json/.md 与 full 档案的修订，
 // 解决“卡和全量存档不一致”的问题；调用方负责审计 diff。
-import { addManualMemory, loadMemoryCard, resolveMemoryCardPaths, saveMemoryCardOutputs } from '../../src/memory-card.js'
+import { pluginImport, pluginUrl } from './plugin-root.js'
+
+const { addManualMemory, loadMemoryCard, resolveMemoryCardPaths, saveMemoryCardOutputs } = await pluginImport('src/memory-card.js')
 import { BRIDGE_CFG } from './paths.js'
 
 function memoryCardConfig() {
@@ -501,7 +503,7 @@ export function addMemoryItem({ text, title = '', importance = 60, tags = [] } =
 // 为什么面板自己动手：插件没有 memory 相关的 HTTP 路由，而真正干活的是 stellar/src/memory-store.js
 // 里的 runTierMaintenance（带跨进程文件锁 + 清空前归档原文 + 先判晋升）。这里直接按同一份源码跑一次，
 // 然后用 saveMemoryCardOutputs 重刷提示词文件 —— 否则要等插件下一个 10 分钟 tick 才会消失。
-const MEMORY_SRC = new URL('../../src/', import.meta.url)
+const MEMORY_SRC = new URL(pluginUrl('src') + '/')
 
 function tierConfigFromDisk() {
   const cfg = readJson(path.join(SURF, 'config.json'), {})

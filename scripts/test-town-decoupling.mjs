@@ -38,28 +38,16 @@ for (const item of result.unknown) console.error('   ' + item.file + ':' + item.
 const counts = {};
 for (const item of result.core) counts[item.file] = (counts[item.file] || 0) + 1;
 const limits = {
-  // 发布版比开发树多一行注释「拆除：删 town-prompt.js + 这一行」；
-  // 2026-11-22 两边互通再加 3 行（import / 注释 / 开关判断），所以上限 13。
-  'src/bridge.js': 13,
-  // 2026-11-30 小镇规则改成按需文件：mcp 多 7 行（枚举/映射/缺失提示）。
-  'src/mcp-snowluma-safe.js': 17,
+  'src/bridge.js': 13,   // 2026-11-22 小镇近况同步回插件：import / 注释 / 开关判断三行
+  'src/mcp-snowluma-safe.js': 17,   // 2026-11-22 按需取信息；2026-11-30 提示词附件多了 town 枚举/映射/缺失提示
   'plugins/stellar/lib/scheduler.js': 12,
-  // 2026-11-22 摸鱼日改去小镇：run-mode.js 的 idle 注释多一行（上限跟着 +1）
-  'plugins/stellar/lib/run-mode.js': 4,
+  'plugins/stellar/lib/run-mode.js': 4,   // 2026-11-22 摸鱼日那句注释多了一行（次数交给 townPlanDay）
   'src/capabilities.js': 2,
   'plugins/stellar/tools/lib/config.mjs': 3,
-  // 官方插件那一层让位（2026-11-21）：audit 多两行（注释 + test-town-plugin），
-  // 面板 server 多 5 行（插件状态查询 + 开关双写）——都是接线，不是逻辑。
-  // 2026-11-22 两边互通：audit 多两行（test-town-chat-sync / test-town-prompt-digest）
-  'scripts/test-audit.mjs': 15,
-  // 2026-11-25 发布树面板把「进不进镇」改成读能力快照（多 4 行：注释 + townCap 取值链）。
-  'stellar-manager/server.mjs': 18,
+  'scripts/test-audit.mjs': 14,      // 2026-11-22: album / prompt-digest / chat-sync 进 tests[]
+  'stellar-manager/server.mjs': 18,  // 2026-12-08 小镇相册接口 + 能力开关读取（含注释；整段路由都在这一个文件里）
   'stellar-manager/public/js/core.js': 1,
   'stellar-manager/public/js/boot.js': 1,
-  // 小镇在场态（2026-11-22）：activity 认 kind='town'，status 透传 presence，图标加一格。
-  'stellar-manager/lib/activity.js': 11,
-  'stellar-manager/lib/status.js': 4,
-  'stellar-manager/public/js/status.js': 1,
 };
 for (const [file, limit] of Object.entries(limits)) {
   // 控制台的副本只在发布树里（开发树的面板在仓库外），缺文件就跳过

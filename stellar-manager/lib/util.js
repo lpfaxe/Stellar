@@ -5,7 +5,9 @@ import net from 'node:net'
 import crypto from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { AUDIT_FILE, PANEL_LOG, SURF } from './paths.js'
-import { hardenSensitiveFile } from '../../src/state-acl.mjs'
+import { pluginImport } from './plugin-root.js'
+
+const { hardenSensitiveFile } = await pluginImport('src/state-acl.mjs')
 
 export function readJson(file, dflt) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) } catch { return dflt }

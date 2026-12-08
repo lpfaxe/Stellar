@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const REPO = ROOT;
+const REPO = path.resolve(ROOT, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stellar-panel-bili-login-'));
 process.env.DSH_HOME = tmp;
 process.env.USERPROFILE = tmp;
@@ -24,8 +24,8 @@ const stateDir = path.join(tmp, 'stellar');
 const biliDir = path.join(stateDir, 'bili');
 fs.mkdirSync(biliDir, { recursive: true });
 fs.writeFileSync(path.join(stateDir, 'bili.config.json'), JSON.stringify({
-  self: { mid: '1000000008', name: '示例账号' },
-  owner: { mid: '1000000007', name: '主人' },
+  self: { mid: '1442101234', name: '小肥鱼' },
+  owner: { mid: '3025145051', name: '主人' },
 }), 'utf8');
 
 const mod = await import(pathToFileURL(path.join(REPO, 'stellar-manager', 'lib', 'bili-login.js')).href);
@@ -40,7 +40,7 @@ function ok(cond, name, extra = '') {
 const empty = mod.biliLoginSnapshot();
 ok(empty.ok === true, '空凭据也能取快照');
 ok(empty.fish.configured === false, '空凭据 configured=false', JSON.stringify(empty.fish));
-ok(empty.expected.self.mid === '1000000008' && empty.expected.owner.mid === '1000000007', '带出 self/owner 期望');
+ok(empty.expected.self.mid === '1442101234' && empty.expected.owner.mid === '3025145051', '带出 self/owner 期望');
 const noCred = await mod.verifyBiliLogin({ force: true });
 ok(noCred.ok === false && noCred.code === 'bili.no-credentials', '没有凭据时给出 bili.no-credentials', JSON.stringify(noCred));
 
@@ -48,15 +48,15 @@ ok(noCred.ok === false && noCred.code === 'bili.no-credentials', '没有凭据�
 const fake = {
   sessdata: 'FAKE_SESSDATA_SHOULD_NOT_LEAK',
   bili_jct: 'FAKE_JCT_SHOULD_NOT_LEAK',
-  mid: '1000000008',
-  name: '示例账号',
+  mid: '1442101234',
+  name: '柳畔微风LiuP',
   savedAt: '2026-12-01T05:42:57.548Z',
 };
 fs.writeFileSync(path.join(biliDir, 'credentials.json'), JSON.stringify(fake), 'utf8');
 const snap = mod.biliLoginSnapshot();
 const text = JSON.stringify(snap);
 ok(snap.fish.configured === true, '有凭据 configured=true');
-ok(snap.fish.mid === '1000000008' && snap.fish.name === '示例账号', '带出 mid/昵称', JSON.stringify(snap.fish));
+ok(snap.fish.mid === '1442101234' && snap.fish.name === '柳畔微风LiuP', '带出 mid/昵称', JSON.stringify(snap.fish));
 ok(!/FAKE_SESSDATA|FAKE_JCT|sessdata|bili_jct/i.test(text), '快照绝不回显 cookie');
 ok(snap.verify === null, '没核查过 verify=null', JSON.stringify(snap.verify));
 

@@ -8,7 +8,10 @@
 // 极难自查。所以这里把探测抽成共用逻辑：脚本用它写回配置，桥接启动时用它兜底。
 //
 // 平台：Windows 走 netstat + tasklist；其他平台只做 HTTP 探活（不枚举进程）。
-import { execSync } from 'node:child_process';
+import { execFile, execSync } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 
 /** 列出「某个进程在 127.0.0.1 上监听的端口」。 */
 export function listeningLoopbackPorts() {
@@ -30,11 +33,31 @@ export function listeningLoopbackPorts() {
   return rows;
 }
 
-function processNames() {
+async function listeningLoopbackPortsAsync() {
+  let out = '';
+  try {
+    const res = await execFileAsync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+    out = String(res?.stdout || '');
+  } catch {
+    return [];
+  }
+  const rows = [];
+  for (const line of out.split(/\r?\n/)) {
+    if (!line.includes('LISTENING')) continue;
+    const cols = line.trim().split(/\s+/);
+    const local = cols[1] ?? '';
+    const pid = cols[4] ?? '';
+    if (!/^127\.0\.0\.1:\d+$/.test(local)) continue;
+    rows.push({ port: Number(local.split(':').pop()), pid });
+  }
+  return rows;
+}
+
+async function processNamesAsync() {
   const map = new Map();
   try {
-    const out = execSync('tasklist /fo csv /nh', { encoding: 'utf8', windowsHide: true });
-    for (const line of out.split(/\r?\n/)) {
+    const res = await execFileAsync('tasklist', ['/fo', 'csv', '/nh'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+    for (const line of String(res?.stdout || '').split(/\r?\n/)) {
       const m = line.match(/^"([^"]+)","(\d+)"/);
       if (m) map.set(m[2], m[1]);
     }
@@ -50,8 +73,8 @@ export async function looksLikeDsh(port, timeoutMs = 1500) {
 /** 枚举本机正在监听的 DSH，返回 `http://127.0.0.1:<port>`；找不到返回 null。 */
 export async function discoverDshBaseUrl() {
   if (process.platform !== 'win32') return null;
-  const names = processNames();
-  const candidates = listeningLoopbackPorts()
+  const [names, ports] = await Promise.all([processNamesAsync(), listeningLoopbackPortsAsync()]);
+  const candidates = ports
     .filter(({ pid }) => /harness|dsh/i.test(names.get(pid) ?? ''))
     .map(({ port }) => port)
     .filter((port, i, all) => all.indexOf(port) === i);

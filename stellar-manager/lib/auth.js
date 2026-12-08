@@ -1,4 +1,4 @@
-/* 鉴权：本机免口令、会话 Cookie、防爆破、防跨站、安全响应头、口令轮换 */
+/* 鉴权：会话 Cookie（本机也要，2026-11-16 起）、防爆破、防跨站、安全响应头、口令轮换 */
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -6,12 +6,12 @@ import crypto from 'node:crypto'
 import { BRIDGE_CFG, PANEL_ROOT, REPO, SURF } from './paths.js'
 import { appendAudit, atomicWriteJson, logLine, readJson, sendJson, readBody } from './util.js'
 import { loginPageHtml } from './login-page.js'
-import { hardenSensitiveFile } from '../../src/state-acl.mjs'
+import { pluginImport } from './plugin-root.js'
+
+const { hardenSensitiveFile } = await pluginImport('src/state-acl.mjs')
 import { isAllowedRemote, guardKey } from './remote-allow.js'
 
-// 口令文件放运行时目录（<DSH_HOME>/stellar/panel-token.txt），不写进仓库目录：
-// 仓库可能被 git 跟踪，一个误提交就把口令公开了。
-const TOKEN_FILE = path.join(SURF, 'panel-token.txt')
+const TOKEN_FILE = path.join(PANEL_ROOT, 'panel-token.txt')
 const SESSION_FILE = path.join(SURF, 'state', 'panel-sessions.json')
 const GUARD_FILE = path.join(SURF, 'state', 'panel-auth-guard.json')
 const LOGIN_CODE_FILE = path.join(SURF, 'state', 'panel-login-codes.json')
@@ -21,6 +21,7 @@ const SESSION_TTL_MS = 30 * 86400e3
 // 一次性登录码：5 分钟有效、只能换一次 Cookie，避免把长期口令塞进链接。
 const LOGIN_CODE_TTL_MS = 5 * 60e3
 const MAX_SESSIONS = 50
+const SESSION_TOUCH_FLUSH_MS = 60 * 1000
 
 // ── 口令：panel-token.txt 里那 8 位；轮换后旧 Cookie 全部作废 ───────────────
 function makeToken() {
@@ -137,7 +138,7 @@ function consumeLoginCode(code) {
  * 以前这里是「本机免口令」：isLoopback(req) 为真就算已登录。后果是同一台电脑上
  * 任何账户/任何进程打 http://127.0.0.1:3300/api/status 都能拿到明文口令，
  * 拿到就能从公网隧道登录 —— 绑回环防的是外面，防不了本机别的用户（PITFALLS #208）。
- * 现在本机也要先换一个会话 Cookie：启动时的本机入口会带着 ?code= 打开一次，
+ * 现在本机也要先换一个会话 Cookie：开机时 open-panel.bat 会带着 ?code= 打开一次，
  * 之后 30 天都免输入。
  */
 export function isAuthed(req) {
@@ -152,15 +153,16 @@ function loadSessions() {
   for (const s of list) {
     if (!s || !s.sid || !/^[a-f0-9]{32,64}$/.test(s.sid)) continue
     if (now - Number(s.last || s.created || 0) > SESSION_TTL_MS) continue
-    sessions.set(s.sid, { created: Number(s.created || now), last: Number(s.last || now), ip: String(s.ip || ''), ua: String(s.ua || '').slice(0, 160) })
+    const last = Number(s.last || now)
+    sessions.set(s.sid, { created: Number(s.created || now), last, savedAt: last, ip: String(s.ip || ''), ua: String(s.ua || '').slice(0, 160) })
   }
 }
 function saveSessions() {
   try {
     fs.mkdirSync(path.dirname(SESSION_FILE), { recursive: true })
-    const sessionsArr = [...sessions].map(([sid, s]) => ({ sid, ...s })).slice(-MAX_SESSIONS)
+    const sessionsArr = [...sessions].map(([sid, s]) => ({ sid, created: s.created, last: s.last, ip: s.ip, ua: s.ua })).slice(-MAX_SESSIONS)
     atomicWriteJson(SESSION_FILE, { version: 1, sessions: sessionsArr })
-    // rename 出来的新文件会继承父目录的 DACL，加固必须放在写之后
+    // rename 出来的新文件会继承父目录的 DACL，加固必须放在写之后（PITFALLS 见 state-acl.mjs）
     const h = hardenSensitiveFile(SESSION_FILE)
     if (h.ok === false) logLine('warn: 收紧 panel-sessions.json ACL 失败：' + h.detail)
   } catch {}
@@ -205,7 +207,7 @@ function createSession(req) {
   const now = Date.now()
   let sid = newSid()
   while (sessions.has(sid)) sid = newSid()
-  sessions.set(sid, { created: now, last: now, ip: String((req.socket && req.socket.remoteAddress) || ''), ua: String(req.headers['user-agent'] || '') })
+  sessions.set(sid, { created: now, last: now, savedAt: now, ip: String((req.socket && req.socket.remoteAddress) || ''), ua: String(req.headers['user-agent'] || '') })
   while (sessions.size > MAX_SESSIONS) {
     const oldest = [...sessions].sort((a, b) => a[1].last - b[1].last)[0]
     if (!oldest) break
@@ -230,7 +232,10 @@ function validSession(req) {
   const now = Date.now()
   if (now - rec.last > SESSION_TTL_MS) { sessions.delete(sid); saveSessions(); return false }
   rec.last = now
-  saveSessions()
+  if (now - Number(rec.savedAt || 0) >= SESSION_TOUCH_FLUSH_MS) {
+    rec.savedAt = now
+    saveSessions()
+  }
   return true
 }
 
@@ -549,9 +554,9 @@ export function requireWrite(req, res) {
  *
  * 本机不再是法外之地（PITFALLS #208）。两条换取会话的路：
  *   · ?code=<一次性登录码>：面板里点「复制带口令的登录链接」发出去的那种，5 分钟、只能换一次；
- *   · ?code=<原始口令> **且请求来自本机**：本机入口用，避免本机每次还要手输。
- *     只允许本机用，是因为原始口令进了 URL 就会留在浏览器历史/代理日志里，
- *     外面那扇门必须走一次性码。
+ *   · ?code=<原始口令> **且请求来自本机**：只给开机快捷方式用。
+ *     局域网与公网都不给这条路——原始口令进了 URL 会留在浏览器历史/代理日志里，
+ *     手机/外面那两扇门必须走一次性码（或登录页手输口令换 Cookie）。
  */
 export function gate(req, res, url) {
   if (validSession(req)) return true
@@ -582,6 +587,9 @@ export function gate(req, res, url) {
       else { res.writeHead(429, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); res.end('试太多次了，请稍后再试') }
       return false
     }
+    // 只有**本机**允许「原始口令进 URL」（开机快捷方式）；局域网与公网都必须走一次性登录码，
+    // 或者在登录页手输口令换 Cookie（2026-11-21 安全审计 S9：LAN 长期口令进 URL 会留在
+    // 对方浏览器历史、路由器/代理日志里，而它是 30 天有效的会话入口）。
     const rawTokenOk = isLoopback(req) && sameSecret(qCode, token)
     if (rawTokenOk || consumeLoginCode(qCode)) {
       loginSucceeded(bucket)
@@ -600,7 +608,7 @@ export function gate(req, res, url) {
     logLine('login FAIL (code) ip=' + ip + ' fails=' + r.fails)
     noteLoginFail(ip, r.fails, r.lockMs)
   }
-  if (url.pathname === '/login.css' || url.pathname === '/login.js') return true
+  if (url.pathname === '/login.css' || url.pathname === '/login.js' || url.pathname === '/icon.svg') return true
   if (url.pathname.startsWith('/api/')) {
     sendJson(res, 401, { ok: false, message: '需要口令：刷新页面重新输入' })
     return false

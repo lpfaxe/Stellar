@@ -3,14 +3,14 @@
   "deny": [
     { "name": "示例：我的管理员 QQ", "pattern": "(?<![0-9])1[0-9]{9}(?![0-9])", "flags": "" },
     { "name": "示例：我的机器用户名", "pattern": "C:\\\\Users\\\\<你的用户名>\\\\", "flags": "i" },
-    { "name": "示例：我的工作盘", "pattern": "C:\\\\<你的目录>\\\\", "flags": "i" }
+    { "name": "示例：我的工作盘", "pattern": "D:\\\\<你的目录>\\\\", "flags": "i" }
   ],
   "denyFiles": [
     "notes/",
     "*.private.md"
   ],
   "allowPaths": [
-    "config.example.json",
+    "docs/guides/VOICE.md",
     "scripts/console-ui-"
   ]
 }

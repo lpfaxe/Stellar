@@ -26,7 +26,7 @@ assert.equal(restored.consoleToken, 'console-secret');
 const normalized = normalizeQqConfig({
   ...sample,
   consolePort: 999999,
-  allow: { private: ['12345678', 'abc'], groups: ['1000000014'] },
+  allow: { private: ['12345678', 'abc'], groups: ['767098733'] },
   biliBridge: { memory: { enabled: false, refreshIntervalMs: 1 }, share: { times: ['7:00', '99:99'] } },
 });
 assert.equal(normalized.consolePort, 65535);
@@ -34,7 +34,7 @@ assert.deepEqual(normalized.allow.private, ['12345678']);
 assert.equal(normalized.biliBridge.memory.enabled, false);
 assert.equal(normalized.biliBridge.memory.refreshIntervalMs, 60000);
 assert.deepEqual(normalized.biliBridge.share.times, ['07:00']);
-// 分享形式：旧 card:boolean 收敛成 cardMode；card 变成派生值
+// 分享形式：旧 card:boolean 收敛成 cardMode；card 变成派生值（PITFALLS #24）
 assert.equal(normalized.biliBridge.share.cardMode, 'text', '没写 cardMode 时默认文本链接');
 assert.equal(normalized.biliBridge.share.card, true);
 const cardOff = normalizeQqConfig({ biliBridge: { share: { card: false } } });

@@ -126,6 +126,13 @@ function renderDshRestart(s) {
     scheduleRestartPoll(false);
     return;
   }
+  if (r.phase === 'fail' && r.recent === false && running) {
+    var oldAt = fmtClock(r.at);
+    box.className = 'msg';
+    box.textContent = oldAt ? ('上次重启（' + oldAt + '）曾超时，当前 DSH 已正常运行。') : '';
+    scheduleRestartPoll(false);
+    return;
+  }
   var pending = !!PENDING_PHASES[r.phase];
   var at = fmtClock(r.at);
   var head, cls, hint = '';
@@ -308,7 +315,7 @@ function renderActivity(s) {
   box.textContent = '';
   var recent = a.recent || [];
   if (!recent.length) { box.appendChild(document.createTextNode('还没有动作记录。')); }
-  // 同一件事连做几次时，6 个一模一样的「回消息 · 示例好友」只会占地方；
+  // 同一件事连做几次时，6 个一模一样的「回消息 · 见星」只会占地方；
   // 合并成一条并标次数，保留最近一次的时间（2026-11-29）。
   var groups = [];
   recent.forEach(function (r) {

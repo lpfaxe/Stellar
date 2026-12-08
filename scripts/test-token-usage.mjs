@@ -164,6 +164,13 @@ assert(c.turns === 2, '基线范围内的回合仍出现在逐轮明细里（共
 assert(near(c.unattributedCost, Math.max(0, c.cost - c.attributedCost), 1e-9), '未逐轮归属差额自洽');
 assert(near(sum.totals.cost, c.cost, 1e-9), '全局合计 = 各会话之和');
 assert(sum.totals.cacheHitRate > 0.85, `缓存命中率按输入桶计算（${(sum.totals.cacheHitRate * 100).toFixed(1)}%）`);
+// 今日桶：控制台「今天钱的构成」只认 totals.todayBuckets；缺了它就会拿累计 buckets 充数。
+const todaySummary = ledger.summary({ since: mon('00:00') });
+assert(todaySummary.totals.todayBuckets.cacheMiss === 6000
+  && todaySummary.totals.todayBuckets.cacheHit === 50000
+  && todaySummary.totals.todayBuckets.output === 600,
+  `totals.todayBuckets 汇总今日各会话（实得 ${JSON.stringify(todaySummary.totals.todayBuckets)}）`);
+assert(todaySummary.totals.todayTokens === 56600, `totals.todayTokens 与今日桶一致（实得 ${todaySummary.totals.todayTokens}）`);
 
 // 峰谷混算：同一会话内高峰与空闲的采样各按各的档位
 ledger = freshLedger({ resolveKey: () => 'group:100' });

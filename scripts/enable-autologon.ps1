@@ -1,4 +1,4 @@
-<#
+﻿<#
   给这台笔记本开「开机自动登录」，让 06:30 的记忆复核在断电恢复后能准点跑。
 
   背景：主人所在地 0 点后断电断网、早上 6 点恢复供电。
@@ -6,7 +6,7 @@
     2) 开机：取决于 BIOS 的 AC 恢复上电，Windows 改不了；
     3) 登录：本脚本负责。停在登录界面时 DSH（图形程序）和插件里的定时器都不会跑。
 
-  账户 user 目前 PasswordRequired=False（没有密码），所以自动登录不需要在注册表里存明文密码。
+  账户 LPF 目前 PasswordRequired=False（没有密码），所以自动登录不需要在注册表里存明文密码。
   必须**以管理员身份**运行（当前普通会话对 HKLM 没有写权限）。
 
   用法：
@@ -18,8 +18,8 @@ param([switch]$Check, [switch]$Apply, [switch]$Revert)
 
 $ErrorActionPreference = 'Stop'
 $key = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
-$user = 'user'
-$backupDir = Join-Path $env:USERPROFILE 'stellar-autologon-backup'
+$user = 'LPF'
+$backupDir = 'D:\' + [char]0x684C + [char]0x9762 + '\Dsh\Robot\_archive\backups\autologon-2026-11-13'
 
 function Show-Current {
   $v = Get-ItemProperty $key

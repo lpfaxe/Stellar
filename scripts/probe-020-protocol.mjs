@@ -97,7 +97,7 @@ else console.log('（未收到 baseline）');
 // 探测会话：建一个工作区 + 会话，prompt 一条，观察 control 投影帧
 // 探测工作区放在系统临时目录：仓库内的 state/ 被 harden-state-acl.mjs 收紧了 ACL
 // （去掉继承 ⇒ 沙箱进程的 SID 不在 ACL 里），从沙箱里跑探针会 EPERM。
-const probeDir = path.join(os.tmpdir(), 'stellar-probe-020');
+const probeDir = path.join(os.tmpdir(), 'qq-bridge-probe-020');
 fs.rmSync(probeDir, { recursive: true, force: true });
 fs.mkdirSync(probeDir, { recursive: true });
 const ws = await rpc('workspace/create', { request: { title: '__probe-020__', path: probeDir } });

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// setup-dsh.mjs — 在目标设备上安装 Stellar 的 DSH 端配置
+// setup-dsh.mjs — 在目标设备上安装 qq-bridge 的 DSH 端配置
 //
 // 功能：
 //   1. 安装两套 agent preset：qq-chat、qq-chat-v2
@@ -21,7 +21,6 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import yaml from 'js-yaml';
 import { PRESETS, buildPatches, patchFileFor } from './build-agent-preset-patches.mjs';
-import { findDshCmd, dshPluginInstallCommand } from './dsh-locate.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -195,7 +194,7 @@ function mcpEntries() {
     // 本地绘图（函数图/曲线/思维导图）：resvg 渲染，不联网；120s 给大图留余量。
     'mcp-diagram': { serverName: 'diagram', script: path.join(REPO_ROOT, 'src', 'mcp-diagram.js'), toolCallTimeoutMs: 120000 },
   };
-  let out = '# === stellar MCP BEGIN ===\n';
+  let out = '# === qq-bridge MCP BEGIN ===\n';
   out += '# 由 scripts/setup-dsh.mjs 维护；这段区块会被整体替换，请勿手工编辑内部条目。\n';
   for (const [id, s] of Object.entries(servers)) {
     out += `- insert:\n`;
@@ -210,7 +209,7 @@ function mcpEntries() {
     // qq_wait_for_messages 最长可等 10 分钟；DSH 默认 60s 会提前掐断工具调用。
     if (s.toolCallTimeoutMs) out += `        toolCallTimeoutMs: ${s.toolCallTimeoutMs}\n`;
   }
-  out += '# === stellar MCP END ===\n';
+  out += '# === qq-bridge MCP END ===\n';
   return out;
 }
 
@@ -408,39 +407,21 @@ function autoInstallProfileBundles() {
     log('auto-install skipped: QQ_BRIDGE_SKIP_DSH_INSTALL=1');
     return { attempted: false, ok: true };
   }
-  // 桌面版 DSH 的 CLI（resources/runtime/cli/bin/dsh.cmd）默认**不在 PATH** 里，
-  // 老写法直接调 `dsh.cmd` 会以退出码 1 失败，然后触发整条 profile 回滚 —— 用户白装。
-  // 所以先自己去装好的位置找；找不到就跳过并让用户手跑一条命令，绝不回滚。
-  const dshCmd = findDshCmd();
-  if (!dshCmd) {
-    const hint = dshPluginInstallCommand(PROFILE);
-    log(`auto-install skipped：找不到 dsh CLI（PATH 和 DSH 安装目录里都没有）。`);
-    log(`  启动 DSH 之后手动跑一次：${hint}`);
-    return { attempted: false, ok: true, skipped: true, hint };
-  }
   const windows = process.platform === 'win32';
-  let r;
-  if (windows) {
-    // 必须经 cmd 跑 .cmd，但不能把 PROFILE 直接拼进命令行：profile 名可能是用户输入，
-    // 里面的 %CD% / %VAR% / ! 会被 cmd 展开（审计里就有 'test&name%CD%!' 这种用例）。
-    // 所以沿用原来的手法——profile 走一条带引号的环境变量展开，关掉延迟展开保住 '!'，
-    // /s 外面再套一层引号让带空格的安装路径不被拆开。
-    const line = `""${dshCmd}" plugin --profile "%QQ_BRIDGE_SETUP_PROFILE%" install"`;
-    r = spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/v:off', '/s', '/c', line], {
-      encoding: 'utf8',
-      timeout: 120000,
-      windowsHide: true,
-      windowsVerbatimArguments: true,
-      env: { ...process.env, QQ_BRIDGE_SETUP_PROFILE: PROFILE },
-    });
-  } else {
-    r = spawnSync(dshCmd, ['plugin', '--profile', PROFILE, 'install'], {
-      encoding: 'utf8',
-      timeout: 120000,
-      windowsHide: true,
-      env: process.env,
-    });
-  }
+  // Node cannot spawn npm's .cmd shim directly. Keep the shell command constant;
+  // the validated (no quotes/control chars) profile travels through one quoted
+  // environment expansion, with delayed expansion disabled to preserve '!'.
+  const cmd = windows ? (process.env.ComSpec || 'cmd.exe') : 'dsh';
+  const args = windows
+    ? ['/d', '/v:off', '/s', '/c', 'dsh.cmd plugin --profile "%QQ_BRIDGE_SETUP_PROFILE%" install']
+    : ['plugin', '--profile', PROFILE, 'install'];
+  const r = spawnSync(cmd, args, {
+    encoding: 'utf8',
+    timeout: 120000,
+    windowsHide: true,
+    windowsVerbatimArguments: windows,
+    ...(windows ? { env: { ...process.env, QQ_BRIDGE_SETUP_PROFILE: PROFILE } } : {}),
+  });
   if (r.error) {
     log(`auto-install failed to start/complete（${r.error.code || r.error.message}）。`);
     return { attempted: true, ok: false, reason: `无法启动/完成 dsh plugin install：${r.error.code || r.error.message}` };
@@ -459,12 +440,12 @@ function verifyProfileAfterInstall(file, expected) {
   if (!actual) return `安装后读不到 ${file}（JSON 损坏）`;
   const lostBundles = expected.bundles.filter((name) => !actual.bundles.includes(name));
   const lostDependencies = expected.dependencies.filter((name) => !actual.dependencies.includes(name));
-  const expectedBundles = BUNDLE_NAMES.every((name) => actual.bundles.includes(name));
-  if (lostBundles.length || lostDependencies.length || !expectedBundles) {
+  const expectedSurfcore = BUNDLE_NAMES.every((name) => actual.bundles.includes(name));
+  if (lostBundles.length || lostDependencies.length || !expectedSurfcore) {
     return [
       lostBundles.length ? `丢失 bundles：${lostBundles.join(', ')}` : '',
       lostDependencies.length ? `丢失 dependencies：${lostDependencies.join(', ')}` : '',
-      expectedBundles ? '' : 'stellar 没有留在 profile.bundles',
+      expectedSurfcore ? '' : 'stellar 没有留在 profile.bundles',
     ].filter(Boolean).join('；');
   }
   return '';
@@ -489,10 +470,6 @@ ensureLocalModeFile();
 const expectedProfile = readProfileState(profilePackage.pkgFile);
 const expectedPatch = fs.readFileSync(patch.patchFile, 'utf8');
 const install = autoInstallProfileBundles();
-if (install.skipped && install.hint) {
-  log(`\n提示：profile 已经写好了，但还没有装一遍依赖。第一次启动 DSH 前请跑一次：`);
-  log(`  ${install.hint}`);
-}
 if (install.attempted) {
   const reason = install.ok
     ? (verifyProfileAfterInstall(profilePackage.pkgFile, expectedProfile)

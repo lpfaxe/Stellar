@@ -63,7 +63,7 @@ export function requireFfmpeg() {
   throw new Error([
     '找不到 ffmpeg（抽帧/看画面需要它）。任选一种解决：',
     '  ① 装一个：winget install ffmpeg   （或 scoop install ffmpeg / brew install ffmpeg）',
-    '  ② 用环境变量指定：set FFMPEG=C:\\path\\to\\ffmpeg.exe',
+    '  ② 用环境变量指定：set FFMPEG=D:\\path\\to\\ffmpeg.exe',
     `  ③ 把它放到 ${path.join(ROOT, 'bin', EXE)} 或 ${accountBili('bin', EXE)}`,
   ].join('\n'))
 }

@@ -26,7 +26,7 @@ test.after(() => {
 test('入队不写库；flush 后按 rank 落台账', async () => {
   log.resetSceneLog();
   const before = Number(db.prepare('SELECT COUNT(*) AS n FROM memory_retrieval_log').get().n);
-  log.logSceneRecall({ ownerId: '1000000007', conversationKey: 'private:1000000007', hits: [{ id: 'sc_a', score: 0.8 }, { id: 'sc_b', score: 0.5 }] });
+  log.logSceneRecall({ ownerId: '3025145051', conversationKey: 'private:3025145051', hits: [{ id: 'sc_a', score: 0.8 }, { id: 'sc_b', score: 0.5 }] });
   assert.equal(Number(db.prepare('SELECT COUNT(*) AS n FROM memory_retrieval_log').get().n), before, '入队阶段不能碰库');
   const res = await log.flushSceneLog({ db });
   assert.equal(res.logged, 2);
@@ -34,7 +34,7 @@ test('入队不写库；flush 后按 rank 落台账', async () => {
   assert.deepEqual(rows.map((x) => x.scene_id), ['sc_a', 'sc_b']);
   assert.deepEqual(rows.map((x) => Number(x.rank)), [1, 2]);
   assert.equal(rows[0].source, 'wake');
-  assert.equal(rows[0].conversation_key, 'private:1000000007');
+  assert.equal(rows[0].conversation_key, 'private:3025145051');
   const again = await log.flushSceneLog({ db });
   assert.equal(again.logged, 0, '刷完就清空');
 });

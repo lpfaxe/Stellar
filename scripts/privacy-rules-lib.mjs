@@ -36,6 +36,14 @@ export function isNoise(value, rule = {}) {
   if (/^[a-z0-9._-]+$/.test(text)) return true;
   // 真凭据是**混合大小写 + 数字**的高熵串
   if (/^[A-Za-z0-9]+$/.test(text) && !(/[a-z]/.test(text) && /[A-Z]/.test(text) && /[0-9]/.test(text))) return true;
+  // 凭据赋值：右侧是标识符 / 函数调用 / 纯字母占位符时不是字面量秘密。
+  // 2026-12-08：规则改成「值里必须有数字才报」—— 真实令牌（sk-…、AKIA…、JWT 段）都含数字，
+  // 而 `password = backupPassword()`、`apiKey: e.target.value` 这类赋值会淹掉真命中。
+  if (rule.requireDigit) {
+    const idx = text.search(/[:=]/);
+    const value = idx >= 0 ? text.slice(idx + 1) : '';
+    if (!/[0-9]/.test(value)) return true;
+  }
   // 备份文件名：`<名字>-2026-10-23T02-49-34-262Z`。
   // 这类串含小写+大写+数字，能骗过上面的启发式，但它是**时间戳尾巴**，不可能是密钥
   // （真凭据不会恰好以 ISO 时间结尾）。2026-10-26 实测：只这条就占 docs/ 里全部高熵命中。

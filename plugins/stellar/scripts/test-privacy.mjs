@@ -22,9 +22,9 @@ assert.throws(() => assertSafeOutput('password: hunter2'), /隐私闸门拒绝/)
 assert.doesNotThrow(() => assertSafeOutput('今天看了个视频，挺好笑的'));
 
 assert.equal(isPublicGroupMessage({ key: 'private:12345', groupIds: [], text: 'hi' }).ok, false);
-assert.equal(isPublicGroupMessage({ key: 'group:1000000014', groupIds: ['1000000014'], text: 'hi' }).ok, true);
-assert.equal(isPublicGroupMessage({ key: 'group:999999999', groupIds: ['1000000014'], text: 'hi' }).ok, false);
-assert.equal(isPublicGroupMessage({ key: 'group:1000000014', groupIds: ['1000000014'], text: '/reset' }).ok, false);
+assert.equal(isPublicGroupMessage({ key: 'group:767098733', groupIds: ['767098733'], text: 'hi' }).ok, true);
+assert.equal(isPublicGroupMessage({ key: 'group:999999999', groupIds: ['767098733'], text: 'hi' }).ok, false);
+assert.equal(isPublicGroupMessage({ key: 'group:767098733', groupIds: ['767098733'], text: '/reset' }).ok, false);
 
 // 住址规则：枚举不是赋值。人格卡模板里的“住址、联系方式”不能被当成地址。
 const addressCases = [

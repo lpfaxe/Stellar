@@ -40,7 +40,7 @@ try {
   await check('非主人空参数返回可行动错误', () => {
     assert.equal(bad.isError, true);
     const text = (bad.content || []).map((c) => c.text || '').join('\n');
-    assert.match(text, /只有主人|主人本人|未配置 ownerQQ/);
+    assert.match(text, /只有主人|主人本人/);
     assert.ok(text.includes('下一步：'), text);
   });
 } finally {

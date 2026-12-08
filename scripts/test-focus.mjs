@@ -75,23 +75,23 @@ ok(picks.every((p) => p.reason && p.score > 0), '每条带分数和理由');
 // 4. 完成度
 const dayPicks = picks.map((p) => ({ bv: p.bv, title: p.title }));
 const hist = dayPicks.map((p, i) => ({ bvid: p.bv, at: new Date(now.getTime() - i * 60000).toISOString() }));
-const shareOwner = { uin: '1000000007', bvid: dayPicks[0].bv, at: now.toISOString() };
-const done = core.focusStatus({ picks: dayPicks, history: hist, shares: [shareOwner], need: 3, ownerUin: '1000000007', now });
+const shareOwner = { uin: '3025145051', bvid: dayPicks[0].bv, at: now.toISOString() };
+const done = core.focusStatus({ picks: dayPicks, history: hist, shares: [shareOwner], need: 3, ownerUin: '3025145051', now });
 ok(done.state === 'done' && done.watched === 3 && done.shared === 1, '看完 3 条 + 发给主人 = done', JSON.stringify(done));
 ok(done.sharedToOwner === true && done.missing === 0, 'done 的明细正确');
-const partial = core.focusStatus({ picks: dayPicks, history: hist.slice(0, 1), shares: [], need: 3, ownerUin: '1000000007', now });
+const partial = core.focusStatus({ picks: dayPicks, history: hist.slice(0, 1), shares: [], need: 3, ownerUin: '3025145051', now });
 ok(partial.state === 'partial' && partial.watched === 1, '只看 1 条 = partial');
-const pending = core.focusStatus({ picks: dayPicks, history: [], shares: [], need: 3, ownerUin: '1000000007', now });
+const pending = core.focusStatus({ picks: dayPicks, history: [], shares: [], need: 3, ownerUin: '3025145051', now });
 ok(pending.state === 'pending' && pending.missing === 3, '都没做 = pending');
 const otherGuy = core.focusStatus({
-  picks: dayPicks, history: hist, shares: [{ uin: '1000000008', bvid: dayPicks[0].bv, at: now.toISOString() }], need: 3, ownerUin: '1000000007', now,
+  picks: dayPicks, history: hist, shares: [{ uin: '2493502782', bvid: dayPicks[0].bv, at: now.toISOString() }], need: 3, ownerUin: '3025145051', now,
 });
 ok(otherGuy.shared === 0 && otherGuy.state === 'partial', '别人收到不算发给主人');
 
 // 5. 接线
 const cmdMap = fs.readFileSync(path.join(ROOT, 'plugins/stellar/tools/lib/cmd-map.mjs'), 'utf8');
 ok(/\bfocus:\s*\['commands\/focus\.mjs'/.test(cmdMap), 'cmd-map 登记 focus');
-const daily = fs.readFileSync(path.join(ROOT, 'stellar-manager/lib/daily-tasks.js'), 'utf8');
+const daily = fs.readFileSync(path.join(ROOT, '..', 'stellar-manager/lib/daily-tasks.js'), 'utf8');
 ok(daily.includes("task('bili-focus'") && daily.includes("focus-picks.json"), 'daily-tasks 有 bili-focus');
 const scheduler = fs.readFileSync(path.join(ROOT, 'plugins/stellar/lib/scheduler.js'), 'utf8');
 ok(scheduler.includes('3.05)') && scheduler.includes('stellar_bili_share') && scheduler.includes('focus --status'), 'scheduler 有每日 focus 步骤');
