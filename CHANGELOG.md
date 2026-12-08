@@ -2,11 +2,22 @@
 
 > 从 **1.0.0** 开始记。更早的开发迭代不在这里，也不代表现在的能力——以本文件和代码为准。
 
+## [1.5.2] - 2026-12-08
+
+### 安全
+
+- **依赖安全升级，npm audit 清零**：修掉 Dependabot 报的 10 类告警（2 critical / 3 high / 5 moderate）——`cross-spawn` 7.1.2（Windows 命令注入 3 条）、`proxy-addr` 2.0.8（IPv4-mapped IPv6 冒充）、`hono` 4.13.24、`@hono/node-server` 2.1.11、`@modelcontextprotocol/sdk` 1.32.2、`qs` 6.17.1、`fast-uri` 3.1.9、`body-parser` 2.4.0、`zod` 4.6.7、`ip-address` 10.7.7。都是原有语义范围内的补丁/次版本，没有改 API。
+
+### 说明
+
+- 功能无变化。老安装升级后跑一次 `npm install`（或直接换成 1.5.2 的包）才会装上修补后的依赖；只替换 exe 不会动 `node_modules`。
+
 ## [1.5.1] - 2026-12-08
 
-### 变更
+### 修复
 
-- 
+- **同步脚本发版会带旧 exe**：`scripts/sync-github.mjs` 原来只在 `dist/Stellar.exe` 不存在时才构建，于是 1.5.1 首次上传的资产其实是 1.5.0 的旧载荷。改成每次发版都重建，载荷与当前提交一致。
+
 
 ## [1.5.0] - 2026-12-08
 
