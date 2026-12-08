@@ -12,6 +12,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
+import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -102,14 +103,17 @@ say('gh: ' + gh)
 
 // Release 说明
 let notesFile = opt('--notes', '')
+let notesGenerated = false
 if (!notesFile) {
   const cl = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8')
   const start = cl.indexOf('## [' + version + ']')
   if (start < 0) fail('CHANGELOG 里没有 ' + version + ' 段', '先补 CHANGELOG 再发版')
   const rest = cl.slice(start + 5)
   const nextRel = rest.indexOf('\n## [')
-  notesFile = path.join(ROOT, '.tmp-release-notes.md')
+  // 用系统临时目录，别在仓库里留东西（否则下次 git status 不干净，脚本自己会拒绝发布）
+  notesFile = path.join(os.tmpdir(), 'stellar-release-notes-' + version + '.md')
   fs.writeFileSync(notesFile, cl.slice(start, start + 5 + nextRel).trim() + '\n')
+  notesGenerated = true
 }
 const exe = path.join(ROOT, 'dist', 'Stellar.exe')
 if (!fs.existsSync(exe)) {
@@ -135,6 +139,8 @@ if (view.status === 0) {
   if (cr.status !== 0) fail('建 Release 失败：' + (cr.stderr || cr.stdout).slice(-500), '到 https://github.com/lpfaxe/Stellar/releases/new?tag=' + tag + ' 手动建')
   say(cr.stdout.trim())
 }
+
+if (notesGenerated) { try { fs.rmSync(notesFile, { force: true }) } catch { /* 清不掉无所谓，在系统临时目录 */ } }
 
 // 收尾：远端清单再验一次
 say('\n[*] 远端清单校验…')
