@@ -34,9 +34,21 @@ const outFile = path.resolve(ROOT, opt("--out", path.join("dist", "Stellar.exe")
 const keepStage = flag("--keep-stage");
 
 // 不进包的东西：仓库元数据、依赖、运行时状态、构建产物。
-const SKIP_DIRS = new Set([".git", "node_modules", "state", "dist", ".tmp", "%SystemDrive%"]);
+const SKIP_DIRS = new Set([".git", "node_modules", "state", "dist", ".tmp", "_backups", "_quarantine", "%SystemDrive%"]);
 // 运行时日志/设备名不进包：1.4.1 曾把 stellar-manager/audit.jsonl 打进 exe。
 const SKIP_FILES = new Set(["audit.jsonl", "CON"]);
+// 本机凭据/运行态文件绝不能进 exe：2026-12-11 的 1.6.0 曾把 .tools 与 panel-token.txt 打进去。
+const SENSITIVE_NAMES = new Set([
+  "config.json",
+  "panel-token.txt",
+  "console-token.txt",
+  "credentials.json",
+  "github-token.dpapi",
+  ".env",
+  "id_rsa",
+  "id_ed25519",
+]);
+const SENSITIVE_EXT = [".dpapi", ".pem", ".key", ".p12", ".pfx"];
 
 function fail(message) {
   console.error("[build] " + message);
@@ -70,28 +82,69 @@ function run(cmd, args, opts = {}) {
   return out;
 }
 
-function stageTree(dest) {
-  let files = 0;
-  let bytes = 0;
-  const walk = (src, dst) => {
-    fs.mkdirSync(dst, { recursive: true });
-    for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-      if (SKIP_DIRS.has(entry.name)) continue;
-      if (SKIP_FILES.has(entry.name)) continue;
-      if (entry.name.toLowerCase().endsWith(".exe")) continue;
-      const from = path.join(src, entry.name);
-      const to = path.join(dst, entry.name);
-      if (entry.isDirectory()) { walk(from, to); continue; }
-      if (!entry.isFile()) continue;
-      // config.json 不放：首次启动时 bootstrap 会从 config.example.json 复制一份，
-      // 包里带一份空配置只会让人以为「已经配好了」。
-      if (entry.name === "config.json" && src === ROOT) continue;
-      fs.copyFileSync(from, to);
-      files++;
-      bytes += fs.statSync(to).size;
+function isSensitive(rel) {
+  const parts = rel.split("/");
+  if (parts.some((p) => p === ".tools" || p === ".git")) return true;
+  const base = path.basename(rel).toLowerCase();
+  if (SENSITIVE_NAMES.has(base)) return true;
+  if (base.startsWith("config.json.") || base.startsWith("credentials.json.") || base.startsWith("panel-token.txt.")) return true;
+  if (SENSITIVE_EXT.some((ext) => base.endsWith(ext))) return true;
+  return false;
+}
+
+function listWorktreeFiles() {
+  // 开发树没有 .git：退回目录遍历，但只用于本机构建；已知凭据/运行态仍按 isSensitive 排除。
+  const out = [];
+  const walk = (dir, relBase) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const rel = relBase ? relBase + "/" + entry.name : entry.name;
+      if (entry.isDirectory()) {
+        if (SKIP_DIRS.has(entry.name) || isSensitive(rel)) continue;
+        walk(path.join(dir, entry.name), rel);
+      } else if (entry.isFile()) {
+        if (SKIP_FILES.has(entry.name) || isSensitive(rel)) continue;
+        if (path.extname(rel).toLowerCase() === ".exe") continue;
+        out.push(rel);
+      }
     }
   };
-  walk(ROOT, dest);
+  walk(ROOT, "");
+  return out;
+}
+
+function listReleaseFiles() {
+  if (!fs.existsSync(path.join(ROOT, ".git"))) return listWorktreeFiles();
+  const listed = spawnSync("git", ["ls-files", "-z"], {
+    cwd: ROOT,
+    encoding: "buffer",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (listed.status !== 0) {
+    fail("git ls-files 失败：" + String(listed.stderr || "").slice(0, 2000));
+  }
+  return listed.stdout.toString("utf8").split("\0").filter(Boolean);
+}
+
+function stageTree(dest) {
+  // 发布树只收 git 跟踪的文件：工作区里被 .gitignore 的 .tools、panel-token.txt、
+  // 本机 state、日志和临时文件都不在发布物里。发布树必须干净（git status 无输出）。
+  const entries = listReleaseFiles();
+  let files = 0;
+  let bytes = 0;
+  for (const rel of entries) {
+    const parts = rel.split("/");
+    if (parts.some((p) => SKIP_DIRS.has(p))) continue;
+    const base = path.basename(rel);
+    if (SKIP_FILES.has(base)) continue;
+    if (isSensitive(rel)) continue;
+    if (path.extname(rel).toLowerCase() === ".exe") continue;
+    const from = path.join(ROOT, rel);
+    const to = path.join(dest, rel);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(from, to);
+    files++;
+    bytes += fs.statSync(to).size;
+  }
   return { files, bytes };
 }
 
