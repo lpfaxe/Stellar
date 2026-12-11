@@ -1,6 +1,6 @@
 {
   "name": "stellar",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "private": true,
   "description": "Stellar —— QQ × B站合体插件：统一设置窗口、双向脱敏记忆、鱼群保护、可扩展的平台接入层（贴吧预留）与插件接口。",
   "type": "module",
@@ -45,7 +45,7 @@
         "./presets/qq-chat.patch.yml",
         "./presets/qq-chat-v2.patch.yml",
         "./presets/bili-slim.patch.yml",
-    "./presets/town-act.patch.yml"
+        "./presets/town-act.patch.yml"
       ]
     },
     "client": {
