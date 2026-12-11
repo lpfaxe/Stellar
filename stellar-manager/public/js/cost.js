@@ -95,7 +95,12 @@ function renderCost(c) {
       var av = document.createElement('span');
       av.className = 'peer-avatar';
       av.textContent = (p.name || '?').slice(0, 1);
-      if (p.avatar) { av.style.backgroundImage = 'url(' + p.avatar + ')'; av.textContent = ''; }
+      // 先显示名字首字；图真的加载成功再换成头像（服务端已是同源 /api/avatar，失败也不至于留空圆）。
+      if (p.avatar) {
+        var probe = new Image();
+        probe.onload = function () { av.style.backgroundImage = 'url("' + p.avatar + '")'; av.textContent = ''; };
+        probe.src = p.avatar;
+      }
       row.appendChild(av);
       var main = document.createElement('div');
       main.className = 'peer-main';

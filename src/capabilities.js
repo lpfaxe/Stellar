@@ -15,6 +15,14 @@ export const CAPABILITY_DEFS = [
     effect: '关掉后不再到点叫醒，已经记下的待办会保留。',
   },
   {
+    id: 'customTasks',
+    group: '聊天助手',
+    name: '自定义任务',
+    path: 'capabilities.customTasks',
+    desc: '你给她排的「每天 / 每周几 / 一次性」任务，到点叫醒她去做。',
+    effect: '关掉后不再叫醒她做这些任务；任务本身保留，重新打开会按时间补叫。',
+  },
+  {
     id: 'askOwner',
     group: '聊天助手',
     name: '替人问主人',
@@ -79,6 +87,15 @@ export const CAPABILITY_DEFS = [
     effect: '关掉后自动评论、回复、搭话全部暂停（手动评论不受影响）。',
   },
   {
+    id: 'biliCommentWrite',
+    group: 'B站 · 互动',
+    name: '发评论 / 回复（总闸）',
+    path: 'interact.commentWrite',
+    defaultEnabled: false,
+    desc: '她自己的 B 站号在视频下发评论、回楼中楼（含“分享到评论区”）。默认关闭。',
+    effect: '关掉后 stellar_bili_comment 与 bili.mjs comment 一律拒绝（含 dry 预览）；看评论、发动态、点赞、私信都不受影响。',
+  },
+  {
     id: 'biliShare',
     group: 'B站 · 互动',
     name: '视频分享',
@@ -108,7 +125,7 @@ export const CAPABILITY_DEFS = [
     name: '每日三连',
     path: 'triple.enabled',
     desc: '每天挑当天评分最高的那条视频，点赞 + 投一枚币 + 收藏，一天只做这一个。',
-    effect: '关掉后不再自动三连；想补做就手动跑 node bili.mjs triple --go。',
+    effect: '关掉后不再自动三连，手动跑 node bili.mjs triple --go 也会被拒绝（--dry 预览仍可用）。',
   },
   {
     id: 'biliVlog',
@@ -153,7 +170,7 @@ export function capabilityEnabled(id) {
   if (!def) return true
   let value
   try { value = getPath(config(), def.path) } catch { value = undefined }
-  if (value === undefined || value === null) return true
+  if (value === undefined || value === null) return def.defaultEnabled !== false
   return value !== false
 }
 

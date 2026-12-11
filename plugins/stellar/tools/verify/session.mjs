@@ -2,6 +2,7 @@
 import { accountBili, biliState, biliStateDir } from '../lib/state-paths.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
+import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
 
 const credPath = accountBili('credentials.json')
 if (!fs.existsSync(credPath)) {
@@ -9,7 +10,7 @@ if (!fs.existsSync(credPath)) {
   console.error('内容应为 {"sessdata":"…","bili_jct":"…","buvid3":"…"}（见 README「凭据」一节）')
   process.exit(3)
 }
-const cred = JSON.parse(fs.readFileSync(credPath, 'utf8'))
+const cred = readCredentialsStrict(credPath)
 const missing = ['sessdata', 'bili_jct', 'buvid3'].filter((k) => !cred[k] || String(cred[k]).trim() === '')
 if (missing.length) {
   console.error(`凭据文件里这些项是空的: ${missing.join(', ')}`)

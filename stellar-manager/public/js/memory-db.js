@@ -57,8 +57,13 @@ function mdbJobName(name) {
 function mdbJobTone(state) {
   if (state === 'failed') return ' bad';
   if (state === 'done') return ' ok';
+  if (state === 'deferred') return ' warn';
   return '';
 }
+
+/** 状态中文化：原来直接把 'failed'/'deferred' 原文塞给用户看。 */
+var MEMDB_STATE_NAMES = { done: '已完成', failed: '失败', deferred: '等做梦', pending: '排队中', idle: '待跑', queued: '已排队' };
+function mdbStateName(s) { return MEMDB_STATE_NAMES[s] || (s || '—'); }
 
 function mdbRenderMeta(d) {
   var box = el('mdbMeta');
@@ -69,10 +74,18 @@ function mdbRenderMeta(d) {
     return;
   }
   var jobs = (d.jobs || []).map(function (j) {
+    // deferred 不是失败：它表示「这轮先不清理，等做梦补齐超过 7 天的原文」，用黄字说人话。
+    var note = '';
+    if (j.state === 'deferred') {
+      var dn = (j.stats && j.stats.deferredNote) || '等做梦补齐原文，这轮先不清理';
+      note = '<span class="msg warn">' + mdbEsc(String(dn).slice(0, 80)) + '</span>';
+    } else if (j.lastError) {
+      note = '<span class="msg bad">' + mdbEsc(String(j.lastError).slice(0, 80)) + '</span>';
+    }
     return '<div class="memdb-job"><span class="memdb-state' + mdbJobTone(j.state) + '"></span>' +
       '<b>' + mdbEsc(mdbJobName(j.name)) + '</b>' +
-      '<span class="muted small">' + mdbEsc(j.state || '') + ' · ' + mdbClock(j.lastRunAt) + '</span>' +
-      (j.lastError ? '<span class="msg bad">' + mdbEsc(String(j.lastError).slice(0, 80)) + '</span>' : '') + '</div>';
+      '<span class="muted small">' + mdbEsc(mdbStateName(j.state)) + ' · ' + mdbClock(j.lastRunAt) + '</span>' +
+      note + '</div>';
   }).join('');
   var queued = (d.queued || []).map(function (q) {
     var label = q.job === 'profile' ? '侧写生成' : (q.job === 'dream' ? '做梦' : '前天复核');
@@ -85,11 +98,12 @@ function mdbRenderMeta(d) {
   if (dream) {
     var dl = dream.last;
     var bits = [];
-    bits.push('最近三天还有 ' + (dream.backlog || 0) + ' 条原文等着做梦');
-    if ((dream.undreamed || 0) > (dream.backlog || 0)) bits.push('更早的未整理 ' + (dream.undreamed || 0) + ' 条');
+    bits.push('还有 ' + (dream.backlog || 0) + ' 条原文等着做梦');
+    if (dream.atRisk) bits.push('其中 ' + dream.atRisk + ' 条超过 7 天，再不做梦会被兜底删掉');
     if (dl) {
-      bits.push('上次 ' + mdbClock(dl.lastRunAt) + ' · ' + (dl.state || '—'));
+      bits.push('上次 ' + mdbClock(dl.lastRunAt) + ' · ' + mdbStateName(dl.state));
       if (dl.stats && dl.stats.topics) bits.push('整理 ' + dl.stats.topics + ' 个话题 / ' + (dl.stats.pages || 0) + ' 页');
+      if (dl.stats && dl.stats.unprocessed > 0) bits.push('漏答 ' + dl.stats.unprocessed + ' 个，下轮再送');
     } else {
       bits.push('还没跑过');
     }

@@ -4,6 +4,7 @@
 import { accountBili, biliState, biliStateDir } from '../lib/state-paths.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
+import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
 
 const argv = process.argv.slice(2)
 const args = new Map()
@@ -19,7 +20,7 @@ const isGo = args.has('go')
 if (!oid || !rpid) { console.error('需要 --oid <aid> --rpid <rpid>'); process.exit(2) }
 if (isDry === isGo) { console.error('必须且只能给一个 --dry 或 --go'); process.exit(2) }
 
-const cred = JSON.parse(fs.readFileSync(accountBili('credentials.json'), 'utf8'))
+const cred = readCredentialsStrict(accountBili('credentials.json'))
 const cookie = `SESSDATA=${cred.sessdata}; bili_jct=${cred.bili_jct}; buvid3=${cred.buvid3}`
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 

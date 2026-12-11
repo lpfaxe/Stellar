@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { PANEL_ROOT } from './paths.js'
+import { pipeFile } from './pipe-file.js'
 
 const PUBLIC_DIR = path.join(PANEL_ROOT, 'public')
 
@@ -60,6 +61,6 @@ export function servePublic(res, pathname, reqArg = null) {
     } catch {}
   }
   res.writeHead(200, { 'content-type': mime, 'content-length': String(st.size), etag, 'cache-control': 'no-cache' })
-  fs.createReadStream(file).pipe(res)
+  pipeFile(res, file)
   return true
 }

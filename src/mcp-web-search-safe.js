@@ -4,10 +4,10 @@
 // - 只暴露只读工具 `web_search` 与 `web_fetch`：查网络用语/梗/黑话、抓取网页正文。
 // - 不暴露任何本地文件、命令执行、写操作。
 // - 查询词做基础清洗：去 CQ 码、控制字符、超长截断。
-// - 搜索：**优先走 AnySearch**（src/web-search.js 的 anysearchSearch：一次 POST
-//   https://api.anysearch.com/v1/search，没有 `ANYSEARCH_API_KEY` 时用它自己的匿名额度），
-//   不可用时回退 DeepSeek 联网搜索（同一端点/模型/服务端 web_search 工具，
-//   凭据取 config/env/DSH 的 .credentials.yaml），再不行才回退 Bing（RSS 优先）。
+// - 搜索：**优先走 DeepSeek 直连搜索接口**（src/web-search.js 的 deepseekApiSearch：一次
+//   POST https://api.deepseek.com/v1/tools/search，凭据取 config/env/DSH 的 .credentials.yaml），
+//   它不可用时回退 AnySearch（一次 POST https://api.anysearch.com/v1/search，没有
+//   `ANYSEARCH_API_KEY` 时走它自己的匿名额度），再回退 DeepSeek 模型轮次，最后回退 Bing（RSS 优先）。
 // - `web_fetch` 仅允许 http/https：
 //   - 禁止 URL 内嵌凭据；
 //   - 禁止 localhost / .local / 私有 IP / 环回 / 链路本地 / CGNAT 等内网地址；
@@ -55,7 +55,7 @@ const server = new McpServer({ name: 'web-search-safe', version: '0.2.0-r4' });
 
 server.tool(
   'web_search',
-  '只读联网搜索：优先走 AnySearch（宿主同一路），不可用时自动回退 DeepSeek 联网搜索、最后回退 Bing。返回标题/URL/摘要，不执行任何本地操作。适合查网络用语、梗、事实性问题和热点。',
+  '只读联网搜索：优先走 DeepSeek 搜索接口（最快、摘要最全），不可用时自动回退 AnySearch、DeepSeek 模型轮次，最后回退 Bing。返回标题/URL/摘要，不执行任何本地操作。适合查网络用语、梗、事实性问题和热点。',
   { query: z.string().describe('要搜索确认的网络用语/黑话/梗/事实性问题') },
   async ({ query }) => {
     const clean = sanitizeQuery(query);

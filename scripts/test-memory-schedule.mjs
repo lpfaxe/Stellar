@@ -76,3 +76,23 @@ test('scheduleOf 拒绝越界值（hour 24 / minute 99 都要回到兜底）', (
   assert.equal(s.profile.hour, 7);
   assert.equal(s.profile.minute, 0);
 });
+
+test('今天已经复核过就不再跑（jobState 是数据库原始行：day_key 不是 dayKey）', () => {
+  const now = at('2026-11-14T10:00:00');
+  db.saveJobState('window', { dayKey: '2026-11-14', cursor: '2026-11-11', state: 'done', lastRunAt: now - 3600000, lastError: '' });
+  const r = worker.windowDue({ now });
+  assert.equal(r.due, false, '2026-12-09 修：st.dayKey 永远 undefined，导致复核每 10 分钟重跑一次');
+  assert.equal(r.reason, 'done-today');
+  assert.equal(r.targetDay, '2026-11-11');
+});
+
+test('deferred 当天不再重跑；做梦之后补跑一次清理', () => {
+  const now = at('2026-11-15T08:00:00');
+  db.saveJobState('window', { dayKey: '2026-11-15', cursor: '2026-11-12', state: 'deferred', lastRunAt: now - 3600000, lastError: '' });
+  db.saveJobState('dream', { dayKey: '2026-11-15', state: 'failed', lastRunAt: now - 7200000, lastError: 'x' });
+  assert.equal(worker.windowDue({ now }).reason, 'deferred-today');
+  db.saveJobState('dream', { dayKey: '2026-11-15', state: 'done', lastRunAt: now - 600000, lastError: '' });
+  const r = worker.windowDue({ now });
+  assert.equal(r.due, true);
+  assert.equal(r.reason, 'retry-after-dream');
+});

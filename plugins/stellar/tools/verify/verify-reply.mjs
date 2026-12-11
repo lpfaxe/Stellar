@@ -7,6 +7,7 @@
 import { accountBili, biliState, biliStateDir } from '../lib/state-paths.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
+import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
 
 const [type, oid, root, rpid, refererArg] = process.argv.slice(2)
 if (!type || !oid || !root || !rpid) {
@@ -14,7 +15,7 @@ if (!type || !oid || !root || !rpid) {
   process.exit(2)
 }
 const referer = refererArg && refererArg !== '' ? refererArg : 'https://www.bilibili.com/'
-const cred = JSON.parse(fs.readFileSync(accountBili('credentials.json'), 'utf8'))
+const cred = readCredentialsStrict(accountBili('credentials.json'))
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const anon = { 'user-agent': UA, referer }
 const auth = { ...anon, cookie: `SESSDATA=${cred.sessdata}; bili_jct=${cred.bili_jct}; buvid3=${cred.buvid3}` }

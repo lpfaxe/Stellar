@@ -21,14 +21,23 @@ function stateDirOf(dir) {
   return dir || path.join(SURF, 'state')
 }
 
+/** 版本文件的查找顺序：和插件侧 plugins/stellar/lib/updates.js 的 readInstalledVersion 一致。 */
+const VERSION_FILES = ['package.json', 'version.json', '.installed-meta.json']
+
 export function readCurrentVersion(repoRoot) {
-  const file = path.join(repoRoot || REPO, 'package.json')
-  try {
-    const pkg = JSON.parse(fs.readFileSync(file, 'utf8'))
-    return { version: String(pkg.version || ''), name: String(pkg.name || '') }
-  } catch {
-    return { version: '', name: '' }
+  const root = repoRoot || REPO
+  // 2026-12-10：原来只读 package.json，缺文件就显示「—」。语音包/构建产物没有 package.json，
+  // 只认 package.json 会把已装版本报成空；按插件同一套顺序退，才和「更新到 vX」的说法对上。
+  for (const name of VERSION_FILES) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(path.join(root, name), 'utf8'))
+      const version = String((raw && raw.version) || '').trim().replace(/^v/i, '')
+      if (version) return { version, name: String((raw && raw.name) || ''), source: name }
+    } catch {
+      // 读不到或不是 JSON：继续看下一个来源
+    }
   }
+  return { version: '', name: '', source: '' }
 }
 
 /** 语义化版本比较：v 前缀、数字段、预发布后缀都容忍；返回 -1/0/1。 */

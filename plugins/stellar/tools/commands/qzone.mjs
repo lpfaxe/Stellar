@@ -38,6 +38,7 @@ import { fileURLToPath } from 'node:url'
 import { ffmpegPath } from '../lib/ffmpeg.mjs'
 import { checkPrivacy, privacyRejectText } from '../lib/privacy-guard.mjs'
 import { assertOutboundIdentitySafe } from '../lib/outbound-guard.mjs'
+import { assertCapability } from '../lib/gate.mjs'
 import { feedCardText, mediaImageUrls, qzoneIdsFromUrl } from '../../../../src/qq-card.js'
 // 说说配图的来源分级（封面 6 : 相册 4 : 兜底 1）只认 material-kit 这一处，别在这边再写一遍路径判定
 import { albumRootFor, classifyImageSource } from '../lib/material-kit.mjs'
@@ -614,6 +615,7 @@ async function react(kind) {
   console.log(`=== ${kind === 'like' ? '点赞' : '取消赞'} ===`)
   console.log(`  说说: ${tid}${uin !== undefined ? ` (空间主人 ${uin}）` : ' (自己空间)'}`)
   if (isDry) { console.log('\n[dry] 将要调用的请求：'); console.log(JSON.stringify({ action, body }, null, 2)); return }
+  assertCapability('qzoneReact', { action: kind === 'like' ? '空间点赞' : '取消空间赞' })
   await call(action, body)
   logWrite({ kind, tid, uin: uin !== undefined ? Number(uin) : undefined })
   console.log(`\n✓ 已${kind === 'like' ? '点赞' : '取消赞'} ${tid}`)
@@ -659,6 +661,7 @@ async function comment() {
   if (cid !== undefined) console.log(`  回复评论: #${cid}（uin=${cuin}）${ruin !== undefined ? ` → ${rname}(${ruin}）` : ''}`)
   console.log(`  内容: ${oneLine(text, 120)}`)
   if (isDry) { console.log('\n[dry] 将要发送的请求：'); console.log(JSON.stringify(body, null, 2)); return }
+  assertCapability('qzoneReact', { action: '空间评论' })
   const data = await call('comment_qzone', body)
   logWrite({ kind: 'comment', tid, cid: data?.comment_id, parent: data?.parent_comment_id, text: text.slice(0, 200) })
   console.log(`\n✓ 已评论 ${tid}，评论 id=${data?.comment_id ?? '?'}${data?.parent_comment_id ? ` (楼中楼，父 #${data.parent_comment_id}）` : ''}`)
@@ -1036,6 +1039,7 @@ async function publicReact(kind) {
     console.log('\n[dry] 将要调用：set_qzone_public_like ' + JSON.stringify({ feed_id: id, enable: like }))
     return
   }
+  assertCapability('qzoneReact', { action: like ? '公开动态点赞' : '取消公开动态赞' })
   await call('set_qzone_public_like', { feed, enable: like })
   logWrite({ kind: like ? 'public-like' : 'public-unlike', feedId: id, nick })
   markPublicRow(id, like ? { liked: true, likeAt: new Date().toISOString() } : { liked: false, likeAt: '' })
@@ -1071,6 +1075,7 @@ async function publicComment() {
     console.log('\n[dry] 将要调用：comment_qzone_public_feed ' + JSON.stringify({ feed_id: id, content: text }))
     return
   }
+  assertCapability('qzoneReact', { action: '公开动态评论' })
   await call('comment_qzone_public_feed', { feed, content: text })
   logWrite({ kind: 'public-comment', feedId: id, nick, text: text.slice(0, 200) })
   markPublicRow(id, { commentText: text.slice(0, 200), commentAt: new Date().toISOString() })
@@ -1135,6 +1140,7 @@ async function publicBatch() {
     console.log('\n[dry] 上面这些都会真做；满意就把 --dry 换成 --go 再跑这一条。')
     return
   }
+  assertCapability('qzoneReact', { action: '公开动态批量点赞/评论' })
   const failed = []
   for (const p of todo) {
     try {
@@ -1400,7 +1406,7 @@ async function main() {
     const text = args.get('text')
     if (!text || typeof text !== 'string' || !text.trim()) { console.error('需要 --text "说说正文"'); process.exit(2) }
     needGo()
-    if (qz.enabled === false) { console.error('qzone.enabled=false（config.json），不发说说'); process.exit(4) }
+    assertCapability('qzonePost', { action: '发说说' })
     if (!RIGHTS.has(right)) { console.error(`ugc_right 只能是 1/4/16/64/128，收到 ${right}`); process.exit(2) }
     if ((right === 16 || right === 128) && targets.length === 0) {
       console.error(`ugc_right=${right} 必须带 --targets <QQ号,QQ号>`)

@@ -181,6 +181,8 @@ assert(near(c.cost, (1 + 4) * 2 + (1 + 4)), `峰谷分时计价：高峰轮 ¥10
 assert(near(c.byTier.peak, 10) && near(c.byTier.off, 5), '高峰期/空闲期花费分开统计');
 
 // ── 9. 半行容错 ─────────────────────────────────────────────────────────
+// 落盘现在是 200ms 合并写：先从队列刷盘，再由外部追加半行（模拟别的进程写坏）。
+ledger.flush();
 fs.appendFileSync(ledgerFile, '{"k":"turn","sid":"s1","turn":9,"ste', 'utf8');
 ledger = createTokenLedger({ file: ledgerFile, priceTable: DEFAULT_PRICE_TABLE, resolveKey: () => 'group:100' });
 assert(ledger.stats().droppedLines === 1, '进程中断留下的半行被跳过而不是让账本读不出来');

@@ -6,17 +6,18 @@
  * 解析，而不是写死层级。探针必须同时看到 config.json 和 src/bridge.js。
  */
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findNodeExe } from '../../../src/node-path.js';
+import { HOME as CENTRAL_HOME, DSH_HOME as CENTRAL_DSH_HOME, STELLAR_DIR as CENTRAL_STELLAR_DIR } from '../../../src/dsh-paths.js';
 
 export { findNodeExe };
 
 export const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const HOME = process.env.USERPROFILE || os.homedir();
-export const DSH_HOME = process.env.DSH_HOME || path.join(HOME, '.dsh');
-export const STATE_DIR = path.join(DSH_HOME, 'stellar');
+// 2026-12-10 S2-3：统一走 src/dsh-paths.js（HOME 解析失败会抛错，不再落到 CWD）。
+export const HOME = CENTRAL_HOME;
+export const DSH_HOME = CENTRAL_DSH_HOME;
+export const STATE_DIR = CENTRAL_STELLAR_DIR;
 export const BACKUP_DIR = path.join(STATE_DIR, 'backups');
 export const MEMORY_DIR = path.join(STATE_DIR, 'memory');
 export const AUDIT_LOG = path.join(STATE_DIR, 'audit.jsonl');

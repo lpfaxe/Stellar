@@ -250,6 +250,52 @@ export function expandFollowupQuery(query = '', recentUserTexts = []) {
   return ctxExtra ? `${qText} ${ctxExtra}`.trim() : qText;
 }
 
+/**
+ * 人格锚点（2026-12-10）：全局一份，固定前缀里的「我是谁」。
+ * 和侧写/事实不同，它不按 owner 分——锚点描述的是她这个人，换个人说话也不该断档。
+ */
+const anchorRecord = { ready: false, text: '', rows: [], at: 0, error: '' };
+let anchorInflight = null;
+const ANCHOR_TTL_MS = 5 * 60 * 1000;
+
+export function warmAnchors(opts = {}) {
+  if (anchorRecord.ready && Date.now() - anchorRecord.at < ANCHOR_TTL_MS) return Promise.resolve(anchorRecord);
+  if (anchorInflight) return anchorInflight;
+  const task = load()
+    .then((mod) => {
+      const rows = typeof mod.listAnchors === 'function' ? mod.listAnchors({ limit: 24 }) : [];
+      const text = typeof mod.formatAnchorsForModel === 'function'
+        ? mod.formatAnchorsForModel(rows, { maxChars: Math.max(160, Math.min(800, Number(opts.maxChars) || 500)) })
+        : '';
+      anchorRecord.ready = true;
+      anchorRecord.rows = rows;
+      anchorRecord.text = String(text || '');
+      anchorRecord.at = Date.now();
+      anchorRecord.error = '';
+      return anchorRecord;
+    })
+    .catch((error) => {
+      noteError(error, opts.log);
+      // 失败保留上一份好结果：锚点是固定前缀，突然消失会让她「忘了自己是谁」。
+      anchorRecord.error = String(error?.message ?? error);
+      anchorRecord.at = Date.now();
+      return anchorRecord;
+    })
+    .finally(() => { anchorInflight = null; });
+  anchorInflight = task;
+  return task;
+}
+
+export function anchorSnapshot() {
+  return anchorRecord.ready ? anchorRecord : null;
+}
+
+/** 同步取渲染好的锚点块（没预热到就是空串，不阻塞唤醒）。 */
+export function anchorBlock(opts = {}) {
+  if (!anchorRecord.ready && !anchorInflight) { warmAnchors(opts).catch(() => {}); }
+  return String(anchorRecord.text || '');
+}
+
 /** 按当前对话 query 动态置顶命中的硬事实，避免事实条数多后被 maxChars 截掉最相关那一条。 */
 export function factBlockForQuery(ownerId, audience = 'owner', query = '', opts = {}) {
   const rec = factRecords.get(factKeyOf(ownerId, audience));
@@ -301,6 +347,8 @@ export function quickRecallBlock(ownerId, query = '', opts = {}) {
     });
     const picked = (Array.isArray(hits) ? hits : [])
       .filter((r) => (r.ref_type === 'topic' || r.ref_type === 'page') && (Number(r.score) || 0) >= 1.8)
+      // 写入侧定为「只留档」的话题不进快召回（显式按关键词查仍能命中，见 memory-db.search）。
+      .filter((x) => x.ref_type !== 'topic' || typeof loadedMod.isRetrievable !== 'function' || loadedMod.isRetrievable('topic', x.ref_id))
       .slice(0, Math.max(1, Math.min(2, Number(opts.limit) || 2)));
     if (!picked.length) return '';
     const items = picked.map((r) => {

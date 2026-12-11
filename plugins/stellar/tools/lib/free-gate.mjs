@@ -26,7 +26,10 @@ import { biliState } from './state-paths.mjs'
 const HOME = process.env.USERPROFILE || process.env.HOME || '.'
 // 尊重 DSH_HOME（测试/多实例）；避免把临时账本写到真实 ~/.dsh。
 const DSH_HOME = process.env.DSH_HOME || path.join(HOME, '.dsh')
-const FILE = biliState('quota.json')
+// 2026-12-10 S2-4：角色账本路径必须**调用时**解析。
+// 旧代码在 import 时就把 biliState('quota.json') 定死，长驻的 MCP/桥接进程切角色后
+// 仍读写旧角色的账本，额度会串账（S2-4）。
+function quotaFile() { return biliState('quota.json') }
 
 /** @deprecated 运行期请用 `freeLimits(config())`；保留默认值给旧调用/文档。 */
 export const FREE_LIMITS = DEFAULT_LIMITS
@@ -36,7 +39,7 @@ const dayOf = (at) => new Date(at).toLocaleDateString('sv-SE')
 const today = () => new Date().toLocaleDateString('sv-SE')
 
 function loadLog() {
-  try { return JSON.parse(fs.readFileSync(FILE, 'utf8')).log ?? [] } catch { return [] }
+  try { return JSON.parse(fs.readFileSync(quotaFile(), 'utf8')).log ?? [] } catch { return [] }
 }
 
 const isAutoComment = (x) => x?.type === 'comment' && x?.auto && !x?.share

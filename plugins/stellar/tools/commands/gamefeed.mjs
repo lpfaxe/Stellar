@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { GAMES, currentGame, queriesFor } from '../lib/games.mjs'
+import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
 
 const argv = process.argv.slice(2)
 const opt = {}
@@ -54,7 +55,7 @@ const AI_RE = /(^|[^a-z])(ai|a\.i\.)([^a-z]|$)|AI(绘画|动画|视频|配音|�
 if (opt.next) { console.log(GAME || ''); process.exit(0) }
 
 const HOME = process.env.USERPROFILE || process.env.HOME || '.'
-const cred = JSON.parse(fs.readFileSync(accountBili('credentials.json'), 'utf8'))
+const cred = readCredentialsStrict(accountBili('credentials.json'))
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const H = { 'user-agent': UA, referer: 'https://search.bilibili.com/', cookie: `SESSDATA=${cred.sessdata}; bili_jct=${cred.bili_jct}; buvid3=${cred.buvid3}` }
 const jget = async (u) => (await fetch(u, { headers: H })).json()

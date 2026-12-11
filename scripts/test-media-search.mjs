@@ -422,7 +422,7 @@ await test('loadSearchConfig：provider 收 anysearch，旧字段不受影响', 
 
     fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ webSearch: {} }));
     const fallback = loadSearchConfig(dir);
-    assert.equal(fallback.provider, 'auto', '未配置时仍是 auto（auto 内部 first=anysearch）');
+    assert.equal(fallback.provider, 'auto', '未配置时仍是 auto（auto 内部 first=deepseek-api）');
     assert.equal(fallback.anysearchApiKeyEnv, 'ANYSEARCH_API_KEY');
     assert.equal(fallback.anysearchBaseURL, '');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -492,12 +492,16 @@ await test('anysearchSearch：端点必须 https；坏端点不会被当成搜�
   assert.match(String(privateHost?.message), /内网|本机|禁止/, '不允许把请求打到本机/内网');
 });
 
-await test('接线：auto 的第一位是 anysearch，MCP 描述也这么说', async () => {
+await test('接线：auto 的第一位是 DeepSeek 搜索接口，MCP 描述也这么说', async () => {
   const source = fs.readFileSync(path.join(ROOT, 'src', 'web-search.js'), 'utf8');
-  assert.match(source, /wanted === 'auto' \? \['anysearch', 'deepseek-api', 'deepseek', 'bing'\]/, 'auto 的顺序必须是 AnySearch 优先');
+  // 2026-12-10：10 道实测题里 DeepSeek 直连搜索接口 5/5、平均 0.44s，AnySearch 同题 2/5、1.5s，
+  // 所以 auto 的第一位换成 deepseek-api；AnySearch 退到第二兜底。
+  // 这个断言钉住顺序：谁把 anysearch 挪回第一位，测试立刻红。
+  assert.match(source, /wanted === 'auto' \? \['deepseek-api', 'anysearch', 'deepseek', 'bing'\]/, 'auto 的顺序必须是 DeepSeek 搜索接口优先');
   const mcp = fs.readFileSync(path.join(ROOT, 'src', 'mcp-web-search-safe.js'), 'utf8');
-  assert.match(mcp, /优先走 AnySearch/, 'MCP 工具描述必须告诉模型优先 AnySearch');
-  assert.ok(!/优先使用与 DSH 相同的 DeepSeek 联网搜索/.test(mcp), '旧描述（DeepSeek 优先）必须清掉');
+  assert.match(mcp, /优先走 DeepSeek 直连搜索接口/, 'MCP 工具描述必须告诉模型优先 DeepSeek 搜索接口');
+  assert.ok(!/优先走 AnySearch/.test(mcp), '旧描述（AnySearch 优先）必须清掉');
+  assert.ok(!/优先使用与 DSH 相同的 DeepSeek 联网搜索/.test(mcp), '更旧的描述也必须清掉');
 });
 
 if (failures) {

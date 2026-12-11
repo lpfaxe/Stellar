@@ -59,12 +59,13 @@ const IMAGES = Math.max(0, Math.min(6, Number(opt.images ?? 0) || 0))
 }
 
 let cred = null
-try { cred = JSON.parse(fs.readFileSync(accountBili('credentials.json'), 'utf8')) } catch { cred = null }
+try { cred = readCredentialsStrict(accountBili('credentials.json')) } catch { cred = null }
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const cookie = cred ? `SESSDATA=${cred.sessdata}; bili_jct=${cred.bili_jct}; buvid3=${cred.buvid3}` : ''
 const BV_RE = /BV[0-9A-Za-z]{10}/
 
 import { assertPublicHttpUrl } from '../../../../src/file-read-guard.js'
+import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
 
 function isAllowedBiliHost(rawUrl) {
   try {

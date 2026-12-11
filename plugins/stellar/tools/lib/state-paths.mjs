@@ -8,12 +8,13 @@
  * 中途切换角色不会把旧角色的行为记到新角色账上。
  */
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
+import { HOME as CENTRAL_HOME, DSH_HOME as CENTRAL_DSH_HOME, STELLAR_DIR as CENTRAL_STELLAR_DIR } from '../../../../src/dsh-paths.js'
 
-export const HOME = process.env.USERPROFILE || process.env.HOME || '.'
-export const DSH_HOME = process.env.DSH_HOME || path.join(HOME, '.dsh')
-export const STELLAR_DIR = path.join(DSH_HOME, 'stellar')
+// 2026-12-10 S2-3：统一走 src/dsh-paths.js；这里保留旧导出名，调用方不用改。
+export const HOME = CENTRAL_HOME
+export const DSH_HOME = CENTRAL_DSH_HOME
+export const STELLAR_DIR = CENTRAL_STELLAR_DIR
 export const ACCOUNT_BILI_DIR = path.join(STELLAR_DIR, 'bili')
 export const CHARACTERS_DIR = path.join(STELLAR_DIR, 'characters')
 export const CURRENT_FILE = path.join(CHARACTERS_DIR, 'current.json')

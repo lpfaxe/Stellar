@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { handleSocialV2Routes } from '../src/bridge/routes/social-v2.js';
 import { bridgeHarness } from './audit-bridge-harness.mjs';
@@ -75,8 +76,47 @@ try {
   assert.equal(badSendData.ok, false);
   assert.match(String(badSendData.error || ''), /key/);
 
-  console.log('✅ test-bridge-social-v2-routes 通过（契约 + HTTP 派发 + 失败路径）');
 } finally {
   await new Promise((resolve) => server.close(resolve));
   await h.close();
 }
+
+// 4) 发图配文必须能过「会话令牌」闸：拆分到 social-v2.js 后漏注入 KNOWN_AGENT_TOKENS
+//    会直接 ReferenceError（2026-12-10 她发思维导图全部失败的真实原因）。
+{
+  const h2 = await bridgeHarness({ config: { consoleToken: 'fixture-console-token' } });
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+k3ioAAAAASUVORK5CYII=', 'base64');
+  const pngPath = path.join(os.tmpdir(), 'stellar-fixture-send-image-' + process.pid + '.png');
+  fs.writeFileSync(pngPath, png);
+  h2.setMode('reserved2');
+  const st = h2.getSocialV2State('group:456');
+  const s2 = h2.startConsoleServer();
+  await new Promise((resolve) => s2.once('listening', resolve));
+  const base2 = 'http://127.0.0.1:' + s2.address().port;
+  const agentHeaders = { 'x-agent-token': st.agentToken, 'x-console-token': 'fixture-console-token', 'content-type': 'application/json' };
+  try {
+    const okRes = await fetch(base2 + '/api/socialV2/send-image', {
+      method: 'POST', headers: agentHeaders,
+      body: JSON.stringify({ key: 'group:456', imagePath: pngPath, caption: '思维导图通道自测' }),
+    });
+    const okData = await okRes.json();
+    assert.equal(okRes.status, 200, '带配文发图应成功，实际 ' + okRes.status + ' ' + JSON.stringify(okData));
+    assert.equal(okData.ok, true, '带配文发图应返回 ok:true');
+    assert.ok(!/is not defined/.test(JSON.stringify(okData)), '不得出现作用域 ReferenceError');
+    assert.ok(h2.calls.http.some((c) => String(c.url).endsWith('/send_group_msg')), '应真的走 OneBot send_group_msg');
+
+    const blocked = await fetch(base2 + '/api/socialV2/send-image', {
+      method: 'POST', headers: agentHeaders,
+      body: JSON.stringify({ key: 'group:456', imagePath: pngPath, caption: '泄漏 ' + st.agentToken }),
+    });
+    const blockedData = await blocked.json();
+    assert.equal(blocked.status, 403, '配文含会话令牌必须 403，实际 ' + blocked.status);
+    assert.match(String(blockedData.error || ''), /会话令牌/, '403 文案要说明原因');
+    console.log('✅ send-image 配文闸通过（含令牌被拦、正常配文可发）');
+  } finally {
+    try { fs.unlinkSync(pngPath); } catch {}
+    await new Promise((resolve) => s2.close(resolve));
+    await h2.close();
+  }
+}
+console.log('✅ test-bridge-social-v2-routes 通过（契约 + HTTP 派发 + 失败路径 + 发图配文）');

@@ -10,13 +10,14 @@ import { accountBili, biliState, biliStateDir } from './state-paths.mjs'
 import { assertOutboundIdentitySafe } from './outbound-guard.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
+import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
 
 const HOME = process.env.USERPROFILE || process.env.HOME || '.'
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const REF = 'https://t.bilibili.com/'
 
 function cred() {
-  return JSON.parse(fs.readFileSync(accountBili('credentials.json'), 'utf8'))
+  return readCredentialsStrict(accountBili('credentials.json'))
 }
 function cookieOf(c) {
   return `SESSDATA=${c.sessdata}; bili_jct=${c.bili_jct}; buvid3=${c.buvid3}`

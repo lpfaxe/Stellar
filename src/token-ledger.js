@@ -141,6 +141,15 @@ export function createTokenLedger({
   let lastIngestAt = 0;
   let lastCompactedAt = 0;
   let droppedLines = 0;
+  /**
+   * 待落盘的 JSONL 行。以前每次 appendFileSync 都同步写盘，而 ingest 跑在 QQ 事件循环里；
+   * 现在先入队，200ms 合并写一次，退出/压缩前强制 flush。
+   */
+  const pendingLines = [];
+  let flushTimer = null;
+  const FLUSH_DELAY_MS = 200;
+  const FLUSH_RETRY_MS = 5000;
+  const MAX_PENDING_LINES = 5000;
 
   function keyOf(sessionId) {
     let key;
@@ -284,22 +293,57 @@ export function createTokenLedger({
   }
 
   // ── 落盘 ────────────────────────────────────────────────────────────────
-  function appendLine(record) {
+  function scheduleFlush(delay = FLUSH_DELAY_MS) {
+    if (flushTimer || !pendingLines.length) return;
+    flushTimer = setTimeout(() => {
+      flushTimer = null;
+      flush();
+    }, delay);
+    if (typeof flushTimer.unref === 'function') flushTimer.unref();
+  }
+
+  /** 把队列里的行一次性 append 掉；失败保留队列并 5 秒后重试。 */
+  function flushPending() {
+    if (!pendingLines.length) return { ok: true, written: 0 };
+    const count = pendingLines.length;
+    const chunk = pendingLines.join('');
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.appendFileSync(file, `${JSON.stringify(record)}\n`, 'utf8');
-      journalLines += 1;
-      return true;
+      fs.appendFileSync(file, chunk, 'utf8');
+      pendingLines.length = 0;
+      journalLines += count;
+      return { ok: true, written: count };
     } catch (error) {
       log('token 账本：写入失败', error?.message ?? error);
-      return false;
+      // 长时间写不进去时不能无限占内存：丢最旧的，并明确记一笔。
+      if (pendingLines.length > MAX_PENDING_LINES) {
+        const drop = pendingLines.length - MAX_PENDING_LINES;
+        pendingLines.splice(0, drop);
+        droppedLines += drop;
+        log(`token 账本：待写队列超过 ${MAX_PENDING_LINES} 行，丢弃最旧的 ${drop} 行`);
+      }
+      scheduleFlush(FLUSH_RETRY_MS);
+      return { ok: false, written: 0 };
     }
+  }
+
+  function appendLine(record) {
+    pendingLines.push(`${JSON.stringify(record)}\n`);
+    if (pendingLines.length >= MAX_PENDING_LINES) {
+      flushPending();
+      return true;
+    }
+    scheduleFlush();
+    return true;
   }
 
   /**
    * 把内存态整体重写回磁盘：顺带丢掉被覆盖的旧采样，控制文件体积。
    */
   function compact() {
+    // 压缩会整文件重写：队列里还没落盘的行必须先写进去，否则会凭空消失。
+    const flushed = flushPending();
+    if (!flushed.ok) return false;
     const out = [];
     for (const base of baselines.values()) {
       out.push({
@@ -406,9 +450,24 @@ export function createTokenLedger({
 
   function maybeCompact() {
     if (journalLines <= maxLines && samples.size <= maxLines && !evictedDirty) return;
+    const flushed = flushPending();
+    if (!flushed.ok) return;
     const dropped = evictOldestSamples();
     if (dropped > 0) log(`token 账本：逐轮明细超过 ${maxLines} 条，已淘汰最旧的 ${dropped} 条（累计总量不受影响）`);
     compact();
+  }
+
+  /** 立即把待写队列落盘（压缩、退出、测试与桥接停止前调用）。 */
+  function flush() {
+    const res = flushPending();
+    if (!res.ok) return false;
+    // flush 后行数可能才越过上限：这时补一次压缩，避免"写进去又立刻超限"。
+    if (journalLines > maxLines || samples.size > maxLines || evictedDirty) {
+      const dropped = evictOldestSamples();
+      if (dropped > 0) log(`token 账本：逐轮明细超过 ${maxLines} 条，已淘汰最旧的 ${dropped} 条（累计总量不受影响）`);
+      return compact();
+    }
+    return true;
   }
 
   // ── 摄入 ────────────────────────────────────────────────────────────────
@@ -936,6 +995,9 @@ export function createTokenLedger({
     const record = { k: 'ext', t, channel: ch, tokens: tk, cost: c, note: String(note ?? '').slice(0, 80) };
     renderExternal(record);
     appendLine(record);
+    // 外部渠道（桌宠/代办/独立脚本）上报次数很少，且常被当成「重启后还要在」的账；
+    // 这里立刻刷盘，不等 200ms 合并窗口。逐轮采样仍走合并写。
+    flush();
     return true;
   }
 
@@ -1172,6 +1234,8 @@ export function createTokenLedger({
 
   /** 清空账本（控制台手动重置）。 */
   function reset() {
+    if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+    pendingLines.length = 0;
     baselines.clear();
     samples.clear();
     samplesBySession.clear();
@@ -1198,6 +1262,8 @@ export function createTokenLedger({
   }
 
   load();
+  // 进程退出前必须把队列写掉；否则最后 200ms 的用量会丢。
+  process.once('exit', () => { try { flushPending(); } catch {} });
 
   return {
     ingestEvent,
@@ -1215,6 +1281,7 @@ export function createTokenLedger({
     stats,
     reset,
     compact,
+    flush,
     hasSession: (sid) => baselines.has(sid) || sessionSeen.has(sid),
     file
   };

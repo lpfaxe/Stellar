@@ -8,6 +8,7 @@ const {
   listApprovals,
   rejectApproval,
   stats,
+  storeHealth,
 } = await pluginImport('src/approvals.js')
 
 const STATUS_LABEL = {
@@ -49,15 +50,18 @@ export function readApprovals({ status = '', limit = 30 } = {}) {
     expireApprovals(now)
     const all = listApprovals({ status: status || undefined, now })
     const pending = all.filter((a) => a.status === 'pending')
+    const health = (() => { try { return storeHealth() } catch (e) { return { ok: false, code: 'APPROVALS_HEALTH_FAILED', error: String(e?.message || e), hint: '检查 state/approvals.json 的权限。' } } })()
     return {
       ok: true,
       stats: stats(now),
+      health,
       items: all.slice(-Math.max(1, Math.min(100, limit))).reverse().map((a) => decorate(a, now)),
       pending: pending.map((a) => decorate(a, now)),
       at: now,
     }
   } catch (e) {
-    return { ok: false, message: String(e?.message || e), items: [], pending: [], stats: {} }
+    const health = (() => { try { return storeHealth() } catch { return { ok: false } } })()
+    return { ok: false, message: String(e?.message || e), health, items: [], pending: [], stats: {} }
   }
 }
 

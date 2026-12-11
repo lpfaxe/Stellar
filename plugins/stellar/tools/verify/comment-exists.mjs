@@ -15,6 +15,7 @@
 import { accountBili, biliState, biliStateDir } from '../lib/state-paths.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
+import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
 
 const RPID = process.argv[2]
 const AID = process.argv[3]
@@ -90,7 +91,7 @@ if (foundInMain) {
   process.exit(0)
 }
 try {
-  const cred = JSON.parse(fs.readFileSync(accountBili('credentials.json'), 'utf8'))
+  const cred = readCredentialsStrict(accountBili('credentials.json'))
   const cookie = `SESSDATA=${cred.sessdata}; bili_jct=${cred.bili_jct}; buvid3=${cred.buvid3}`
   const c = await fetch(`https://api.bilibili.com/x/v2/reply/reply?type=1&oid=${AID}&root=${RPID}&pn=1&ps=20`, {
     headers: { 'user-agent': UA, referer: REF, cookie },

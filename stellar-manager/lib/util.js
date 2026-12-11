@@ -5,9 +5,7 @@ import net from 'node:net'
 import crypto from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { AUDIT_FILE, PANEL_LOG, SURF } from './paths.js'
-import { pluginImport } from './plugin-root.js'
-
-const { hardenSensitiveFile } = await pluginImport('src/state-acl.mjs')
+import { hardenSensitiveFile } from './state-acl.js'
 
 export function readJson(file, dflt) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) } catch { return dflt }
@@ -23,6 +21,54 @@ export function logLine(msg) {
  * 为什么不用固定 `.tmp`：面板和桥接可能同时写配置，固定名会互相踩（读到别人半截内容再 rename 覆盖）。
  * 为什么 fsync：Windows 上 rename 只保证目录项，不保证数据落盘；断电后可能留下 0 字节文件。
  */
+/**
+ * 跨进程写锁：和插件侧 stellar/src/state-store.js 的 withStateLock 用同一套协议
+ * （锁文件 = 目标文件 + ".write.lock"，内容是 pid-random token，只删自己的）。
+ *
+ * 为什么面板要自己实现一份：面板不能为了保存通讯录去硬依赖插件源码（P1 S2-8），
+ * 所以协议保持字节级兼容，两边仍然互斥。
+ */
+export async function withWriteLock(file, fn, { timeoutMs = 5000, staleMs = 30000, pollMs = 25 } = {}) {
+  const lock = file + '.write.lock'
+  const token = process.pid + '-' + crypto.randomBytes(6).toString('hex')
+  const deadline = Date.now() + Math.max(1, Number(timeoutMs) || 5000)
+  const stale = Math.max(1000, Number(staleMs) || 30000)
+  fs.mkdirSync(path.dirname(lock), { recursive: true })
+  for (;;) {
+    try {
+      const fd = fs.openSync(lock, 'wx', 0o600)
+      try { fs.writeFileSync(fd, token) } finally { try { fs.closeSync(fd) } catch {} }
+      break
+    } catch (error) {
+      if (!['EEXIST', 'EPERM', 'EACCES', 'EBUSY'].includes(String(error && error.code))) throw error
+      let holderOk = true
+      try {
+        const st = fs.statSync(lock)
+        if (Date.now() - st.mtimeMs > stale) {
+          try { fs.unlinkSync(lock) } catch {}
+          continue
+        }
+      } catch { holderOk = false }
+      if (!holderOk) continue
+      if (Date.now() > deadline) {
+        throw Object.assign(new Error('等待写锁超时：另一个进程正在保存这个文件'), {
+          code: 'STATE_LOCK_TIMEOUT',
+          hint: '等几秒再点保存；如果一直这样，删掉同目录的 .write.lock 后重试。'
+        })
+      }
+      await new Promise((resolve) => setTimeout(resolve, pollMs))
+    }
+  }
+  try {
+    return await fn()
+  } finally {
+    try {
+      const current = fs.readFileSync(lock, 'utf8')
+      if (current === token) fs.unlinkSync(lock)
+    } catch {}
+  }
+}
+
 export function atomicWriteJson(file, obj, opts = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const tmp = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`

@@ -243,6 +243,24 @@ test('高分推荐用强措辞，低分保留保守措辞（模型会自我审�
   assert.ok(weak.includes('真的贴合才发一张'), weak);
 });
 
+test('eager 风格：门槛 0.55 起步、措辞改成「先发这张」；normal 保持旧口径', () => {
+  // 0.58 在 eager 下已经算「对得上」，在 normal 下还只是弱匹配 —— 这个差就是
+  // 主人要求的「能用表情表达的先用表情表达」的阈值部分。
+  const mid = [{ no: 6, emotionLabel: '委屈', content: '哭着求你们别再嘲笑我的回复', score: 0.58 }];
+  const eager = buildStickerMatchHint(mid, { style: 'eager' });
+  assert.ok(eager.includes('先发这张'), eager);
+  assert.ok(eager.includes('能用表情表达的先发表情'), eager);
+  assert.ok(!eager.includes('很贴合（0.58）'), 'eager 不要求「很贴合」');
+  const normal = buildStickerMatchHint(mid, {});
+  assert.ok(normal.includes('真的贴合才发一张'), normal);
+
+  const weakEager = buildStickerMatchHint([{ no: 5, emotionLabel: '委屈', content: '抱着空碗', score: 0.4 }], { style: 'eager' });
+  assert.ok(weakEager.includes('有几分贴就先发一张'), weakEager);
+
+  const floor = buildStickerMatchHint([{ no: 3, emotionLabel: '赞同', content: '贴贴', score: 0.55 }], { style: 'eager' });
+  assert.ok(floor.includes('对得上'), '0.55 恰好进入强措辞');
+});
+
 console.log('## 编号引用');
 
 test('#03 / 3 / 03号 都解析成 3', () => {

@@ -242,9 +242,11 @@ export async function verifyStoredCredentials(target = 'owner') {
     };
   }
   let cred = null;
-  try { cred = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { cred = null; }
+  let credError = '';
+  // 凭据是 DPAPI 加密的（v1.5.0 起）→ 走统一解密；解不开要说出原因，别只说「读不出来」✗
+  try { cred = readCredentialsFile(file); } catch (error) { credError = String(error?.message ?? error).slice(0, 120); }
   if (!cred?.sessdata) {
-    return { ok: false, code: 'bili.bad-credentials', error: '凭据文件读不出来或缺少 SESSDATA', hint: '点「换号（清除旧凭据）」后重新扫码' };
+    return { ok: false, code: 'bili.bad-credentials', error: credError ? `凭据文件读不出来：${credError}` : '凭据文件缺少 SESSDATA', hint: '点「换号（清除旧凭据）」后重新扫码' };
   }
   const account = await navAccount({ SESSDATA: cred.sessdata, bili_jct: cred.bili_jct, buvid3: cred.buvid3 });
   if (account && account.networkError) {

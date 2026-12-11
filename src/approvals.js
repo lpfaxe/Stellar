@@ -64,14 +64,23 @@ function sleep(ms) {
   Atomics.wait(new Int32Array(sab), 0, 0, ms);
 }
 
-/** 跨进程互斥：锁文件超过 15 秒视为死锁，直接清理。 */
-function withLock(fn) {
+/**
+ * 跨进程互斥：锁文件超过 15 秒视为死锁，直接清理。
+ *
+ * 2026-12-10 S1-6：锁里写持有者 token，释放时只删自己那一把。
+ * 旧实现 finally 无条件 unlink：A 的锁被 B 当死锁清掉、B 重新建锁后，
+ * A 退出时会把 B 的锁删掉，C 立刻也能进来 —— 三个进程同时改 approvals.json。
+ * 现在删之前先核对内容，不是自己的锁就留一条 lock-mismatch 审计。
+ */
+export function withLock(fn) {
   ensureDir();
   const deadline = Date.now() + 4000;
+  const token = process.pid + '-' + crypto.randomBytes(6).toString('hex');
   let fd = null;
   while (Date.now() < deadline) {
     try {
       fd = fs.openSync(LOCK_FILE, 'wx');
+      fs.writeSync(fd, token);
       break;
     } catch (error) {
       if (error?.code !== 'EEXIST') throw error;
@@ -90,7 +99,12 @@ function withLock(fn) {
     return fn();
   } finally {
     try { fs.closeSync(fd); } catch {}
-    try { fs.unlinkSync(LOCK_FILE); } catch {}
+    try {
+      const holder = fs.readFileSync(LOCK_FILE, 'utf8').trim();
+      if (holder === token) fs.unlinkSync(LOCK_FILE);
+      else if (holder) audit('lock-mismatch', { expected: token, holder: holder.slice(0, 80) });
+      else if (Date.now() - fs.statSync(LOCK_FILE).mtimeMs < 2000) fs.unlinkSync(LOCK_FILE);
+    } catch {}
   }
 }
 
@@ -106,7 +120,17 @@ function readStore() {
     return { version: 1, updatedAt: Number(j.updatedAt) || 0, approvals: j.approvals };
   } catch (error) {
     if (error?.code === 'ENOENT') return emptyStore();
-    try { fs.renameSync(APPROVALS_FILE, APPROVALS_FILE + '.corrupt-' + Date.now()); } catch {}
+    // 2026-12-10 S1-6：以前这里静默改名返回空库，主人只看到「没有待批」。
+    // 现在留审计 + 控制台一行，至少知道审批记录被隔离到哪去了。
+    const backup = APPROVALS_FILE + '.corrupt-' + Date.now();
+    let renamed = false;
+    try { fs.renameSync(APPROVALS_FILE, backup); renamed = true; } catch {}
+    audit('store-corrupt', {
+      file: path.basename(APPROVALS_FILE),
+      message: String(error?.message || error).slice(0, 200),
+      backup: renamed ? path.basename(backup) : '',
+    });
+    console.error('[approvals] 审批队列文件损坏，已隔离为 ' + (renamed ? path.basename(backup) : '（改名失败）') + '：' + String(error?.message || error));
     return emptyStore();
   }
 }
@@ -126,6 +150,44 @@ function canonicalArgs(args) {
   } catch {
     return {};
   }
+}
+
+/**
+ * 2026-12-10 S2-14：审批队列文件出过什么事，面板要看得见。
+ * 坏 JSON 已在 readStore 里隔离成 .corrupt-<时间戳> 并写审计；这里把「有隔离文件」
+ * 变成结构化健康状态，控制台概览会红字提示，而不是只在日志里留一行。
+ */
+export function storeHealth() {
+  const out = {
+    ok: true, file: APPROVALS_FILE, exists: false, bytes: 0, mtime: 0,
+    corruptBackups: [], code: '', error: '', hint: '',
+  }
+  try {
+    const st = fs.statSync(APPROVALS_FILE)
+    out.exists = true
+    out.bytes = st.size
+    out.mtime = st.mtimeMs
+  } catch (e) {
+    if (e?.code !== 'ENOENT') {
+      out.ok = false
+      out.code = 'APPROVALS_STORE_UNREADABLE'
+      out.error = String(e?.message || e).slice(0, 300)
+      out.hint = '审批队列文件读不了（权限/占用）。新审批可能无法写入；检查 state/approvals.json 的权限后重试。'
+    }
+    // 文件不存在也要继续扫隔离文件：坏文件被改名后，原路径本来就不存在。
+  }
+  try {
+    const dir = path.dirname(APPROVALS_FILE)
+    const prefix = path.basename(APPROVALS_FILE) + '.corrupt-'
+    out.corruptBackups = fs.readdirSync(dir).filter((n) => n.startsWith(prefix)).sort().slice(-5)
+  } catch {}
+  if (out.corruptBackups.length) {
+    out.ok = false
+    out.code = 'APPROVALS_STORE_CORRUPT'
+    out.error = '审批队列曾有 ' + out.corruptBackups.length + ' 个坏文件被隔离（原文件保留为 .corrupt-*）。'
+    out.hint = '新请求照常工作；要找回旧审批请查看隔离文件，确认没用后删除 state/approvals.json.corrupt-*。'
+  }
+  return out
 }
 
 export function hashArgs(args) {

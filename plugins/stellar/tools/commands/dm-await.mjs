@@ -10,6 +10,8 @@ import { accountBili, biliState, biliStateDir } from '../lib/state-paths.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { config } from '../lib/config.mjs'
+import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
+import { updateJson } from '../../../../src/state-store.js'
 
 const argv = process.argv.slice(2)
 const opt = {}
@@ -27,7 +29,7 @@ const ANY = !!opt.any
 
 const U = process.env.USERPROFILE || process.env.HOME || '/'
 const STATE = biliState('dm-await-state.json')
-const c = JSON.parse(fs.readFileSync(accountBili('credentials.json'), 'utf8'))
+const c = readCredentialsStrict(accountBili('credentials.json'))
 const cfg = config()
 const OWNER = String(cfg.owner?.mid ?? '').trim()
 const OWNER_NAME = String(cfg.owner?.name ?? '主人')
@@ -40,7 +42,8 @@ const H = {
   cookie: `SESSDATA=${c.sessdata}; bili_jct=${c.bili_jct}; buvid3=${c.buvid3}`,
 }
 const loadState = () => { try { return JSON.parse(fs.readFileSync(STATE, 'utf8')) } catch { return {} } }
-const saveState = (o) => { fs.mkdirSync(path.dirname(STATE), { recursive: true }); fs.writeFileSync(STATE, JSON.stringify(o, null, 2) + '\n') }
+// 2026-12-10 S2-2：与调度器/控制台并发时锁内合并，不再整本覆盖。
+const saveState = (o) => updateJson(STATE, (cur) => ({ ...(cur && typeof cur === 'object' ? cur : {}), ...o }))
 const parsed = (content) => {
   // 私信内容可能是 {"content":"…"} 或纯文本
   try { const j = JSON.parse(String(content)); return String(j.content ?? j.text ?? content) } catch { return String(content ?? '') }

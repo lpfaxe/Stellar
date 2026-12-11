@@ -24,9 +24,53 @@ import { readState as readCookieGuardState } from './cookie-guard.js'
 import { ensureTunnel } from './tunnel.js'
 import { pluginImport } from './plugin-root.js'
 
-const { isPeakAt, resolvePriceTable } = await pluginImport('src/model-prices.js')
-const { approvalStatus } = await pluginImport('plugins/stellar/lib/image-budget.js')
-const { readStop, setStop } = await pluginImport('plugins/stellar/lib/emergency-stop.js')
+// 2026-12-11（P1 S2-8）：这三个插件模块**不能在启动期 await**。
+// 插件树改名/语法错时，整个面板会在 import 阶段抛栈退出，连登录页都没有。
+// 改成惰性加载：先给安全默认值；源码就绪后自动切到真实实现；读不到只记一条警告。
+function lazyPlugin(rel, label) {
+  let mod = null
+  let error = ''
+  pluginImport(rel).then((m) => { mod = m }).catch((e) => {
+    error = String((e && e.message) || e)
+    logLine('warn: 面板读不到插件模块 ' + label + '（' + rel + '）：' + error)
+  })
+  return { get mod() { return mod }, get error() { return error } }
+}
+const priceLib = lazyPlugin('src/model-prices.js', '价目表')
+const imageBudgetLib = lazyPlugin('plugins/stellar/lib/image-budget.js', '生图额度')
+const emergencyLib = lazyPlugin('plugins/stellar/lib/emergency-stop.js', '紧急停止')
+
+function resolvePriceMultiplier(pricingCfg) {
+  try {
+    const fn = priceLib.mod && priceLib.mod.resolvePriceTable
+    return Number(fn ? fn(pricingCfg).peakMultiplier : 2) || 2
+  } catch { return 2 }
+}
+function readEmergencyStop() {
+  try {
+    const fn = emergencyLib.mod && emergencyLib.mod.readStop
+    return fn ? fn() : { active: false, unavailable: true, error: emergencyLib.error || '插件源码尚未就绪' }
+  } catch (e) {
+    return { active: false, unavailable: true, error: String((e && e.message) || e) }
+  }
+}
+function setEmergencyStop(args) {
+  try {
+    const fn = emergencyLib.mod && emergencyLib.mod.setStop
+    if (!fn) return { ok: false, code: 'PLUGIN_SOURCE_UNAVAILABLE', error: '读不到插件源码 emergency-stop.js', hint: '确认 stellar/ 目录完整后重启面板；急停也可以直接调桥接控制台。' }
+    return fn(args)
+  } catch (e) {
+    return { ok: false, code: 'EMERGENCY_STOP_FAILED', error: String((e && e.message) || e), hint: '重试；还不行就看面板日志。' }
+  }
+}
+function imageApprovalStatus() {
+  try {
+    const fn = imageBudgetLib.mod && imageBudgetLib.mod.approvalStatus
+    return fn ? fn() : { used: 0, limit: 3, dailyUsed: 0, dailyLimit: 3, pending: 0, approved: 0, lastPendingAt: 0, unavailable: true, error: imageBudgetLib.error || '插件源码尚未就绪' }
+  } catch (e) {
+    return { used: 0, limit: 3, dailyUsed: 0, dailyLimit: 3, pending: 0, approved: 0, lastPendingAt: 0, unavailable: true, error: String((e && e.message) || e) }
+  }
+}
 
 // ── /api/status 缓存 ─────────────────────────────────────────────────────
 // buildStatus 每次要跑 tasklist + PowerShell 查计划任务、读一堆文件，几百毫秒。
@@ -58,7 +102,12 @@ export function invalidateStatus() {
 }
 
 // 峰时（价格 ×2）：北京时间工作日 9–12、14–18；周末与法定节假日全天谷期。
-const peakAt = (atMs) => { try { return isPeakAt(Number(atMs) || Date.now()) } catch { return false } }
+const peakAt = (atMs) => {
+  try {
+    const fn = priceLib.mod && priceLib.mod.isPeakAt
+    return fn ? fn(Number(atMs) || Date.now()) : false
+  } catch { return false }
+}
 const slotPeak = (date, atText) => {
   if (!date || !atText) return false
   const ms = new Date(date + 'T' + atText + ':00+08:00').getTime()
@@ -161,8 +210,7 @@ async function collectStatus() {
     // 倍数从价目表取（内置 2，但 config.json 的 pricing.peakMultiplier 可以改）
     pricing: (() => {
       const peak = peakAt(Date.now())
-      let mult = 1
-      try { mult = Number(resolvePriceTable(readJson(BRIDGE_CFG, {})?.pricing).peakMultiplier) || 1 } catch { mult = 1 }
+      const mult = resolvePriceMultiplier(readJson(BRIDGE_CFG, {})?.pricing)
       return { peak, multiplier: mult, label: peak ? '峰时 ×' + mult : '谷期 ×1' }
     })(),
     her: buildHerStatus(),
@@ -171,8 +219,8 @@ async function collectStatus() {
     townPresence: town,
     turns,
     // 紧急停止 + 生图额度（2026-11-11 owner 拍板：手动停、**不再自动恢复**；生图 3 张/天）
-    stop: readStop(),
-    imageBudget: approvalStatus(),
+    stop: readEmergencyStop(),
+    imageBudget: imageApprovalStatus(),
     configMtime: (() => { try { return fs.statSync(CFG_FILE).mtimeMs } catch { return 0 } })(),
     paths: { repo: REPO, stellar: SURF, config: CFG_FILE },
     access: {
@@ -191,7 +239,11 @@ async function collectStatus() {
 }
 
 export function actionStop({ active, by = 'panel', reason = '' } = {}) {
-  const state = setStop({ active: active !== false, by, reason })
+  const state = setEmergencyStop({ active: active !== false, by, reason })
+  if (state && state.ok === false) {
+    logLine('emergency stop failed: ' + (state.code || '') + ' ' + (state.error || ''))
+    return state
+  }
   logLine(active !== false ? 'emergency stop ON' : 'emergency stop OFF')
   return { ok: true, stop: state }
 }

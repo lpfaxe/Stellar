@@ -15,6 +15,7 @@ import { accountBili } from '../lib/state-paths.mjs'
 import fs from 'node:fs'
 import { config } from '../lib/config.mjs'
 import { assertInteractEnabled } from '../lib/interact.mjs'
+import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
 import {
   fishGuardStateSummary, fishGuardStatusText, likeFishComments, loadFishGuardState,
   normalizeBiliFishGuard, planFishGuard, recordFishGuardCheck,
@@ -41,7 +42,7 @@ const state = loadFishGuardState()
 
 function loadCred() {
   try {
-    const cred = JSON.parse(fs.readFileSync(accountBili('credentials.json'), 'utf8'))
+    const cred = readCredentialsStrict(accountBili('credentials.json'))
     return cred?.sessdata && cred?.bili_jct ? cred : null
   } catch {
     return null

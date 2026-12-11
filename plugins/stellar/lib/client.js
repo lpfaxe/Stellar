@@ -1333,9 +1333,9 @@ F("sessionCwd", "会话工作目录", "留空用 stellar 根目录", "text", { b
         F("slang.autoResearch", "自动联网研究", "", "switch"),
       ]},
       { group: "联网搜索", fields: [
-        F("webSearch.provider", "搜索后端", "auto = AnySearch → DeepSeek → Bing", "select", {
+        F("webSearch.provider", "搜索后端", "auto = DeepSeek 搜索接口 → AnySearch → Bing", "select", {
         options: [
-          ["auto", "auto（AnySearch 优先）"],
+          ["auto", "auto（DeepSeek 搜索接口优先）"],
           ["anysearch", "anysearch"],
           ["deepseek-api", "deepseek-api（直连搜索 API）"],
           ["deepseek", "deepseek（模型轮次）"],
@@ -2577,7 +2577,7 @@ F("toolsPath", "bili.mjs 路径", "留空 = 用合体插件自带的 tools/", "t
                 h(Browse, { mode: "dir", title: "选择 SnowLuma2 解压出来的根目录（里面有 app）", onPick: (picked) => detectSnowLuma(picked) }),
                 h(Btn, { kind: "qbw-btn2", onClick: () => act("start-snowluma"), disabled: !!busy }, "只打开 SnowLuma"),
                 h(Btn, { kind: "qbw-btn3", onClick: () => act("stop-snowluma"), disabled: !!busy }, "关闭 SnowLuma")),
-              h("div", { className: "qbw-hint" }, "检测只会在常见位置里猜。装在别处（例如 C:\Program Files\SnowLuma2）就点「手动选择已安装的 SnowLuma」，选 SnowLuma.exe 或 app\launcher.bat（也可以直接选解压根目录）。"),
+              h("div", { className: "qbw-hint" }, "检测只会在常见位置里猜。装在别处（例如 C:/SnowLuma2）就点「手动选择已安装的 SnowLuma」，选 SnowLuma.exe 或 app\launcher.bat（也可以直接选解压根目录）。"),
               h("div", { className: "qbw-hint" }, "「手动选择」只是告诉插件你装好的 SnowLuma 在哪：不下载、不安装、不移动、不删除任何文件。"),
               h("div", { className: "qbw-hint" }, "Stellar 只负责检测、打开和查看连接状态；SnowLuma2 本体按 EULA 不随插件分发，安装与扫码仍需你完成。")),
             h("div", { className: "qbw-card" },
@@ -5494,7 +5494,7 @@ F("toolsPath", "bili.mjs 路径", "留空 = 用合体插件自带的 tools/", "t
               })),
             h(Row, { label: "手动安装 zip/目录", hint: "高级入口；普通用户用每行右侧「导入」" },
               h("div", { className: "qbw-actions" },
-                h("input", { className: "qbw-input", style: { width: "420px" }, value: pathInput, onChange: (e) => setPathInput(e.target.value), placeholder: "C:\\Users\\Public\\packs\\bge-small.zip" }),
+                h("input", { className: "qbw-input", style: { width: "420px" }, value: pathInput, onChange: (e) => setPathInput(e.target.value), placeholder: "D:\\packs\\bge-small.zip" }),
                 h(Btn, { kind: "qbw-btn2", disabled: !!busy, onClick: installPath }, "安装"))),
             h(Row, { label: "下载地址", hint: "只接受 http(s)；安装前校验 SHA256" },
               h("div", { className: "qbw-actions" },

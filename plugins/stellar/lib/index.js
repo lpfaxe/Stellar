@@ -29,6 +29,7 @@ import {
   QQ_CONFIG, QQBOT_ROOT, STATE_DIR, UNIFIED_FILE, ensureDirs, findNodeExe, maskPath,
 } from './paths.js';
 import { resolvePersonaFile } from './persona.js';
+import { commentEnabled } from '../tools/lib/interact.mjs';
 import { discoverSnowLumaConnection } from '../../../src/snowluma-conn.js';
 import { unwrapSchemaValue } from '../../../src/schema-values.js';
 import { findSnowLumaInstall as findSnowLumaInstallIn, normalizeSnowLumaInstall, snowLumaMissingReport } from './snowluma-install.js';
@@ -3639,6 +3640,10 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [System.IO.Fi
       if (action === 'pending-reject') {
         const result = await runBili(['reply-draft', 'drop', id], 30_000);
         json(res, 200, { ok: result.ok, out: result.out.slice(0, 500), err: result.err.slice(0, 500) });
+        return;
+      }
+      if (!commentEnabled()) {
+        json(res, 409, { ok: false, code: 'BILI_COMMENT_DISABLED', error: '发评论/回复总闸已关闭，这条待审回复没有发。', hint: '去 设置 → 她的能力 → 打开「发评论 / 回复（总闸）」再试；看评论不受影响。' });
         return;
       }
       const take = await runBili(['reply-draft', 'take', id], 30_000);

@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { accountBili, biliState } from '../lib/state-paths.mjs'
 import { config } from '../lib/config.mjs'
 import { readWatchHistory } from '../lib/watch-history.mjs'
+import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
 import {
   FOCUS_TOPICS, focusStatus, localDay, normalizeFocusConfig,
   parseSearchItem, selectFocusPicks,
@@ -138,7 +139,7 @@ async function collectPicks({ saved, n, configNow }) {
   const credFile = accountBili('credentials.json')
   if (!fs.existsSync(credFile)) throw new Error('NO_COOKIE：没有 credentials.json，先扫码登录 B站')
   let cred
-  try { cred = JSON.parse(fs.readFileSync(credFile, 'utf8')) } catch { throw new Error('NO_COOKIE：credentials.json 读不出来') }
+  try { cred = readCredentialsStrict(credFile) } catch { throw new Error('NO_COOKIE：credentials.json 读不出来') }
   if (!cred?.sessdata) throw new Error('NO_COOKIE：credentials.json 里没有 sessdata')
 
   const client = makeClient(cred)

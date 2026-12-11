@@ -23,7 +23,7 @@ import { execFile } from 'node:child_process'
 import { pullFeed, makeHeaders } from '../tools/lib/msgfeed.mjs'
 import { kindsNow, dynamicsEnabled, dynamicsGapMin, slotOf, CATCHUP_DAY } from '../tools/lib/kinds.mjs'
 import { freeLimits } from '../tools/lib/limits.mjs'
-import { config } from '../tools/lib/config.mjs'
+import { config, configHealth } from '../tools/lib/config.mjs'
 import { pendingCount as attackPending } from '../tools/lib/attacks.mjs'
 import { pinOf, noteOf } from '../tools/lib/pins.mjs'
 import { markScheduleSlot, shouldWaitPendingSlot, videosForSlot } from '../tools/lib/night-schedule.mjs'
@@ -33,6 +33,8 @@ import {
   BILI_CONFIG, QQ_CONFIG, QQ_STATE_DIR, findNodeExe,
 } from './paths.js'
 import { callBridge } from './bridge.js'
+import { readCredentialsFile } from '../../../src/bili-credentials.js'
+import { writeJsonAtomic, withStateLock } from '../../../src/state-store.js'
 import { currentRunMode, modeAllows } from './run-mode.js'
 import { resolvePersonaFile } from './persona.js'
 import { readUnified } from './store.js'
@@ -48,12 +50,14 @@ import {
   effectiveVectorMemoryConfig, embedTexts, normalizeVectorMemoryConfig, rankVectorMemories,
   readVectorIndex, renderVectorRecallBlock, resolveVectorMemoryPaths,
 } from '../../../src/vector-memory.js'
-import { interactEnabled } from '../tools/lib/interact.mjs'
+import { interactEnabled, commentEnabled } from '../tools/lib/interact.mjs'
 import { biliSessionCreateParams } from './bili-workspace.js'
 import { createTownJobs } from './town-jobs.js'
 import { dueTodos, markReminded, formatTodo, todoTarget } from '../../../src/todos.js'
+import { dueCustomTasks, markCustomTaskFired, formatSchedule } from '../../../src/custom-tasks.js'
 import { capabilityEnabled } from '../../../src/capabilities.js'
 import { budgetPromptLine, biliBudgetState, lastTurnEndAt, shouldDeferWake, wakeBudgetConfig } from './bili-wake-budget.js'
+import { withPromptTimeout, watchdogExpired, DEFAULT_PROMPT_TIMEOUT_MS, DEFAULT_WATCHDOG_MS } from '../../../src/wake-guard.js'
 
 // 当前角色的 B站 行为目录（角色系统未启用时回退旧目录）。
 function platformDir() {
@@ -258,7 +262,7 @@ function silenceLines() {
   let prev = null
   try { prev = JSON.parse(fs.readFileSync(seenFile, "utf8")) } catch {}
   const recovered = prev && Number(prev.days) >= after && days < after ? Number(prev.days) : null
-  try { fs.writeFileSync(seenFile, JSON.stringify({ days, at: new Date().toISOString() }, null, 2)) } catch {}
+  try { writeJsonAtomic(seenFile, { days, at: new Date().toISOString() }) } catch {}
 
   // 2026-10-20：矛盾自愈 —— 她日记里有记录、但 feedback 说"很久没回应"，那是反馈漏记 ✗
   //   让她以日记为准、自己补记一次，再报主人（而不是干等着，也不是当成 bug 发呆 ✗）
@@ -310,6 +314,7 @@ export function wakePrompt(st, tools = '') {
   const B = config()
   const K = kindsNow(B)
   const SILENT = !interactEnabled(B)
+  const COMMENT_OFF = !commentEnabled(B)
   const bestSlot = `${String(K.best.slot).padStart(2, '0')}:00`
   const capText = (n) => (Number(n) > 0 ? n : '不限')
   const identity = identityContextLines()
@@ -355,10 +360,15 @@ export function wakePrompt(st, tools = '') {
     ...(Math.random() < 0.25 && !SILENT
       ? ['🎲 这一趟可以留意一下：如果刷到特别好的视频，值得让人也瞧瞧 → 用 `stellar_bili_share` 发张卡片给熟人（每人每天 3 条）', '']
       : []),
+    ...(COMMENT_OFF && !SILENT
+      ? ['⛔ **发评论/回复总闸已关闭（主人 2026-12-10 要求）：这一趟和以后都不要调用 comment / stellar_bili_comment，也不要“分享到评论区”。** 原本写评论的两步直接跳过；看评论、看视频、点赞、三连、发动态照常按下面流程做，别找绕过办法。']
+      : []),
     '按 AGENTS.md 的「看的那晚」流程走一遍（不要等我说话，直接做）：',
     ...(SILENT
       ? ['⛔ **沉默逛 B 站已开启：本轮只看不说。** 只做 deps / feed / debrief / score / 日记；禁止评论、回复、搭话、发动态、分享、私信、弹幕；不要调用 comment / daily / share-dynamic / dynamic / dm / danmaku 的 --go。']
-      : ['⭐ **本轮硬规则（2026-10-23 主人定）：至少发一条主动评论（见 4.7）；鱼群泛滥时强制聚拢，不许以“没有可聚拢鱼楼”跳过；额度/冷却满了除外。**']),
+      : COMMENT_OFF
+        ? ['⭐ 本轮照常刷视频、三连、发动态，但**不发评论/回复**（总闸关着，评论那两步跳过就是对的）。']
+        : ['⭐ **本轮硬规则（2026-10-23 主人定）：至少发一条主动评论（见 4.7）；鱼群泛滥时强制聚拢，不许以“没有可聚拢鱼群”跳过；额度/冷却满了除外。**']),
     '1) `node bili.mjs deps; node bili.mjs status` —— 一条跑完：体检红着就报备我、只做读、别对外发；',
     '   status 一次给全：今天看/记分/评论/搭话/分享/收藏/点赞/动态的进度、本周额度、各动作冷却、今天评分、两本日记末几行 —— **不用再一条条查** ✗',
     `2) 读两本日记（\`${path.join(biliDir, 'whale-diary.md')}\` + \`${path.join(biliDir, 'whale-diary-private.md')}\`）`,
@@ -410,6 +420,9 @@ export function wakePrompt(st, tools = '') {
     '     （设置页「鱼群保护 · 运行状态」能看到今天赞了几条、上次失败在哪个 code）',
     // 2026-10-23（主人定）：**每次醒来至少发一条主动评论**，鱼群泛滥时强制聚拢。
     //   以前 4.7 是"有话说就说"；现在改成硬规则，避免她看到鱼多就整轮不说话。
+    ...(COMMENT_OFF
+      ? ['4.7) ⛔ **发评论/回复总闸关着：这一条和 4.8 搭话都跳过。** 想说的话写进 4.91 见闻区或 4.95 动态，不要发评论；别拿“至少一条评论”的旧规则硬套。']
+      : [
     '4.7) ⭐ **每次醒来至少发一条主动评论（2026-10-23 主人定的硬规则）**：',
     '     看完想吐槽/想夸/想接梗/想补充 → 直接发一条普通评论（不 @ 我，是你自己在说话）：',
     '     `recon <BV>` 拿 aid → `comment --oid <aid> --bvid <BV> --message "…" --auto --dry` → 改成 `--go` → `thread` 复核 ✓',
@@ -433,6 +446,7 @@ export function wakePrompt(st, tools = '') {
     `     ⭐ **今天的搭话额度要花完**：已搭 ${taToday()}/${capText(L.taDaily)} 条，还差 ${Math.max(0, L.taDaily - taToday())} 条 —— 这一轮至少搭 2~3 条，别只搭一条就收工 ✓`,
     '     （每搭一条，脚本会自动给你发一条带【主动搭话】tag 的私信报备 ✓）',
     '     ⚠️ 别逐条盖楼、别跟人抬杠 —— 一句话说完就走 ✓',
+    ]),
     // 2026-10-21（用户定）：**每天一条动态** —— 写当天评分最高的那条
     '4.9) ⭐ **记分**：深读过的每条都记一下 `score <BV> --score N --reason "…"`（0~20 分，没到 13 也记 ✓）',
     '     —— 今天的动态要从这里面挑"最高分那条"，不记分就发不出去 ✗',
@@ -552,9 +566,36 @@ export function startScheduler(ctx, opts) {
   const STATE = path.join(PLATFORM_DIR, 'whale-night.json')
   const CFG_FILE_REF = path.join(dshHome, 'stellar', 'bili.config.json')     // 监听循环每次重读（改配置立刻生效 ✓）
   const CRED_REF = path.join(ACCOUNT_DIR, 'credentials.json')                // 账号凭证全局共用，不进角色包
+  const HEALTH_FILE = path.join(PLATFORM_DIR, 'scheduler-health.json')
+  // 2026-12-10 S2-5：调度器活着的标记。comment/quota 用它判断「这次是不是自主发言」，
+  // 而不是相信调用方自己写的 --auto；调度器每 tick 刷新一次，停摆 10 分钟后标记过期。
+  const AUTO_MARKER = path.join(PLATFORM_DIR, 'scheduler-auto.marker')
+  const touchAutoMarker = () => {
+    try {
+      fs.mkdirSync(path.dirname(AUTO_MARKER), { recursive: true })
+      fs.writeFileSync(AUTO_MARKER, new Date().toISOString() + '\n', { mode: 0o600 })
+    } catch {}
+  }
+  // 2026-12-10 S1-3：调度器的「还活着吗」写一个独立小文件，面板/运维不用读日志。
+  const writeSchedulerHealth = (patch) => {
+    try {
+      let cur = {}
+      try { cur = JSON.parse(fs.readFileSync(HEALTH_FILE, 'utf8')) } catch {}
+      fs.mkdirSync(path.dirname(HEALTH_FILE), { recursive: true })
+      writeJsonAtomic(HEALTH_FILE, { ...cur, ...patch, updatedAt: new Date().toISOString() })
+    } catch {}
+  }
+  // 配置坏了必须让用户看见：启动时把健康状态写进 scheduler-health.json，并大声记一行。
+  {
+    const health = configHealth()
+    if (!health.ok) log('[配置] ' + health.code + '：' + health.error + ' —— ' + health.hint)
+    writeSchedulerHealth({ config: health })
+  }
+  touchAutoMarker()
   const readState = () => { try { return JSON.parse(fs.readFileSync(STATE, 'utf8')) } catch { return null } }
   const writeState = (o) => {
-    try { fs.mkdirSync(path.dirname(STATE), { recursive: true }); fs.writeFileSync(STATE, JSON.stringify(o, null, 2) + '\n') } catch {}
+    // 2026-12-10 S2-2：跨进程锁 + 原子替换，别让下一个 tick 读到半截 JSON。
+    try { withStateLock(STATE, () => writeJsonAtomic(STATE, o)) } catch (e) { log('[state] 鲸醒账写入失败：' + (e?.message ?? e)) }
   }
   const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes() }
   const today = () => new Date().toLocaleDateString('sv-SE')
@@ -746,7 +787,16 @@ export function startScheduler(ctx, opts) {
     }
     // 记一个「这一趟是什么时候真正投出去的」——合并窗口在没有 telemetry 时用它兜底。
     lastSecondaryWakeAt = Date.now()
-    return ctx.sessionController.prompt(args, signal)
+    // 2026-12-10 S1-3：signal 以前是 new AbortController().signal，永不 abort、也没有超时 ——
+    // 一次 prompt 不返回就把 waking 焊死。这里给每轮套 10 分钟上限（night.promptTimeoutSec 可改）。
+    let timeoutMs = DEFAULT_PROMPT_TIMEOUT_MS
+    try {
+      const sec = Number(config()?.night?.promptTimeoutSec ?? 0)
+      if (sec > 0) timeoutMs = sec * 1000
+    } catch {}
+    return withPromptTimeout((ctlSignal) => ctx.sessionController.prompt(args, ctlSignal), {
+      timeoutMs, signal, label: where + '的模型回合',
+    })
   }
 
   // ⚠️ 2026-10-18 大坑：插件跑在 DSH 的 **Electron** 里，`process.execPath` = DeepSeek Harness.exe ✗
@@ -919,8 +969,27 @@ export function startScheduler(ctx, opts) {
   }
 
   let waking = false
+  let wakingSince = 0
+  let wakeSeq = 0
+  const WAKE_WATCHDOG_MS = (() => {
+    try { const sec = Number(config()?.night?.wakeWatchdogSec ?? 0); return sec > 0 ? sec * 1000 : DEFAULT_WATCHDOG_MS } catch { return DEFAULT_WATCHDOG_MS }
+  })()
   async function tick() {
-    if (waking) return
+    touchAutoMarker()
+    if (waking) {
+      // 2026-12-10 S1-3：waking 以前只在 finally 复位，一处 await 不返回就永久停摆。
+      // 超时（withPromptTimeout）应该已经先兜住；这里再兜「prompt 之前」的挂死。
+      if (watchdogExpired(wakingSince, Date.now(), WAKE_WATCHDOG_MS)) {
+        const stuckMinutes = Math.max(1, Math.round((Date.now() - wakingSince) / 60000))
+        log(`[调度] 上一轮叫醒卡了 ${stuckMinutes} 分钟（waking 没复位）→ 强制复位，这一 tick 继续`)
+        writeSchedulerHealth({ code: 'wake-watchdog', stuckMinutes, wakingSince })
+        wakeSeq++          // 让旧那一轮的 finally 认不出自己，不会把新 guard 清掉
+        waking = false
+        wakingSince = 0
+      } else {
+        return
+      }
+    }
     // 最低限度模式：不准自己醒（QQ 来消息由桥接那条线唤醒，不经过这里）。
     if (!modeCan('wake')) return
     if (!capabilityEnabled('biliNight')) return  // 控制台总开关：关掉就不再自动醒来
@@ -952,6 +1021,8 @@ export function startScheduler(ctx, opts) {
     }
     if (st && st.date === t && st.action === 'skip' && !st.fired && nowMin() >= Number(st.at ?? st.endAt ?? 0)) {
       waking = true
+      wakingSince = Date.now()
+      const mySeq = ++wakeSeq
       try {
         await ensureSession()
         await promptBili(
@@ -994,10 +1065,12 @@ export function startScheduler(ctx, opts) {
           wakes: Number(st.wakes ?? 0) + 1,
         })
         log(`[bili-whale] 这次轻醒 → 已叫醒她写日记 · ${st.reason ?? ''}${st.slotId ? '（继续下一趟）' : ''}`)
+        writeSchedulerHealth({ code: '', lastWakeAt: Date.now(), lastWakeResult: 'ok', lastError: '' })
       } catch (e) {
         log(`[bili-whale] 不看那晚叫醒失败：${String(e.message).slice(0, 120)}`)
+        writeSchedulerHealth({ code: e?.code || 'wake-error', lastWakeResult: 'error', lastError: String(e?.message ?? e).slice(0, 200) })
       } finally {
-        waking = false
+        if (wakeSeq === mySeq) { waking = false; wakingSince = 0 }
       }
       return
     }
@@ -1022,6 +1095,8 @@ export function startScheduler(ctx, opts) {
 
     if (st.action === 'wake' && !st.fired && nowMin() >= Number(st.at)) {
       waking = true
+      wakingSince = Date.now()
+      const mySeq = ++wakeSeq
       try {
         await ensureSession()
         await promptBili(
@@ -1046,10 +1121,12 @@ export function startScheduler(ctx, opts) {
           wokeAt: new Date().toISOString(),
         })
         log(`[bili-whale] 生物钟叫醒 · ${st.atText ?? ''}${st.window ? '（' + st.window + '）' : ''} · 第 ${Number(st.wakes ?? 0) + 1} 次`)
+        writeSchedulerHealth({ code: '', lastWakeAt: Date.now(), lastWakeResult: 'ok', lastError: '' })
       } catch (e) {
         log(`[bili-whale] 叫醒失败：${String(e.message).slice(0, 160)}（下一 tick 重试）`)
+        writeSchedulerHealth({ code: e?.code || 'wake-error', lastWakeResult: 'error', lastError: String(e?.message ?? e).slice(0, 200) })
       } finally {
-        waking = false
+        if (wakeSeq === mySeq) { waking = false; wakingSince = 0 }
       }
     }
   }
@@ -1059,7 +1136,7 @@ export function startScheduler(ctx, opts) {
   // 现在插件每 listen.commentIntervalSec 秒看一眼「回复我的 / @我的」；有新东西就 prompt 她一次。
   const LSTATE = path.join(PLATFORM_DIR, LISTEN_STATE)
   const readL = () => { try { return JSON.parse(fs.readFileSync(LSTATE, 'utf8')) } catch { return null } }
-  const writeL = (o) => { try { fs.mkdirSync(path.dirname(LSTATE), { recursive: true }); fs.writeFileSync(LSTATE, JSON.stringify(o, null, 2) + '\n') } catch {} }
+  const writeL = (o) => { try { withStateLock(LSTATE, () => writeJsonAtomic(LSTATE, o)) } catch (e) { log('[state] 监听基线写入失败：' + (e?.message ?? e)) } }
   const inWindow = (cfg) => {
     const wins = Array.isArray(cfg?.night?.windows) ? cfg.night.windows : []
     const d = new Date(); const m = d.getHours() * 60 + d.getMinutes()
@@ -1172,7 +1249,9 @@ export function startScheduler(ctx, opts) {
     if (!listenerCfg.allDay && !inWindow(cfg)) return
     listening = true
     try {
-      const cred = JSON.parse(fs.readFileSync(CRED_REF, 'utf8'))
+      // 凭据是 DPAPI 加密的（v1.5.0 起）→ 必须走统一解密，别再直接 JSON.parse ✗
+      const cred = readCredentialsFile(CRED_REF)
+      if (!cred) throw new Error('还没有 B站 凭据（credentials.json 不存在）——去控制台「B站」页扫码登录')
       const H = makeHeaders(cred)
       const since = Number(readL()?.lastSeen ?? 0)
       const items = []
@@ -1466,7 +1545,7 @@ export function startScheduler(ctx, opts) {
       const save = () => {
         try {
           fs.mkdirSync(path.dirname(QZ_WATCH_FILE), { recursive: true })
-          fs.writeFileSync(QZ_WATCH_FILE, JSON.stringify(st, null, 2))
+          writeJsonAtomic(QZ_WATCH_FILE, st)
         } catch {}
       }
       const seenPosts = new Set(st.seenPosts ?? [])
@@ -1668,7 +1747,7 @@ export function startScheduler(ctx, opts) {
   function writeChatNudge(v) {
     try {
       fs.mkdirSync(path.dirname(CHAT_NUDGE_FILE), { recursive: true })
-      fs.writeFileSync(CHAT_NUDGE_FILE, JSON.stringify({ ...v, day: today() }, null, 2) + '\n', 'utf8')
+      writeJsonAtomic(CHAT_NUDGE_FILE, { ...v, day: today() })
     } catch (e) { log('[bili-whale] 记聊天提醒失败：' + String(e?.message ?? e).slice(0, 100)) }
   }
 
@@ -1772,6 +1851,55 @@ export function startScheduler(ctx, opts) {
     }
   }
 
+  // ── 自定义任务（2026-12-09 主人要：每天/每周几/一次性，到点让她去做）────────
+  //   和待办的区别：待办的产物是「提醒主人那句话」；这里的产物是「她自己做的事」。
+  //   所以她收到的不是「去告诉谁」，而是「现在做这件事，做完说一句」。
+  //   闸门：模式（最低限度不跑）→ 能力开关 → 到点且今天还没触发。
+  let customTaskBusy = false
+  async function customTaskTick() {
+    if (customTaskBusy) return
+    // 最低限度模式：只回消息，自主任务一律不叫（切回正常/摸鱼后 3 小时内会补叫）。
+    if (!modeCan('todo')) return
+    if (!capabilityEnabled('customTasks')) return
+    if (!ctx.sessionController) return
+    let due = []
+    try { due = dueCustomTasks(Date.now()) } catch (e) {
+      log('[bili-whale] 读自定义任务失败：' + String(e?.message ?? e).slice(0, 140))
+      return
+    }
+    if (!due.length) return
+    customTaskBusy = true
+    try {
+      const it = due[0]
+      await ensureSession()
+      const when = formatSchedule(it)
+      const parts = [
+        ...identityContextLines(),
+        '【到点任务】' + when + ' 到了，主人给你排的事：',
+        '「' + it.text + '」',
+        it.note ? '备注：' + it.note : '',
+        it.schedule?.endTime ? '时间段：' + it.schedule.time + '–' + it.schedule.endTime + '（在这段时间里做）' : '',
+        '',
+        '这是**你自己要做的事**，不是叫你去提醒谁，也不是让你转告主人。',
+        '现在开始做；做到什么程度按上面的话来。做完在本对话里说一句「做完了 + 你做了什么」，别写成长篇汇报。',
+        '如果做不了、缺东西、或要主人拍板，就直接说卡在哪，别硬编。',
+        toolLine(),
+      ]
+      await promptBili({
+        requestId: 'bili-whale-custom-task-' + Date.now(),
+        sessionId,
+        mode: 'queue',
+        content: [{ type: 'text', text: parts.filter(Boolean).join('\n') }],
+      }, new AbortController().signal)
+      markCustomTaskFired(it.id)
+      log('[bili-whale] 自定义任务到点 → 已叫醒她 · #' + it.id + ' ' + String(it.text).slice(0, 40))
+    } catch (e) {
+      log('[bili-whale] 自定义任务叫醒失败：' + String(e?.message ?? e).slice(0, 140))
+    } finally {
+      customTaskBusy = false
+    }
+  }
+
   // ── 每日三连（2026-11-10 加，主人要：每天只对当天评分最高的一个视频三连）──────
   //   为什么不让 agent 自己做：这是固定动作（赞 + 币 + 藏），唤醒一轮模型只为点三下
   //   要多花一次请求，还得她记得；脚本本身幂等、失败能重试，直接跑更省也更稳。
@@ -1802,7 +1930,7 @@ export function startScheduler(ctx, opts) {
       // 先占位记一次尝试，避免脚本跑着的两分钟内又被 tick 起来
       days[day] = { ...(days[day] ?? {}), tries: tries + 1, lastTryAt: new Date().toISOString() }
       fs.mkdirSync(path.dirname(file), { recursive: true })
-      fs.writeFileSync(file, JSON.stringify({ days }, null, 2) + '\n')
+      writeJsonAtomic(file, { days })
       const coin = Math.max(1, Math.min(2, Number(T.coin ?? 1) || 1))
       const r = await runBili(['triple', '--go', '--coin', String(coin)])
       const ok = /三连完成|早就三连过/.test(r.out)
@@ -1810,7 +1938,7 @@ export function startScheduler(ctx, opts) {
       let after = {}
       try { after = JSON.parse(fs.readFileSync(file, 'utf8')).days ?? {} } catch {}
       after[day] = { ...(after[day] ?? {}), tries: tries + 1, lastTryAt: new Date().toISOString(), ok, note: tail.slice(0, 200) }
-      fs.writeFileSync(file, JSON.stringify({ days: after }, null, 2) + '\n')
+      writeJsonAtomic(file, { days: after })
       log('[bili-whale] 每日三连' + (ok ? '完成：' : '没成：') + tail.slice(0, 160))
       if (!ok && r.err) log('[bili-whale] 三连 stderr：' + String(r.err).slice(0, 160))
     } catch (e) {
@@ -1829,7 +1957,7 @@ export function startScheduler(ctx, opts) {
   let vlogBusy = false
   const readVlogLive = () => { try { return JSON.parse(fs.readFileSync(VLOG_LIVE, 'utf8')) } catch { return null } }
   const writeVlogLive = (o) => {
-    try { fs.mkdirSync(path.dirname(VLOG_LIVE), { recursive: true }); fs.writeFileSync(VLOG_LIVE, JSON.stringify(o, null, 2) + '\n') } catch {}
+    try { writeJsonAtomic(VLOG_LIVE, o) } catch {}
   }
   // ── 被驳回的视频：待她重做（2026-11-10 owner：驳回=待完成，她上线时处理）─────
   //   面板「让她现在处理」写 state/vlog-fix-request.json；或她自己看队列里 fixState==='todo'。
@@ -1886,7 +2014,7 @@ export function startScheduler(ctx, opts) {
           ].filter(Boolean).join('\n'),
         }],
       }, new AbortController().signal)
-      try { fs.writeFileSync(VLOG_REWORK, JSON.stringify({ lastAt: new Date().toISOString(), ids: rework.slice(0, 3).map((x) => x.id) }, null, 2) + '\n') } catch {}
+      try { writeJsonAtomic(VLOG_REWORK, { lastAt: new Date().toISOString(), ids: rework.slice(0, 3).map((x) => x.id) }) } catch {}
       try { if (fs.existsSync(VLOG_FIX_REQ)) fs.unlinkSync(VLOG_FIX_REQ) } catch {}
       log('[bili-whale] 驳回返工：已叫醒她重做 ' + rework.length + ' 条' + (reqFresh ? '（控制台点名）' : ''))
       return true
@@ -2012,7 +2140,7 @@ export function startScheduler(ctx, opts) {
       if (!ns[akey]) {
         const n = attackPending()
         ns[akey] = new Date().toISOString()
-        try { fs.writeFileSync(NUDGE, JSON.stringify(ns, null, 2)) } catch {}
+        try { writeJsonAtomic(NUDGE, ns) } catch {}
         if (n > 0) {
           try {
             await ensureSession()
@@ -2051,7 +2179,7 @@ export function startScheduler(ctx, opts) {
         const last = ns[tkey] ? new Date(ns[tkey]).getTime() : 0
         if (!last || Date.now() - last > 90 * 60_000) {
           ns[tkey] = new Date().toISOString()
-          try { fs.writeFileSync(NUDGE, JSON.stringify(ns, null, 2)) } catch {}
+          try { writeJsonAtomic(NUDGE, ns) } catch {}
           try {
             await ensureSession()
             await promptBili({
@@ -2089,7 +2217,7 @@ export function startScheduler(ctx, opts) {
       const lastNudge = ns[key] ? new Date(ns[key]).getTime() : 0
       if (lastNudge && Date.now() - lastNudge < gapMs) continue
       ns[key] = new Date().toISOString()
-      try { fs.writeFileSync(NUDGE, JSON.stringify(ns, null, 2)) } catch {}
+      try { writeJsonAtomic(NUDGE, ns) } catch {}
 
       // 还在本类时段里 → 正常提醒；已经过了（只有上线日）→ 补发口吻（必须带 --catchup）
       const inSlot = inSlotNow
@@ -2169,7 +2297,7 @@ export function startScheduler(ctx, opts) {
       if (need > 0 && h >= qzAt && h < 23.95 && tries < 2 && (!lastQ || Date.now() - lastQ > 100 * 60_000)) {
         ns[qkey] = new Date().toISOString()
         ns[`${today()}:qzone-n`] = tries + 1
-        try { fs.writeFileSync(NUDGE, JSON.stringify(ns, null, 2)) } catch {}
+        try { writeJsonAtomic(NUDGE, ns) } catch {}
         try {
           await ensureSession()
           await promptBili({
@@ -2221,7 +2349,7 @@ export function startScheduler(ctx, opts) {
       if (h >= pubAt && h < 23.9 && pTries < 2 && (!lastP || Date.now() - lastP > 90 * 60_000)) {
         ns[pkey] = new Date().toISOString()
         ns[today() + ':qzone-public-n'] = pTries + 1
-        try { fs.writeFileSync(NUDGE, JSON.stringify(ns, null, 2)) } catch {}
+        try { writeJsonAtomic(NUDGE, ns) } catch {}
         try {
           // 2026-11-20：刷动态跑在自己的会话里（以前跟 B站 挤一个会话 → 花费算进 bili、
           // 还把那个 40 万 token 的上下文越撑越大）。
@@ -2319,7 +2447,7 @@ export function startScheduler(ctx, opts) {
       if (rDue && rTries < 2 && (!lastR || Date.now() - lastR > 60 * 60_000)) {
         ns[rkey] = new Date().toISOString()
         ns[`${today()}:report-n`] = rTries + 1
-        try { fs.writeFileSync(NUDGE, JSON.stringify(ns, null, 2)) } catch {}
+        try { writeJsonAtomic(NUDGE, ns) } catch {}
         try {
           await ensureSession()
           await promptBili({
@@ -2370,6 +2498,7 @@ export function startScheduler(ctx, opts) {
     setTimeout(() => { liveTick().catch(() => {}) }, 20_000),
     setTimeout(() => { qzoneWatchTick().catch(() => {}) }, 40_000),   // 空间互动监看：首次基线（只记不叫）
     setTimeout(() => { todoTick().catch(() => {}) }, 45_000),         // 待办：启动后补一次到点的
+    setTimeout(() => { customTaskTick().catch(() => {}) }, 47_000),   // 自定义任务：启动后补一次到点的
     setTimeout(() => { tripleTick().catch(() => {}) }, 50_000),       // 每日三连：启动后补一次（当天到点还没做就做）
     setTimeout(() => { vlogTick().catch(() => {}) }, 55_000),         // 每日 vlog：启动后补一次（谷期内还没做就叫她）
     setTimeout(() => { town.collectTick().catch(() => {}) }, 35_000),  // 小镇：启动先采一次（只读，没码就跳过）
@@ -2382,6 +2511,8 @@ export function startScheduler(ctx, opts) {
   const timerQz = setInterval(() => { qzoneWatchTick().catch(() => {}) }, 60_000)
   // 待办提醒：每分钟看一次到点没（同一条 10 分钟内不重复叫）
   const timerTodo = setInterval(() => { todoTick().catch(() => {}) }, 60_000)
+  // 自定义任务：每分钟看一次到点没（每条每天只触发一次；一次性触发后自动收尾）
+  const timerTask = setInterval(() => { customTaskTick().catch(() => {}) }, 60_000)
   // 每日三连：每分钟看一次「到点没 · 今天做了没」（真正动作由 triple.enabled/time 决定）
   const timerTriple = setInterval(() => { tripleTick().catch(() => {}) }, 60_000)
   // 每日 vlog：每分钟看一次「在不在谷期窗口 · 今天做没做」
@@ -2414,7 +2545,7 @@ export function startScheduler(ctx, opts) {
       // ⭐ 直播间是**单独开关**：保存设置就立刻生效（点开就跑 ✓ 关掉就停 ✓），不等下一轮定时器
       liveTick().catch(() => {})
     },
-    stop() { town.stop(); clearInterval(timer); clearInterval(timer2); clearInterval(timer3); clearInterval(timerDyn); clearInterval(timerDm); clearInterval(timerChat); clearInterval(timerQz); clearInterval(timerTodo); clearInterval(timerTriple); clearInterval(timerVlog); clearInterval(timerTown); for (const t of startupTimers) clearTimeout(t); try { liveProc?.kill() } catch {} try { permissionListenerOff?.() } catch {} },
+    stop() { town.stop(); clearInterval(timer); clearInterval(timer2); clearInterval(timer3); clearInterval(timerDyn); clearInterval(timerDm); clearInterval(timerChat); clearInterval(timerQz); clearInterval(timerTodo); clearInterval(timerTask); clearInterval(timerTriple); clearInterval(timerVlog); clearInterval(timerTown); for (const t of startupTimers) clearTimeout(t); try { liveProc?.kill() } catch {} try { permissionListenerOff?.() } catch {} },
     /** 切角色时用：停定时器 + 取消当前 DSH 会话的在途回合，避免旧人格继续跑。 */
     async retire() {
       this.stop();

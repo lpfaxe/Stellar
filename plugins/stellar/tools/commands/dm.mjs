@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url'
 import { config } from '../lib/config.mjs'
 import { assertInteractEnabled } from '../lib/interact.mjs'
 import { gate, record } from '../lib/quota-gate.mjs'
+import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
 
 const argv = process.argv.slice(2)
 const opt = {}
@@ -50,7 +51,7 @@ const TO = String(opt.to ?? '').trim()
 const HOME = process.env.USERPROFILE || process.env.HOME || '.'
 const CRED = accountBili('credentials.json')
 const QUOTA = biliState('dm-quota.json')
-const cred = JSON.parse(fs.readFileSync(CRED, 'utf8'))
+const cred = readCredentialsStrict(CRED)
 const cfg = config()
 const OWNER = String(cfg.owner?.mid ?? '').trim()
 const OWNER_NAME = String(cfg.owner?.name ?? '主人')

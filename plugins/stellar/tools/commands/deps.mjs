@@ -14,6 +14,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { ffmpegInfo } from '../lib/ffmpeg.mjs'
 import { CMD_MAP } from '../lib/cmd-map.mjs'
+import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
 
 const HOME = process.env.USERPROFILE || process.env.HOME || '.'
 const cred = accountBili('credentials.json')
@@ -25,7 +26,7 @@ const items = []
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 let credOk = false, credNote = ''
 try {
-  const c = JSON.parse(fs.readFileSync(cred, 'utf8'))
+  const c = readCredentialsStrict(cred)
   const miss = ['sessdata', 'bili_jct'].filter((k) => !c[k] || !String(c[k]).trim())
   if (miss.length) { credNote = `缺字段：${miss.join(', ')}` }
   else {

@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { accountBili } from './state-paths.mjs'
+import { readCredentialsFile } from '../../../../src/bili-credentials.js'
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const REFERER = 'https://member.bilibili.com/platform/upload/video/frame'
@@ -21,7 +22,8 @@ export const CREATIVE_URL = 'https://member.bilibili.com/platform/upload/video/f
 export function readCredentials() {
   const file = accountBili('credentials.json')
   let raw = {}
-  try { raw = JSON.parse(fs.readFileSync(file, 'utf8')) } catch { raw = {} }
+  // 凭据是 DPAPI 加密的（v1.5.0 起），必须走统一解密；文件坏了就当没登录，交给上层报错。
+  try { raw = readCredentialsFile(file) || {} } catch { raw = {} }
   const sessdata = String(raw.sessdata || raw.SESSDATA || '').trim()
   const csrf = String(raw.bili_jct || raw.biliJct || raw.csrf || '').trim()
   return { file, sessdata, csrf, mid: String(raw.mid || ''), name: String(raw.name || ''), ok: Boolean(sessdata && csrf) }

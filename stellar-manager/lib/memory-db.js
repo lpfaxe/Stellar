@@ -129,17 +129,21 @@ function readJobs(db) {
 
 /** 做梦运维（P2）：还有多少原文等着做梦、上次做成什么样。
  *
- * 只统计最近三天的 daily 话题（worker 的窗口是 3 天）；更老的未做梦条目
- * 单独算在 undreamed 里，避免面板显示「积压 0」却漏了历史。
+ * 口径跟 worker 一致（2026-12-09 起）：队列不再只看最近三天，老话题也在队列里、
+ * 只是排得靠后。所以 backlog = 全部未做梦 daily；atRisk = 其中超过 7 天、
+ * 再不做梦就会被 pruneWindow 的兜底删掉的那部分（面板要用它提示紧急度）。
  */
 function readDreamState(db, jobs) {
   const since = dayOf(Date.now() - 3 * 24 * 60 * 60 * 1000)
-  const backlog = countOf(db, "SELECT COUNT(*) FROM topic WHERE tier = 'daily' AND dreamed_at = 0 AND day_key >= ?", since)
-  const undreamed = countOf(db, "SELECT COUNT(*) FROM topic WHERE tier = 'daily' AND dreamed_at = 0")
+  const backlog = countOf(db, "SELECT COUNT(*) FROM topic WHERE tier = 'daily' AND dreamed_at = 0")
+  const atRiskSince = dayOf(Date.now() - 7 * 24 * 60 * 60 * 1000)
+  const atRisk = countOf(db, "SELECT COUNT(*) FROM topic WHERE tier = 'daily' AND dreamed_at = 0 AND day_key < ?", atRiskSince)
+  const undreamed = backlog
   const totalDaily = countOf(db, "SELECT COUNT(*) FROM topic WHERE tier = 'daily'")
   const last = (jobs || []).filter(function (j) { return j.name === 'dream' })[0] || null
   return {
     backlog,
+    atRisk,
     undreamed,
     totalDaily,
     since,

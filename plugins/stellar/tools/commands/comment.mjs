@@ -20,7 +20,7 @@ import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { config } from '../lib/config.mjs'
-import { assertInteractEnabled, checkCommentAge, printAgeBlock } from '../lib/interact.mjs'
+import { assertInteractEnabled, assertCommentEnabled, checkCommentAge, printAgeBlock } from '../lib/interact.mjs'
 // 2026-10-20（管理员定）：普通评论的硬闸门 —— 想说话就说话，但别把自己说成刷屏号 ✗
 //   一天 30 条 · 同一 UP 10 分钟 ≤1 · 同一视频 60 分钟 ≤1（默认值在 lib/limits.mjs；
 //   2026-10-22 起可在设置页 / bili.config.json 的 limits 段改）
@@ -33,13 +33,31 @@ import {
 import { myDynamicKinds } from "../lib/my-dynamics.mjs"
 import { assertOutboundIdentitySafe } from '../lib/outbound-guard.mjs'
 import { findByParent as findAttack, setStatus as setAttackStatus } from '../lib/attacks.mjs'
+import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
+import { schedulerAutoActive, autoOriginHint } from '../lib/auto-origin.mjs'
 
 // ── 限额闸（B 档「限额自主」的代码强制部分，2026-10-14 主人选 B 档）────────────────
 // 语义：闸门**只管自主发言**（带 --auto，即"她自己决定说的"）；主人当场授权的发言不拦 ✓
 // 这一层存在的理由：主人明确要求"限频写进代码，不是写进你的自觉里"。
 // --share（2026-10-17 加）：分享型 —— "把看到的好东西 @ 主人"。它**不看白名单**，
 //   但受**每日合计 ≤3**、**同一视频 7 天内一次**两条硬限制（由 quota.mjs 强制）。
-const AUTO = process.argv.includes('--auto')
+// 2026-12-10 S2-5：--auto 不再能自证。
+//   · 调度器活着（每 tick 刷新标记）→ 本次调用即使漏写 --auto，也按自主发言过闸；
+//   · 主人当场授权 → 必须写 --owner（绕过限额，并记录成主人授权）；
+//   · 标记过期却写 --auto → 直接拒绝，不允许调用方自己宣布"我是自主的"。
+const AUTO_FLAG = process.argv.includes('--auto')
+const OWNER_APPROVED = process.argv.includes('--owner') || process.argv.includes('--owner-approved')
+const AUTO_SERVER = schedulerAutoActive()
+if (AUTO_FLAG && !AUTO_SERVER) {
+  console.error('✗ ' + autoOriginHint())
+  process.exit(4)
+}
+if (AUTO_FLAG && OWNER_APPROVED) {
+  console.error('✗ --auto 与 --owner 不能同时传：要么自主过闸，要么主人当场授权。')
+  process.exit(4)
+}
+// 非主人授权的一律按自主发言过闸：漏写 --auto 也不能绕过 free-gate。
+const AUTO = !OWNER_APPROVED
 const SHARE = process.argv.includes('--share')
 // --once-per-person（2026-10-17 加）：同一个人 30 天内最多只回一条（只对"回复某人"生效）。
 // 2026-10-18 接线：不传旗标时按配置决定（config.listen.oncePerPerson ✓ 设置页那个开关）
@@ -135,6 +153,8 @@ if (!oid || (!bvid && !refererArg) || !message) {
 }
 if (dry && go) { console.error('pick either --dry or --go, not both'); process.exit(2) }
 if (!dry && !go) { console.error('refusing to run without an explicit --dry or --go'); process.exit(2) }
+// 2026-12-10 主人要求：发评论/回复总闸默认关着 —— dry 也不放行（不会发，但没必要让她在那儿空转）。
+if (!assertCommentEnabled(AUTO ? '自动评论/回复' : '评论')) process.exit(3)
 // 沉默逛：--dry 允许预览，--go 一律拒绝；不能只靠提示词自觉。
 if (!dry && !assertInteractEnabled(AUTO ? '自动评论/回复' : '评论')) process.exit(3)
 
@@ -150,7 +170,7 @@ if (SHARE) {
     console.error('分享已在设置里关闭（share.enabled = false）→ 这次不发（筛/深读/日记照常 ✓）')
     process.exit(3)
   }
-  if (!AUTO) { console.error('--share 必须与 --auto 同传（分享型也是"她自己决定说的"）'); process.exit(2) }
+  if (!AUTO) { console.error('--share 必须与 --auto 同传（分享型也是"她自己决定说的"）；主人当场授权请用 --owner'); process.exit(2) }
   const ow = config().owner ?? {}
   if (!ow.name) { console.error('--share 需要先配置 owner.name（要 @ 谁）'); process.exit(2) }
   // ── 「标尺」（2026-10-18 加，Kimi 提议 + 主人认可）────────────────────
@@ -227,7 +247,7 @@ if (!fs.existsSync(credPath)) {
   console.error('create it with {"sessdata":"...","bili_jct":"...","buvid3":"..."}')
   process.exit(3)
 }
-const cred = JSON.parse(fs.readFileSync(credPath, 'utf8'))
+const cred = readCredentialsStrict(credPath)
 const missing = ['sessdata', 'bili_jct', 'buvid3'].filter((k) => !cred[k] || String(cred[k]).trim() === '')
 if (missing.length) {
   console.error(`credentials file is missing values for: ${missing.join(', ')}`)
@@ -439,7 +459,7 @@ if (dry) {
 // 闸门：自主发言（--auto）或分享型（--share）才拦；主人授权的发言只显示额度
 {
   const target = bvid ? `BV:${bvid}` : `oid:${oid}`
-  const chk = quota(['check', '--type', 'comment', '--target', target, ...(SHARE ? ['--share'] : AUTO ? ['--auto'] : [])])
+  const chk = quota(['check', '--type', 'comment', '--target', target, ...(OWNER_APPROVED ? ['--owner'] : SHARE ? ['--share'] : AUTO ? ['--auto'] : [])])
   console.log(`\n[限额闸] ${chk.out}`)
   if (chk.code !== 0) {
     console.error('  → 拒绝发送。这是硬约束第 4 条的代码实现，不要绕过（要发请主人当场授权，或改白名单/额度）。')
@@ -538,7 +558,7 @@ if (out.code === 0) {
     ...(parent && DYN_KIND ? ['--mine', DYN_KIND] : []),
     ...(toMid ? ['--to-mid', String(toMid)] : []),
     ...(parent ? ['--parent-id', String(parent)] : []),
-    ...(SHARE ? ['--share'] : AUTO ? ['--auto'] : [])])
+    ...(OWNER_APPROVED ? ['--owner'] : SHARE ? ['--share'] : AUTO ? ['--auto'] : [])])
   console.log(`  [限额闸] ${rec.out}`)
   // 自主 / 分享型 → **自动报备**（把 AGENTS 里的"约定"落到代码里；后端由 config.notify 决定）
   if (AUTO || SHARE) {

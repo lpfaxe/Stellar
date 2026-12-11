@@ -116,12 +116,72 @@ export const DEFAULTS = {
   shots: { dir: '', retentionDays: 7, maxMB: 0 },
 }
 
+// 2026-12-10 S2-1：配置文件坏了不能静默按「全开」跑。
+// 旧实现 catch 后 user={}，再 merge(DEFAULTS) —— 自动醒、自动评论、发说说、三连、vlog
+// 全部回到默认开启，主人以为关了的能力反而开了。现在坏配置走 FAILSAFE：
+// 所有会自己对外动作的开关一律关，只保留读/展示类能力，并把原因暴露给调用方。
 const merge = (base, over) => {
   const out = { ...base }
   for (const [k, v] of Object.entries(over || {})) {
     out[k] = (v && typeof v === 'object' && !Array.isArray(v)) ? merge(base[k] ?? {}, v) : v
   }
   return out
+}
+
+// 2026-12-10 S2-1：配置坏掉时的失败闭合形态。
+// 只关「会自动对外做事」的开关，不碰额度/数字；修好文件后下一轮自动恢复。
+const FAILSAFE = merge(DEFAULTS, {
+  interact: { enabled: false },
+  night: { enabled: false },
+  qzone: { enabled: false, watch: false },
+  report: { enabled: false },
+  triple: { enabled: false },
+  vlog: { enabled: false },
+  town: { enabled: false, actions: false, turns: { enabled: false, wake: false } },
+  dynamics: { enabled: false },
+  listen: { comment: false, dm: false, live: false },
+  share: { enabled: false },
+  focus: { enabled: false },
+  wake: { mergeGapMin: 0, maxCallsPerTurn: 0 },
+})
+
+let warnedParseError = ''
+
+/**
+ * 配置文件的健康状态（给调度器/面板/CLI 的失败可见入口）。
+ * 不读缓存：主人刚修好文件时下一次调用就要变绿。
+ */
+export function configHealth() {
+  let raw
+  try {
+    raw = fs.readFileSync(configPath, 'utf8')
+  } catch (error) {
+    if (error?.code === 'ENOENT') {
+      return { ok: true, exists: false, file: configPath, error: '', code: '', hint: '' }
+    }
+    return {
+      ok: false, exists: true, file: configPath, code: 'CONFIG_READ_FAILED',
+      error: String(error?.message || error).slice(0, 300),
+      hint: '读不了配置文件，已按「全部自动行为关闭」运行；检查文件权限/占用，或先在控制台设置页保存一次。',
+    }
+  }
+  try {
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {
+        ok: false, exists: true, file: configPath, code: 'CONFIG_NOT_OBJECT',
+        error: '配置文件顶层不是对象',
+        hint: '把 bili.config.json 改回 { ... } 的对象；已按「全部自动行为关闭」运行。',
+      }
+    }
+    return { ok: true, exists: true, file: configPath, error: '', code: '', hint: '' }
+  } catch (error) {
+    return {
+      ok: false, exists: true, file: configPath, code: 'CONFIG_PARSE_FAILED',
+      error: String(error?.message || error).slice(0, 300),
+      hint: '配置文件 JSON 解析失败，已按「全部自动行为关闭」运行；修好 JSON（或删掉该文件用默认值）后下一轮自动恢复。',
+    }
+  }
 }
 
 let cache = null
@@ -140,10 +200,33 @@ export function config() {
     key = `${stat.mtimeMs}:${stat.size}`
   } catch { /* 没有用户配置 */ }
   if (cache && key === cacheKey) return cache
+  const health = configHealth()
   let user = {}
-  try { user = JSON.parse(fs.readFileSync(configPath, 'utf8')) } catch { /* 没配置就用默认 */ }
-  cache = merge(DEFAULTS, user)
-  cache.__hasUserFile = Object.keys(user).length > 0
+  if (health.ok) {
+    try { user = JSON.parse(fs.readFileSync(configPath, 'utf8')) } catch { /* 已由 configHealth 判过；这里保持默认 */ }
+  }
+  if (!health.ok) {
+    cache = { ...FAILSAFE }
+    cache.__hasUserFile = true
+    cache.__configError = health.error
+    cache.__configCode = health.code
+    cache.__configHint = health.hint
+    cache.__configFailsafe = true
+    cache.__configFile = configPath
+    if (warnedParseError !== health.error) {
+      warnedParseError = health.error
+      try { console.error('[config] ' + health.code + '：' + health.error + ' —— ' + health.hint) } catch {}
+    }
+  } else {
+    cache = merge(DEFAULTS, user)
+    cache.__hasUserFile = Object.keys(user).length > 0
+    cache.__configError = ''
+    cache.__configCode = ''
+    cache.__configHint = ''
+    cache.__configFailsafe = false
+    cache.__configFile = configPath
+    warnedParseError = ''
+  }
   // 模式叠加：摸鱼模式要「醒几次」临时抬上去。写法上是覆盖读取结果，
   // 磁盘上的 bili.config.json 一个字都不动（面板的“她每天做什么”看到的仍是原值）。
   // 2026-11-22 主人：视频目标 / 好友爱看恢复平常值 → 这两个键不再出现在 idle 的覆盖里。

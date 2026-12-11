@@ -2,6 +2,7 @@
 import path from 'node:path'
 import { CFG_FILE, REPO, SURF } from './paths.js'
 import { readJson, todayKey, weekStartLocal } from './util.js'
+import { sameOriginAvatar } from './avatars.js'
 import { contactIndex, labelForKey, nameForKey, relationFor, personOf } from './people.js'
 
 // ── 今天的花费 ────────────────────────────────────────────────────────────────
@@ -184,7 +185,8 @@ export async function buildCost() {
         key,
         name: nameForKey(index, key),
         relation: relationFor(index, key),
-        avatar: p ? p.avatar : '',
+        // 同源代理：浏览器别直连 qlogo（会被拦成空圆）
+        avatar: p ? sameOriginAvatar(p.avatar) : '',
         cost: s.cost,
         tokens: s.tokens,
         turns: s.turns,

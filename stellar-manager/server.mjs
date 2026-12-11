@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
+import { pipeFile } from './lib/pipe-file.js'
 import { BRIDGE_CFG, CFG_FILE, HOST, PORT } from './lib/paths.js'
 import { appendAudit, atomicWriteJson, clampNum, logLine, maskText, readBody, readJson, sendJson } from './lib/util.js'
 import { applySecurity, clientIp, crossSite, currentToken, gate, handleLogin, handleLogout, isAuthed, isLoopback, issueLoginCode, lanAddresses, publicV6Addresses, requestScope, requireWrite, rotateToken, securitySnapshot, sessionInfo, setPassphrase, validConsoleToken } from './lib/auth.js'
@@ -12,6 +13,7 @@ import { addMemoryItem, buildLexicon, buildMemory, buildMemoryTiers, buildSticke
 import { buildAgentState } from './lib/her.js'
 import { actionReportRequest, readReports } from './lib/report.js'
 import { readTodos, addTodoFromPanel, removeTodoFromPanel } from './lib/todos.js'
+import { customTasksSnapshot, saveCustomTask, deleteCustomTask, setCustomTaskEnabled } from './lib/custom-tasks.js'
 import { buildDynamics } from './lib/dynamics.js'
 import { buildQzonePublic, clearQzoneShots, qzoneShotFile } from './lib/qzone-public.js'
 import { biliCoverFile, buildBiliVideos, clearBiliCovers, deleteBiliVideo } from './lib/bili-videos.js'
@@ -27,12 +29,15 @@ import { buildTown, townPluginStatus, setTownPluginEnabled, listTownAlbum, townA
 import { clearNamedTunnel, ensureTunnel, resumeTunnel, setNamedTunnel, startTunnel, stopTunnel } from './lib/tunnel.js'
 import { restartDsh, resumeRestartPolling, reconcileRestartState } from './lib/dsh.js'
 import { noteRemoteWrite, remoteWriteDecision } from './lib/remote-restart.js'
+import { displayBook } from './lib/contacts.js'
 import { ensureContacts, loadAllowPrivate, loadContacts, saveContacts, setContactAllow, syncContacts } from './lib/contacts.js'
+import { serveAvatar } from './lib/avatars.js'
 import { readChatAudit, readOutbox, readPendingOutbox, seedOutboxFromToolCalls } from './lib/outbox.js'
 import { contactIndex, nameForKey, relationFor } from './lib/people.js'
 import { flushBridgeOutbox, readTaskState, sendOwnerCommand, setPaused, wakeOwner } from './lib/task.js'
 import { readRunMode, saveRunMode } from './lib/run-mode.js'
 import { powerStatus, savePowerPlan, sleepNow } from './lib/power-plan.js'
+import { moodPanelSnapshot, resetMoodNow, saveMoodPanelConfig } from './lib/mood.js'
 import { buildWebImages, clearWebImages, deleteWebImage, webImageFile } from './lib/web-images.js'
 import { deleteFile as deleteCabinetFile, filePath as cabinetFilePath, listFiles as listCabinetFiles, saveFile as saveCabinetFile, saveStream as saveCabinetStream } from './lib/files.js'
 import { readVoicePanel, restoreVoicePanel, saveVoicePanel } from './lib/voice-style.js'
@@ -157,6 +162,15 @@ const server = http.createServer(async (req, res) => {
       appendAudit('remote-allow-' + action, { cidr: String(body && body.cidr || ''), ok: Boolean(r.ok) })
       return sendJson(res, r.ok ? 200 : 400, r.ok ? { ...r, canManage: true } : r)
     }
+    // 2026-12-10 S2-9：公网隧道里的只读会话不该看到本机会话 IP/UA 和爆破失败记录。
+    if ((url.pathname === '/api/security' || url.pathname === '/api/metrics') && requestScope(req) === 'public') {
+      return sendJson(res, 403, {
+        ok: false,
+        code: 'readonly-public',
+        message: '公网隧道不提供会话明细与登录审计',
+        hint: '在本机或同一 WiFi 下打开控制台查看。',
+      })
+    }
     if (url.pathname === '/api/security') {
       return sendJson(res, 200, {
         loopback: isLoopback(req),
@@ -192,9 +206,21 @@ const server = http.createServer(async (req, res) => {
       // 删记忆是写操作：公网隧道不给删（审计实测它能排进删除队列）
       if (!requireWrite(req, res)) return
       const body = await readBody(req)
-      if (body.confirm !== true) return sendJson(res, 400, { ok: false, message: '要删记忆必须带 confirm:true（二次确认）' })
-      if (!body.id) return sendJson(res, 400, { ok: false, message: '缺少 id' })
-      return sendJson(res, 200, queueMemoryForget(body.id))
+      if (body.confirm !== true) return sendJson(res, 400, { ok: false, code: 'CONFIRM_REQUIRED', message: '要删记忆必须带 confirm:true（二次确认）', error: '要删记忆必须带 confirm:true（二次确认）', hint: '在记忆页点「忘记」会带上确认；不要直接调接口。' })
+      if (!body.id) return sendJson(res, 400, { ok: false, code: 'MEMORY_ID_REQUIRED', message: '缺少 id', error: '缺少 id', hint: '刷新记忆页后重试。' })
+      try {
+        return sendJson(res, 200, await queueMemoryForget(body.id))
+      } catch (e) {
+        const code = (e && e.code) || 'MEMORY_FORGET_FAILED'
+        appendAudit('memory-forget-rejected', { id: String(body.id || ''), by: clientIp(req), code, error: String(e && e.message || e) })
+        return sendJson(res, code === 'PLUGIN_SOURCE_UNAVAILABLE' ? 503 : 400, {
+          ok: false,
+          code,
+          message: String(e && e.message || e),
+          error: String(e && e.message || e),
+          hint: (e && e.hint) || '刷新记忆页后重试；如果一直失败，把控制台日志发主人。'
+        })
+      }
     }
     if (url.pathname === '/api/lexicon') return sendJson(res, 200, buildLexicon({
       q: url.searchParams.get('q') || '',
@@ -255,13 +281,99 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { ok: false, message })
       }
     }
+    // 自定义任务：主人排「每天/每周几/一次性的某件事」，写 state/custom-tasks.json，
+    // 调度器下一分钟按新表跑；到点叫醒她去做（不是提醒谁）。
+    if (url.pathname === '/api/custom-tasks') return sendJson(res, 200, { ...customTasksSnapshot(), canWrite: requestScope(req) !== 'public' })
+    if (url.pathname === '/api/custom-task-save' && req.method === 'POST') {
+      if (!requireWrite(req, res)) return
+      try {
+        const body = await readBody(req)
+        const out = saveCustomTask(body)
+        appendAudit('custom-task-save', { id: out.item?.id, kind: out.item?.schedule?.kind, time: out.item?.schedule?.time, by: clientIp(req) })
+        logLine('custom-task save #' + (out.item?.id || '?') + ' ' + String(out.item?.text || '').slice(0, 40))
+        return sendJson(res, 200, { ok: true, item: out.item, tasks: out.tasks })
+      } catch (e) {
+        const message = String(e && e.message || e)
+        appendAudit('custom-task-save-rejected', { by: clientIp(req), error: message })
+        return sendJson(res, 400, { ok: false, code: 'INVALID_ARGUMENT', message, hint: '检查写法：时间用 HH:MM；每周任务至少选一天；一次性任务要选未来的日期。' })
+      }
+    }
+    if (url.pathname === '/api/custom-task-delete' && req.method === 'POST') {
+      if (!requireWrite(req, res)) return
+      try {
+        const body = await readBody(req)
+        const out = deleteCustomTask(body.id)
+        appendAudit('custom-task-delete', { id: String(body.id || ''), by: clientIp(req) })
+        logLine('custom-task delete #' + String(body.id || '?'))
+        return sendJson(res, 200, { ok: true, tasks: out.tasks })
+      } catch (e) {
+        const message = String(e && e.message || e)
+        appendAudit('custom-task-delete-rejected', { by: clientIp(req), error: message })
+        return sendJson(res, 400, { ok: false, code: 'NOT_FOUND', message, hint: '刷新列表后确认这条任务还在不在。' })
+      }
+    }
+    if (url.pathname === '/api/custom-task-toggle' && req.method === 'POST') {
+      if (!requireWrite(req, res)) return
+      try {
+        const body = await readBody(req)
+        const out = setCustomTaskEnabled(body.id, body.enabled === true)
+        appendAudit('custom-task-toggle', { id: String(body.id || ''), enabled: body.enabled === true, by: clientIp(req) })
+        return sendJson(res, 200, { ok: true, tasks: out.tasks })
+      } catch (e) {
+        const message = String(e && e.message || e)
+        appendAudit('custom-task-toggle-rejected', { by: clientIp(req), error: message })
+        return sendJson(res, 400, { ok: false, code: 'INVALID_ARGUMENT', message, hint: '刷新列表后重试；任务可能已经被删掉了。' })
+      }
+    }
     if (url.pathname === '/api/dynamics') return sendJson(res, 200, buildDynamics(clampNum(url.searchParams.get('limit'), 1, 50, 12)))
     // 她今天的任务清单：只读汇总（看视频/刷动态/说说/三连/日报/搭话/记忆……）
     if (url.pathname === '/api/daily-tasks') return sendJson(res, 200, buildDailyTasks())
     // 她每天做什么：可改的每日任务开关与数量（写 bili.config.json / 仓库 config.json）
     if (url.pathname === '/api/daily-plan' && req.method === 'GET') return sendJson(res, 200, buildDailyPlan())
+    // 她的心情（影子模式）：只读 state/mood.json，画曲线；不注入提示词。
+    if (url.pathname === '/api/mood' && req.method === 'GET') {
+      const snap = moodPanelSnapshot()
+      return sendJson(res, 200, { ...snap, canWrite: requestScope(req) !== 'public' })
+    }
+    if (url.pathname === '/api/mood-save' && req.method === 'POST') {
+      if (!requireWrite(req, res)) return
+      try {
+        const body = await readBody(req)
+        const out = saveMoodPanelConfig(body)
+        appendAudit('mood-save', { by: clientIp(req), keys: Object.keys(body || {}).slice(0, 8) })
+        logLine('mood save: ' + Object.keys(body || {}).slice(0, 8).join(','))
+        return sendJson(res, 200, out)
+      } catch (e) {
+        const message = String((e && e.message) || e)
+        appendAudit('mood-save-rejected', { by: clientIp(req), error: message })
+        return sendJson(res, 400, {
+          ok: false,
+          code: 'INVALID_ARGUMENT',
+          message,
+          hint: '检查数值范围：基线 0.2–0.9，负面半衰期 10–240 分钟，每日负面上限 0–8。'
+        })
+      }
+    }
+    if (url.pathname === '/api/mood-reset' && req.method === 'POST') {
+      if (!requireWrite(req, res)) return
+      try {
+        const out = resetMoodNow()
+        appendAudit('mood-reset', { by: clientIp(req) })
+        return sendJson(res, 200, out)
+      } catch (e) {
+        return sendJson(res, 400, {
+          ok: false,
+          code: 'WRITE_FAILED',
+          message: String((e && e.message) || e),
+          hint: '确认 %USERPROFILE%\\.dsh\\stellar\\state 可写，再点一次。'
+        })
+      }
+    }
     // 今天刷的公开动态（好友爱看）：数据来自 qzone.mjs 写的 state/qzone-public-day.json
     if (url.pathname === '/api/qzone-public') return sendJson(res, 200, buildQzonePublic())
+    // 头像同源代理：/api/avatar?uin=<QQ>|?gid=<群号>（lib/avatars.js）。
+    // 为什么不让浏览器直连 qlogo：广告拦截/代理/证书会把 <img> 静默拦掉，只剩一个黑圈。
+    if (url.pathname === '/api/avatar' && req.method === 'GET') return serveAvatar(req, res, url)
     // 她看动态时截下来的图（只服务 state/qzone-public-shots/<今天>/ 里真实存在的文件）
     if (url.pathname === '/api/qzone-public/shot') {
       const hit = qzoneShotFile(new Date().toLocaleDateString('sv-SE'), url.searchParams.get('name') || '')
@@ -269,7 +381,7 @@ const server = http.createServer(async (req, res) => {
       const type = /\.png$/i.test(hit) ? 'image/png' : (/\.webp$/i.test(hit) ? 'image/webp' : (/\.gif$/i.test(hit) ? 'image/gif' : 'image/jpeg'))
       const stat = fs.statSync(hit)
       res.writeHead(200, { 'content-type': type, 'content-length': stat.size, 'cache-control': 'no-store' })
-      return fs.createReadStream(hit).pipe(res)
+      return pipeFile(res, hit)
     }
     // 今天刷的 B站视频：观看历史（文字）+ 今日图片池里的封面
     if (url.pathname === '/api/bili-videos') return sendJson(res, 200, buildBiliVideos({ day: url.searchParams.get('day') || undefined }))
@@ -279,7 +391,7 @@ const server = http.createServer(async (req, res) => {
       const type = /\.png$/i.test(hit) ? 'image/png' : (/\.webp$/i.test(hit) ? 'image/webp' : (/\.gif$/i.test(hit) ? 'image/gif' : 'image/jpeg'))
       const stat = fs.statSync(hit)
       res.writeHead(200, { 'content-type': type, 'content-length': stat.size, 'cache-control': 'no-store' })
-      return fs.createReadStream(hit).pipe(res)
+      return pipeFile(res, hit)
     }
     // ── B站 登录：控制台扫码，账号状态常显（2026-12-02）─────────────────────
     // 不代理 DSH 的 /dsh-stellar/api（那条要 DSH 鉴权）；面板进程直接复用插件模块。
@@ -343,10 +455,10 @@ const server = http.createServer(async (req, res) => {
         const end = m[2] ? Math.min(Number(m[2]), stat.size - 1) : stat.size - 1
         if (start >= stat.size || end < start) { res.writeHead(416, { 'content-range': 'bytes */' + stat.size }); return res.end() }
         res.writeHead(206, { 'content-type': type, 'content-length': end - start + 1, 'content-range': 'bytes ' + start + '-' + end + '/' + stat.size, 'accept-ranges': 'bytes', 'cache-control': 'no-store' })
-        return fs.createReadStream(hit.file, { start, end }).pipe(res)
+        return pipeFile(res, hit.file, { start, end })
       }
       res.writeHead(200, { 'content-type': type, 'content-length': stat.size, 'accept-ranges': 'bytes', 'cache-control': 'no-store' })
-      return fs.createReadStream(hit.file).pipe(res)
+      return pipeFile(res, hit.file)
     }
     if (url.pathname === '/api/vlog/action' && req.method === 'POST') {
       const body = await readBody(req)
@@ -481,7 +593,7 @@ const server = http.createServer(async (req, res) => {
       const type = /\.png$/i.test(file) ? 'image/png' : (/\.webp$/i.test(file) ? 'image/webp' : (/\.gif$/i.test(file) ? 'image/gif' : 'image/jpeg'))
       const stat = fs.statSync(file)
       res.writeHead(200, { 'content-type': type, 'content-length': stat.size, 'cache-control': 'no-store' })
-      return fs.createReadStream(file).pipe(res)
+      return pipeFile(res, file)
     }
 
     // ── 她的能力：一组真实生效的开关（写 bili.config.json，调度器/MCP 下轮就生效）──
@@ -547,6 +659,8 @@ const server = http.createServer(async (req, res) => {
       }
     }
     if (url.pathname === '/api/approvals/action' && req.method === 'POST') {
+      // 2026-12-10 S2-9：这是批准别人替她执行的写动作，公网只读来源不能点。
+      if (!requireWrite(req, res)) return
       const body = await readBody(req)
       const by = 'panel:' + clientIp(req)
       const r = actOnApproval(body.id, body.action, by)
@@ -559,7 +673,7 @@ const server = http.createServer(async (req, res) => {
     // ── 通讯录（谁能跟她说话 · 人物档案）────────────────────────────────────
     if (url.pathname === '/api/contacts' && req.method === 'GET') {
       await ensureContacts()
-      const book = loadContacts()
+      const book = displayBook(loadContacts())
       const scope = requestScope(req)
       return sendJson(res, 200, {
         ok: true,
@@ -590,21 +704,33 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, r)
       } catch (e) {
         appendAudit('contact-allow-rejected', { by: clientIp(req), error: String(e && e.message || e) })
-        return sendJson(res, 400, { ok: false, message: String(e && e.message || e) })
+        return sendJson(res, e && e.code === 'STATE_LOCK_TIMEOUT' ? 409 : 400, {
+          ok: false,
+          code: (e && e.code) || 'CONTACT_ALLOW_FAILED',
+          message: String(e && e.message || e),
+          error: String(e && e.message || e),
+          hint: (e && e.hint) || '再点一次；如果一直失败，看控制台日志。'
+        })
       }
     }
     if (url.pathname === '/api/contacts' && req.method === 'POST') {
       if (!requireWrite(req, res)) return
       const body = await readBody(req)
       try {
-        const r = saveContacts(body || {}, { by: 'panel:' + clientIp(req), source: 'panel' })
-        logEvent('contact-save', { by: clientIp(req), count: r.count })
+        const r = await saveContacts(body || {}, { by: 'panel:' + clientIp(req), source: 'panel' })
+        logEvent('contact-save', { by: clientIp(req), count: r.diff.length })
         logLine('contacts updated by panel')
         invalidateStatus()
-        return sendJson(res, 200, r)
+        return sendJson(res, 200, { ...r, book: displayBook(r.book) })
       } catch (e) {
         appendAudit('contact-save-rejected', { by: clientIp(req), error: String(e && e.message || e) })
-        return sendJson(res, 400, { ok: false, message: String(e && e.message || e) })
+        return sendJson(res, e && e.code === 'STATE_LOCK_TIMEOUT' ? 409 : 400, {
+          ok: false,
+          code: (e && e.code) || 'CONTACT_SAVE_FAILED',
+          message: String(e && e.message || e),
+          error: String(e && e.message || e),
+          hint: (e && e.hint) || '再点一次；如果一直失败，看控制台日志。'
+        })
       }
     }
 
@@ -670,7 +796,7 @@ const server = http.createServer(async (req, res) => {
       const type = /\.png$/i.test(file) ? 'image/png' : (/\.webp$/i.test(file) ? 'image/webp' : (/\.gif$/i.test(file) ? 'image/gif' : 'image/jpeg'))
       const stat = fs.statSync(file)
       res.writeHead(200, { 'content-type': type, 'content-length': stat.size, 'cache-control': 'no-store' })
-      return fs.createReadStream(file).pipe(res)
+      return pipeFile(res, file)
     }
     if (url.pathname === '/api/web-images/delete' && req.method === 'POST') {
       if (!requireWrite(req, res)) return
@@ -732,7 +858,7 @@ const server = http.createServer(async (req, res) => {
         'cache-control': 'no-store',
         'content-disposition': (inline ? 'inline' : 'attachment') + '; filename*=UTF-8\'\'' + encodeURIComponent(path.basename(file)),
       })
-      return fs.createReadStream(file).pipe(res)
+      return pipeFile(res, file)
     }
     if (url.pathname === '/api/files/upload' && req.method === 'POST') {
       if (!requireWrite(req, res)) return
@@ -744,23 +870,36 @@ const server = http.createServer(async (req, res) => {
         const name = String(url.searchParams.get('name') || req.headers['x-file-name'] || '')
         try {
           const r = await saveCabinetStream(name, req, { by })
-          if (!r.ok) return sendJson(res, 400, r)
+          // 413 不能降级成 400：前端靠状态码决定是「换文件」还是「重试」。
+          if (!r.ok) return sendJson(res, Number(r.status) || 400, r)
           appendAudit('file-upload', { name: r.name, bytes: r.bytes, by })
           logLine('file upload ' + r.name + ' (' + r.bytes + ' B)')
           return sendJson(res, 200, r)
         } catch (e) {
-          return sendJson(res, 400, { ok: false, message: String(e && e.message || e) })
+          return sendJson(res, Number(e && e.status) || 400, {
+            ok: false,
+            code: (e && e.code) || 'UPLOAD_FAILED',
+            message: String(e && e.message || e),
+            error: String(e && e.message || e),
+            hint: (e && e.hint) || '重新上传一次；如果一直失败，看控制台日志里的 file upload 段落。'
+          })
         }
       }
-      const body = await readJsonBody(req)
       try {
+        const body = await readJsonBody(req)
         const r = saveCabinetFile(String(body.name || ''), String(body.base64 || ''), { by })
-        if (!r.ok) return sendJson(res, 400, r)
+        if (!r.ok) return sendJson(res, Number(r.status) || 400, r)
         appendAudit('file-upload', { name: r.name, bytes: r.bytes, by })
         logLine('file upload ' + r.name + ' (' + r.bytes + ' B)')
         return sendJson(res, 200, r)
       } catch (e) {
-        return sendJson(res, 400, { ok: false, message: String(e && e.message || e) })
+        return sendJson(res, Number(e && e.status) || 400, {
+          ok: false,
+          code: (e && e.code) || 'UPLOAD_FAILED',
+          message: String(e && e.message || e),
+          error: String(e && e.message || e),
+          hint: (e && e.hint) || '重新上传一次；如果一直失败，看控制台日志里的 file upload 段落。'
+        })
       }
     }
     if (url.pathname === '/api/files/delete' && req.method === 'POST') {
@@ -1181,7 +1320,7 @@ const server = http.createServer(async (req, res) => {
       if (!requireWrite(req, res)) return
       const body = await readBody(req)
       try {
-        const r = updateMemoryItem(String(body.id || ''), body.patch || {})
+        const r = await updateMemoryItem(String(body.id || ''), body.patch || {})
         if (r.changed) appendAudit('memory-save', { id: r.id, before: r.before, after: r.after, by: clientIp(req) })
         logLine('memory ' + r.id + ' saved by panel' + (r.changed ? '' : ' (no change)'))
         invalidateStatus()
@@ -1195,7 +1334,7 @@ const server = http.createServer(async (req, res) => {
       if (!requireWrite(req, res)) return
       const body = await readBody(req)
       try {
-        const r = addMemoryItem(body || {})
+        const r = await addMemoryItem(body || {})
         appendAudit('memory-add', { id: r.record.id, text: maskText(r.record.text || '', 80), importance: r.record.importance, by: clientIp(req) })
         logLine('memory added ' + r.record.id + ' by panel')
         invalidateStatus()
@@ -1350,6 +1489,17 @@ server.on('error', (error) => {
   process.exit(1)
 })
 
+// 进程级兜底（2026-12-10 S1-1）：单个异步异常不再带走整个控制台。
+// 只记录、不退出：面板是本地工具，进程一没连登录页都打不开，代价远大于继续运行；
+// 真正的原因在 panel.log（logLine）与审计（logEvent）里能查到。
+process.on('uncaughtException', (error) => {
+  try { logLine('uncaughtException: ' + (error && error.stack ? error.stack : error)) } catch {}
+  try { logEvent('panel-crash-guard', { kind: 'uncaughtException', message: String((error && error.message) || error).slice(0, 300) }) } catch {}
+})
+process.on('unhandledRejection', (reason) => {
+  try { logLine('unhandledRejection: ' + (reason && reason.stack ? reason.stack : reason)) } catch {}
+})
+
 server.listen(PORT, HOST, () => {
   const local = 'http://127.0.0.1:' + PORT
   const lan = lanAddresses().map((a) => 'http://' + a.address + ':' + PORT)
@@ -1393,18 +1543,41 @@ server.listen(PORT, HOST, () => {
 })
 // 上传文件走 base64 JSON，2 MB 的 readBody 装不下；只给 /api/files/upload 用。
 async function readJsonBody(req, maxBytes = 60 * 1024 * 1024) {
-  return new Promise((resolve) => {
+  // 以前溢出/坏 JSON 都静默 resolve({})，调用方会把空对象当请求继续走（例如上传空文件）。
+  // 现在一律 reject 带 code/status/hint，由路由转成结构化失败。
+  return new Promise((resolve, reject) => {
     const chunks = []
     let size = 0
-    let overflow = false
+    let settled = false
+    const fail = (code, status, message, hint) => {
+      if (settled) return
+      settled = true
+      const err = new Error(message)
+      err.code = code
+      err.status = status
+      err.hint = hint
+      reject(err)
+    }
     req.on('data', (c) => {
+      if (settled) return
       size += c.length
-      if (size > maxBytes) { overflow = true; return }
+      if (size > maxBytes) {
+        chunks.length = 0
+        try { req.resume() } catch {}
+        return fail('REQUEST_TOO_LARGE', 413, '请求体太大（超过 ' + Math.round(maxBytes / 1024 / 1024) + ' MB），没处理', '大文件请用原始字节上传（Content-Type 不是 application/json），或先把文件压小。')
+      }
       chunks.push(c)
     })
     req.on('end', () => {
-      if (overflow) return resolve({})
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')) } catch { resolve({}) }
+      if (settled) return
+      try {
+        const raw = Buffer.concat(chunks).toString('utf8') || '{}'
+        resolve(JSON.parse(raw))
+      } catch {
+        fail('INVALID_JSON', 400, '请求体不是合法 JSON，没处理', '刷新页面重新操作；如果一直这样，把控制台日志发主人。')
+      }
     })
+    req.on('aborted', () => fail('REQUEST_ABORTED', 400, '请求中断了，没处理', '检查网络后重试。'))
+    req.on('error', () => fail('REQUEST_ABORTED', 400, '请求读取失败，没处理', '检查网络后重试。'))
   })
 }

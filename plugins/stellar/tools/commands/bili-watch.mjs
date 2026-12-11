@@ -15,6 +15,7 @@ import { appendWatch } from '../lib/watch-history.mjs'
 import { formatShotsStats, pruneShots, shotsPath } from '../lib/shots-cache.mjs'
 import { addImage } from '../lib/image-pool.mjs'
 import { grabImage } from '../lib/image-fetch.mjs'
+import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
 
 let FFMPEG
 try { FFMPEG = requireFfmpeg() } catch (e) { console.error(String(e.message)); process.exit(2) }
@@ -30,7 +31,7 @@ const [cols, rows] = grid.split('x').map(Number)
 if (!cols || !rows) { console.error('格子格式应是 3x3 这样'); process.exit(2) }
 const N = cols * rows
 
-const cred = JSON.parse(fs.readFileSync(accountBili('credentials.json'), 'utf8'))
+const cred = readCredentialsStrict(accountBili('credentials.json'))
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const H = { 'user-agent': UA, referer: 'https://www.bilibili.com/', cookie: `SESSDATA=${cred.sessdata}; bili_jct=${cred.bili_jct}; buvid3=${cred.buvid3}` }
 

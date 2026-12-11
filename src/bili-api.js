@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { readCredentialsFile } from './bili-credentials.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
@@ -37,7 +38,10 @@ function readJson(file, fallback = null) {
 export function loadBiliAccount({ home = os.homedir() } = {}) {
   const p = resolveBiliPaths(home);
   const config = readJson(p.config, {}) ?? {};
-  const cred = readJson(p.credentials, {}) ?? {};
+  // 凭据是 DPAPI 加密的（v1.5.0 起）→ 必须解密；解不开把原因带出去，别静默当成「没登录」✗
+  let cred = {};
+  let credError = '';
+  try { cred = readCredentialsFile(p.credentials) ?? {}; } catch (error) { credError = String(error?.message ?? error).slice(0, 160); }
   const mid = String(config?.self?.mid ?? '').trim();
   const name = String(config?.self?.name ?? '').trim();
   const cookie = [
@@ -52,6 +56,7 @@ export function loadBiliAccount({ home = os.homedir() } = {}) {
     mid,
     name,
     hasCredentials: Boolean(cred.sessdata && cred.bili_jct && cred.buvid3),
+    credError,
     headers: {
       'user-agent': UA,
       referer: mid ? `https://space.bilibili.com/${mid}/dynamic` : 'https://www.bilibili.com/',

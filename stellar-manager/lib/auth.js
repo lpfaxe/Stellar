@@ -6,9 +6,7 @@ import crypto from 'node:crypto'
 import { BRIDGE_CFG, PANEL_ROOT, REPO, SURF } from './paths.js'
 import { appendAudit, atomicWriteJson, logLine, readJson, sendJson, readBody } from './util.js'
 import { loginPageHtml } from './login-page.js'
-import { pluginImport } from './plugin-root.js'
-
-const { hardenSensitiveFile } = await pluginImport('src/state-acl.mjs')
+import { hardenSensitiveFile } from './state-acl.js'
 import { isAllowedRemote, guardKey } from './remote-allow.js'
 
 const TOKEN_FILE = path.join(PANEL_ROOT, 'panel-token.txt')

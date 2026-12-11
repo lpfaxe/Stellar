@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
 
 const HOME = (process.env.USERPROFILE || process.env.HOME || '/')
 // 2026-11-23 修：以前写死 <HOME>/.dsh/bili.config.json —— 真配置在 <DSH_HOME>/stellar/bili.config.json，
@@ -47,7 +48,7 @@ try {
 
 // ② 凭据
 try {
-  const cred = JSON.parse(fs.readFileSync(CRED, 'utf8'))
+  const cred = readCredentialsStrict(CRED)
   const has = !!cred.sessdata && !!cred.bili_jct
   line(has ? OK : NO, 'B站凭据', has ? '已保存（cookie）' : '缺 sessdata / bili_jct')
   line(cred.buvid3 ? OK : WARN, 'buvid3', cred.buvid3 ? '有' : '缺（部分接口可能被拦，跑一次 `node bili.mjs session` 会补）')

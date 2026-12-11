@@ -87,6 +87,11 @@ export const CORE_TOWN_ALLOW = {
   'scripts/test-prompt-files.mjs': [
     'town', 'town.md', 'townSrc', 'townGuideText', 'writeTownGuide'
   ],
+  // 2026-12-11 P1 S2-1：配置坏掉时兜底必须把小镇的自动行为一起关掉，测试要读两行 town 开关。
+  'scripts/test-config-failsafe.mjs': [
+    'assert.equal(c.town.enabled, false)',
+    'assert.equal(c.town.turns.wake, false)'
+  ],
   'scripts/test-toolbox.mjs': [
     'town: /stellar_prompt_file'
   ],

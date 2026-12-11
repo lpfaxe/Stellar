@@ -4,9 +4,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { CLOUDFLARED, PORT, SURF, TUNNEL_FILE, TUNNEL_LOG } from './paths.js'
 import { logLine, readJson } from './util.js'
-import { pluginImport } from './plugin-root.js'
-
-const { hardenSensitiveFile } = await pluginImport('src/state-acl.mjs')
+import { hardenSensitiveFile } from './state-acl.js'
 
 // ── 远程访问：cloudflared 快速隧道 ─────────────────────────────────────────
 // cloudflared 用 detached 方式起，输出写到 state/cloudflared.log：

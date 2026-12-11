@@ -39,9 +39,9 @@ for (const [code, name, desc, sort] of [
   ['region_05', '未归类', '暂时推不出属于哪个区的旧记忆', 90],
 ]) db.prepare('INSERT INTO memory_region(code,name,description,sort,enabled,created_at) VALUES(?,?,?,?,1,?)').run(code, name, desc, sort, now);
 db.prepare('INSERT INTO memory_subject(id,region_id,kind,external_id,name,aliases,privacy,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
-  .run('su_test', 'region_01', 'user', 'owner:3025145051', '柳畔微风', '["主人"]', 'private', now, now);
+  .run('su_test', 'region_01', 'user', 'owner:3025145099', '柳畔微风', '["主人"]', 'private', now, now);
 db.prepare('INSERT INTO topic(id,owner_id,conversation_key,day_key,title,summary,tier,importance,facets,sentiment,msg_count,started_at,ended_at,created_at,scope,region_id,subject_id,title_source,dreamed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-  .run('tp_test', '3025145051', 'private:3025145051', day, '记忆页测试话题', '摘要', 'daily', 0, '[]', '', 2, now - 1000, now, now, 'direct', 'region_01', 'su_test', 'dream', now);
+  .run('tp_test', '3025145099', 'private:3025145099', day, '记忆页测试话题', '摘要', 'daily', 0, '[]', '', 2, now - 1000, now, now, 'direct', 'region_01', 'su_test', 'dream', now);
 db.prepare('INSERT INTO memory_page(id,region_id,subject_id,title,body,links,sources,privacy,version,created_at,updated_at,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
   .run('pg_test', 'region_01', 'su_test', '关于主人的记忆页', '她现在更愿意先看结论。', '["另一个页面"]', '[{"kind":"topic","id":"tp_test"}]', 'private', 2, now, now, 'dream');
 db.prepare('INSERT INTO memory_scene(id,region_id,subject_id,title,kind,cues,summary,pattern,response_hint,privacy,status,confidence,activation,importance,connectivity,source,forget_level,created_at,updated_at,updated_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
@@ -54,15 +54,15 @@ db.prepare('INSERT INTO memory_scene_edge(id,from_scene_id,to_scene_id,kind,weig
 db.prepare('INSERT INTO memory_scene_quote(scene_id,topic_id,seq,role,speaker,text,score,created_at) VALUES(?,?,?,?,?,?,?,?)')
   .run('sc_test', 'tp_test', 2, 'user', '柳畔微风', '以后记忆页先给我看结论。', 8.5, now);
 db.prepare('INSERT INTO memory_retrieval_log(scene_id,conversation_key,owner_id,day_key,rank,score,source,used,credit,at) VALUES(?,?,?,?,?,?,?,?,?,?)')
-  .run('sc_test', 'private:3025145051', '3025145051', day, 1, 0.91, 'wake', 0, 0, now);
+  .run('sc_test', 'private:3025145099', '3025145099', day, 1, 0.91, 'wake', 0, 0, now);
 db.prepare('INSERT INTO profile(owner_id, persona, detail, tags, source, confidence, msg_count, updated_at, edited_by) VALUES(?,?,?,?,?,?,?,?,?)')
-  .run('3025145051', '喜欢先看结论', '沟通风格', '["直白"]', 'manual', 100, 3, now, 'panel');
+  .run('3025145099', '喜欢先看结论', '沟通风格', '["直白"]', 'manual', 100, 3, now, 'panel');
 db.prepare('INSERT INTO zone_note(zone, owner_id, day_key, text, items, source, at, region_id) VALUES(?,?,?,?,?,?,?,?)')
   .run('bili', 'self', day, '看了一个性能调优视频', '["BV1xx"]', 'tool', now, 'region_03');
 db.prepare('INSERT INTO zone_note(zone, owner_id, day_key, text, items, source, at, region_id) VALUES(?,?,?,?,?,?,?,?)')
   .run('qzone', 'self', day, '好友发了一张猫咪照片', '[]', 'tool', now - 100, 'region_02');
 db.prepare('INSERT INTO fact(owner_id, kind, label, text, privacy, weight, source, day_key, at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
-  .run('3025145051', 'birthday', '生日', '10月1日', 'secret', 5, 'manual', day, now, now);
+  .run('3025145099', 'birthday', '生日', '10月1日', 'secret', 5, 'manual', day, now, now);
 const fact2 = db.prepare('INSERT INTO fact(owner_id, kind, label, text, privacy, weight, source, day_key, at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
   .run('2493502782', 'like', '喜欢', '喜欢冰美式', 'normal', 3, 'manual', day, now - 50, now - 50);
 db.prepare('INSERT INTO search_doc(ref_type, ref_id, owner_id, body, bigrams, at) VALUES(?,?,?,?,?,?)')
@@ -131,11 +131,20 @@ ok(unknown.ok === false && /split \/ dream \/ review \/ profile/.test(String(unk
 
 const raw2 = new DatabaseSync(file);
 raw2.prepare('INSERT INTO topic(id,owner_id,conversation_key,day_key,title,summary,tier,importance,facets,sentiment,msg_count,started_at,ended_at,created_at,scope,region_id,subject_id,title_source,dreamed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-  .run('tp_undreamed', '3025145051', 'private:3025145051', day, '还没做梦的话题', '摘要', 'daily', 0, '[]', '', 2, now - 500, now, now, 'direct', 'region_01', 'su_test', 'auto', 0);
+  .run('tp_undreamed', '3025145099', 'private:3025145099', day, '还没做梦的话题', '摘要', 'daily', 0, '[]', '', 2, now - 500, now, now, 'direct', 'region_01', 'su_test', 'auto', 0);
 raw2.close();
 const withBacklog = mod.buildMemoryDb();
 ok(withBacklog.dream.backlog === 1 && withBacklog.dream.undreamed === 1 && withBacklog.dream.totalDaily === 2, '面板能看见等着做梦的原话', JSON.stringify(withBacklog.dream));
 ok(withBacklog.stats.dreamBacklog === 1, '积压计数进概览统计');
+
+// 2026-12-09：超过 7 天的未做梦原文会被 pruneWindow 兜底删掉，面板要单独报出来（atRisk）
+const oldDay = new Date(now - 10 * 86400000).toISOString().slice(0, 10);
+const rawRisk = new DatabaseSync(file);
+rawRisk.prepare('INSERT INTO topic(id,owner_id,conversation_key,day_key,title,summary,tier,importance,facets,sentiment,msg_count,started_at,ended_at,created_at,scope,region_id,subject_id,title_source,dreamed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+  .run('tp_atrisk', '3025145099', 'private:3025145099', oldDay, '十天前还没做梦的话题', '摘要', 'daily', 0, '[]', '', 2, now - 9 * 86400000, now - 9 * 86400000, now, 'direct', 'region_01', 'su_test', 'auto', 0);
+rawRisk.close();
+const withRisk = mod.buildMemoryDb();
+ok(withRisk.dream.backlog === 2 && withRisk.dream.atRisk === 1, '面板能看见超过 7 天、快被兜底删掉的原文', JSON.stringify(withRisk.dream));
 
 // 11 个与 stellar/src/memory-db.js 统一后的导出：契约、过滤、trash 导出与失败路径
 ok(mod.ZONE_LABELS && mod.ZONE_LABELS.bili === 'B站' && mod.ZONE_LABELS.qzone === '好友爱看', 'ZONE_LABELS 统一导出');

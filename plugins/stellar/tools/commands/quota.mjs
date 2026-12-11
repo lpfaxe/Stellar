@@ -17,13 +17,15 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { config } from '../lib/config.mjs'
 import { freeLimits } from '../lib/limits.mjs'
+import { schedulerAutoActive, autoOriginHint } from '../lib/auto-origin.mjs'
 
-const FILE = biliState('quota.json')
+// 2026-12-10 S2-4：账本路径/额度必须调用时读，不能在 import 时定死角色。
+const quotaFile = () => biliState('quota.json')
 // 2026-10-22：四本账额度改成 bili.config.json 的 limits 段（设置页可改）。
 //   quota.json 仍然是**运行账本**；额度/分享上限永远实时读配置，不落账本。
-const L = freeLimits(config())
+const limitsNow = () => freeLimits(config())
 // 额度与白名单优先来自统一配置（lib/config.mjs）；本文件自己的 quota.json 仍是运行账本
-const DEFAULTS = { daily: config().quota?.daily ?? 2, scope: config().quota?.scope ?? [], shareDaily: config().quota?.shareDaily ?? 3, log: [] }
+const defaults = () => ({ daily: config().quota?.daily ?? 2, scope: config().quota?.scope ?? [], shareDaily: config().quota?.shareDaily ?? 3, log: [] })
 // fail-closed（2026-10-17 加，Kimi 评审指出）：账本**读不出来**时不能当"今天没发过" ✗
 //   · 文件不存在 = 全新安装 → 用默认值 ✓
 //   · 文件存在但 JSON 坏了 = 状态未知 → **拒绝发言**（check 退出 2），让人来修
@@ -31,12 +33,12 @@ const DEFAULTS = { daily: config().quota?.daily ?? 2, scope: config().quota?.sco
 let corrupt = false
 const load = () => {
   let raw = {}
-  try { raw = JSON.parse(fs.readFileSync(FILE, 'utf8')) } catch { if (fs.existsSync(FILE)) corrupt = true }
+  try { raw = JSON.parse(fs.readFileSync(quotaFile(), 'utf8')) } catch { if (fs.existsSync(quotaFile())) corrupt = true }
   // ⚠️ 只认 log（2026-10-17，Kimi 评审 #4）：daily/scope/shareDaily 永远来自 config（实时）；
   //   以前 load 会把 quota.json 里固化的旧值盖在新配置上 → 设置页改了不生效且无提示 ✗
-  return { ...DEFAULTS, log: Array.isArray(raw.log) ? raw.log : [] }
+  return { ...defaults(), log: Array.isArray(raw.log) ? raw.log : [] }
 }
-const save = (q) => { fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(FILE, JSON.stringify({ log: q.log ?? [] }, null, 2) + '\n') }
+const save = (q) => { fs.mkdirSync(path.dirname(quotaFile()), { recursive: true }); fs.writeFileSync(quotaFile(), JSON.stringify({ log: q.log ?? [] }, null, 2) + '\n') }
 // ── 沉默衰减（2026-10-18 加，主人定）────────────────────────────────
 // 反馈的定义：**任何表态都算**（回她的评论 / 点赞 / 在微信里说一句 / 让她做点事…）
 // 都没有 = 沉默。沉默 ≥ silentAfterDays(3) 天开始扣：每天 -decayPerDay(1)，
@@ -103,6 +105,18 @@ for (let i = 1; i < argv.length; i += 1) {
   }
   else if (!opt._a) opt._a = argv[i]
 }
+// 2026-12-10 S2-5：主人当场授权必须显式写 --owner；--auto 只能由调度器标记证明。
+const OWNER = !!opt.owner || !!opt['owner-approved']
+const AUTO_FLAG = !!opt.auto
+const AUTO_SERVER = schedulerAutoActive()
+if (AUTO_FLAG && !AUTO_SERVER) {
+  console.log('✗ ' + autoOriginHint())
+  process.exit(4)
+}
+if (AUTO_FLAG && OWNER) {
+  console.log('✗ --auto 与 --owner 不能同时传')
+  process.exit(4)
+}
 const q = load()
 
 if (cmd === 'status') {
@@ -116,9 +130,9 @@ if (cmd === 'status') {
     && (k === 'best' ? (x.mine === true || x.mine === 'best') : x.mine === k)).length
   const usedMineBest = mineCnt('best'), usedMineGame = mineCnt('game'), usedMineAnime = mineCnt('anime'), usedMineGaming = mineCnt('gaming')
   const capText = (n) => (Number(n) > 0 ? n : '不限')
-  console.log(`今日对外发言: 共 ${used} 条（**分享型** ${usedShare}/${q.shareDaily ?? 3} · **普通评论** ${usedFree}/${capText(L.daily)} · **回找我的人** ${usedReply}/${capText(L.replyDaily)} · **搭话** ${usedTa}/${capText(L.taDaily)} · 主人授权 ${used - usedAuto - usedShare} 条）   日期 ${today()}`)
-  console.log(`动态回复（每类 ${capText(L.mineDaily)}/天 · 每人 ${capText(L.minePerPerson)} 条）：一类 ${usedMineBest}/${capText(L.mineDaily)} · 二创 ${usedMineGame}/${capText(L.mineDaily)} · 动漫 ${usedMineAnime}/${capText(L.mineDaily)} · 游戏 ${usedMineGaming}/${capText(L.mineDaily)}`)
-  console.log(`缰绳：分享 ≤${q.shareDaily ?? 3}/天 · 评分卡 ≥${config().share?.minScore ?? 13}/20 · 同一视频 7 天一次 · 任意两条隔 ${L.globalMin} 分钟 · 署名复核 · 事后报备`)
+  console.log(`今日对外发言: 共 ${used} 条（**分享型** ${usedShare}/${q.shareDaily ?? 3} · **普通评论** ${usedFree}/${capText(limitsNow().daily)} · **回找我的人** ${usedReply}/${capText(limitsNow().replyDaily)} · **搭话** ${usedTa}/${capText(limitsNow().taDaily)} · 主人授权 ${used - usedAuto - usedShare} 条）   日期 ${today()}`)
+  console.log(`动态回复（每类 ${capText(limitsNow().mineDaily)}/天 · 每人 ${capText(limitsNow().minePerPerson)} 条）：一类 ${usedMineBest}/${capText(limitsNow().mineDaily)} · 二创 ${usedMineGame}/${capText(limitsNow().mineDaily)} · 动漫 ${usedMineAnime}/${capText(limitsNow().mineDaily)} · 游戏 ${usedMineGaming}/${capText(limitsNow().mineDaily)}`)
+  console.log(`缰绳：分享 ≤${q.shareDaily ?? 3}/天 · 评分卡 ≥${config().share?.minScore ?? 13}/20 · 同一视频 7 天一次 · 任意两条隔 ${limitsNow().globalMin} 分钟 · 署名复核 · 事后报备`)
   console.log(`已删除（2026-10-18 主人定）：白名单 ✗ · 「自主 N 条」独立额度 ✗`)
   const recent = q.log.slice(-5)
   console.log(recent.length ? '最近记录:' : '最近记录: (无)')
@@ -130,10 +144,10 @@ if (cmd === 'check') {
   // fail-closed：账本坏了就什么都别发（状态未知 ≠ 没发过）
   if (corrupt) {
     console.log('✗ 额度账本损坏（quota.json 不是合法 JSON）→ 状态未知，拒绝发言。')
-    console.log(`   修法：检查 ${FILE}；确认无误后可删掉它（⚠️ 删 = 当天额度从 0 重算）`)
+    console.log(`   修法：检查 ${quotaFile()}；确认无误后可删掉它（⚠️ 删 = 当天额度从 0 重算）`)
     process.exit(2)
   }
-  const auto = !!opt.auto
+  const auto = !OWNER && (AUTO_FLAG || AUTO_SERVER)
   const usedAuto = q.log.filter((x) => dayOf(x.at) === today() && x.auto && !x.share).length
   const target = typeof opt.target === 'string' ? opt.target : ''
   const share = !!opt.share
@@ -165,8 +179,10 @@ if (cmd === 'check') {
   //   现在的缰绳只有这些：分享型 ≤shareDaily/天（上面那条分支 ✓）· 评分卡 · 同一视频 7 天一次 · 事后报备。
   //   **非分享**的自主发言**不再设每日条数额度** —— 但仍必须 dry→go→署名复核→报备主人 ✓
   //   （`--auto` 依旧要带：它标记"这是她自己决定说的"，影响的是**报备与审计**，不是额度 ✓）
-  if (!auto) {
-    console.log('（非自主发言：不拦截）主人授权的发言不受限，但照旧 dry→go→复核')
+  // 2026-12-10 S2-5：不再有「不带 --auto 就不拦」的后门。
+  // 主人当场授权走 --owner；其余一律按自主发言限额，漏写 --auto 也绕不过去。
+  if (OWNER) {
+    console.log('✓ 主人当场授权：不受自主限额限制，但照旧 dry→go→复核')
     process.exit(0)
   }
   console.log(`✓ 通过（分享型额度另算；自主发言已不设每日条数上限 —— 2026-10-18 主人定）${target ? `· target=${target}` : ''}`)
@@ -177,7 +193,7 @@ if (cmd === 'record') {
   const type = typeof opt.type === 'string' ? opt.type : 'unknown'
   q.log.push({
     at: new Date().toISOString(), type,
-    auto: !!opt.auto || !!opt.share, share: !!opt.share,
+    auto: !OWNER && (!!opt.auto || !!opt.share || AUTO_SERVER), share: !!opt.share,
     target: opt.target ?? null, note: opt.note ?? null,
     // 2026-10-20：频率闸靠这几个字段（lib/free-gate.mjs）✓
     //   up = 视频 UP 主（同一 UP 冷却）· reply = 楼中楼 · ta = 主动搭话（与"回找我的人"分账）

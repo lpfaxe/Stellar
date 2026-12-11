@@ -1,13 +1,20 @@
 /* // 通讯录：谁在跟她说话 · 备注 / 类型 / 关系，保存后桥接下一句话生效 */
 var CT = { people: [], groups: [], allowPrivate: [], ownerQQ: null, canWrite: true, loaded: false, index: 0, count: 0, tab: 'friends', page: { friends: 0, groups: 0 }, pageSize: 5 };
 
-function ctAvatar(src) {
+// 头像：加载失败不留黑圈（以前只把图隐藏，深色圆底看着像坏了），换成名字首字兜底。
+function ctAvatar(src, name) {
   var img = document.createElement('img');
   img.className = 'ct-avatar';
   img.loading = 'lazy';
   img.src = src || '';
   img.alt = '';
-  img.onerror = function () { img.style.visibility = 'hidden'; };
+  img.onerror = function () {
+    var fb = document.createElement('span');
+    fb.className = 'ct-avatar-fb';
+    var t = String(name || '').trim();
+    fb.textContent = t ? t.slice(0, 1) : '?';
+    if (img.parentNode) img.parentNode.replaceChild(fb, img);
+  };
   return img;
 }
 
@@ -57,7 +64,7 @@ function renderContacts() {
     row.className = 'ct-row' + (p.type === 'owner' ? ' owner' : '');
     var head = document.createElement('div');
     head.className = 'ct-head';
-    head.appendChild(ctAvatar(p.avatar));
+    head.appendChild(ctAvatar(p.avatar, p.remark || p.nickname || p.uin));
     var who = document.createElement('div');
     who.className = 'ct-who';
     var nm = document.createElement('b');
@@ -131,7 +138,7 @@ function renderContacts() {
       row.className = 'ct-row';
       var head = document.createElement('div');
       head.className = 'ct-head';
-      head.appendChild(ctAvatar(g.avatar));
+      head.appendChild(ctAvatar(g.avatar, g.name || g.remark));
       var who = document.createElement('div');
       who.className = 'ct-who';
       var nm = document.createElement('b');

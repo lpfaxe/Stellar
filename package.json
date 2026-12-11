@@ -9,6 +9,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
+    "start": "node src/bridge.js",
     "test:audit": "node scripts/test-audit.mjs",
     "test:quick": "node scripts/test-quick.mjs",
     "test:token": "node scripts/test-token-economy.mjs && node scripts/test-reply-wait.mjs && node scripts/test-qq-model-view.mjs && node scripts/test-qq-preset-contract.mjs",
@@ -70,7 +71,6 @@
     "version:tag": "node scripts/version.mjs tag",
     "test:version": "node scripts/test-version.mjs",
     "town:plugin:sync": "node scripts/town-plugin-sync.mjs",
-    "start": "node src/bridge.js",
     "bootstrap": "node scripts/bootstrap.mjs",
     "bootstrap:check": "node scripts/bootstrap.mjs --dry-run",
     "config-ui": "node scripts/config-ui.mjs"

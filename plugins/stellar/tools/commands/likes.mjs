@@ -13,6 +13,7 @@ import { accountBili, biliState, biliStateDir } from '../lib/state-paths.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { config } from '../lib/config.mjs'
+import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
 
 const HOME = process.env.USERPROFILE || process.env.HOME || '/'
 const argv = process.argv.slice(2)
@@ -24,7 +25,7 @@ const HOURS = Number(typeof opt.hours === 'string' ? opt.hours : 24)
 const ONLY_OWNER = process.argv.includes('--owner')
 const JSONOUT = process.argv.includes('--json')
 
-const cred = JSON.parse(fs.readFileSync(accountBili('credentials.json'), 'utf8'))
+const cred = readCredentialsStrict(accountBili('credentials.json'))
 const H = {
   'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   referer: 'https://www.bilibili.com/',

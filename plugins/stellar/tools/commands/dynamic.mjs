@@ -12,6 +12,7 @@ import crypto from 'node:crypto'
 import { gate } from '../lib/quota-gate.mjs'
 import { assertInteractEnabled } from '../lib/interact.mjs'
 import { assertOutboundIdentitySafe } from '../lib/outbound-guard.mjs'
+import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
 
 const argv = process.argv.slice(2)
 const mode = argv[0]
@@ -28,7 +29,7 @@ const dynId = args.get('id')
 
 const credPath = accountBili('credentials.json')
 if (!fs.existsSync(credPath)) { console.error(`缺少凭据文件: ${credPath}`); process.exit(3) }
-const cred = JSON.parse(fs.readFileSync(credPath, 'utf8'))
+const cred = readCredentialsStrict(credPath)
 for (const k of ['sessdata', 'bili_jct', 'buvid3']) {
   if (!cred[k] || String(cred[k]).trim() === '') { console.error(`凭据文件缺少 ${k}`); process.exit(3) }
 }

@@ -314,7 +314,20 @@ export function buildStickerFile(entries) {
 
 // 二代仿真模式下的“真人发表情包”策略提示。
 // 这是软策略：AI 仍自主判断是否使用，桥接不强制。
-export function buildStickerStrategyHint() {
+export function buildStickerStrategyHint(style = 'normal') {
+  // 2026-12-10：主人要求「能用表情包表达的先用表情包表达」。style='eager' 时
+  // 策略从「偶尔来一张」改成「先想有没有一张表情正好说出来」：表情可以独立成一条回复，
+  // 匹配门槛也降（见 buildStickerMatchHint / stickerMatchFor）。'normal' 保留旧口径。
+  if (style === 'eager') {
+    return [
+      '【表情包：能用表情就先发表情】',
+      '- 回话前先问自己一句「这句话有没有一张表情正好说出来」：接梗、赞同、吐槽、自嘲、安慰、无语、撒娇、告别、别人发图时，先发一张；表情本身就可以是整条回复，要补话再另发一条文字。',
+      '- 普通闲聊每 1~2 轮就可以来一张，玩梗时更密也行，但别连刷三张以上、别同一张反复用。',
+      '- 【表情匹配】≥0.55 就直接发（先发表情、文字后补），别等「特别贴合」；返回里带 stickerMatch 的那张优先用；没有匹配就从清单里挑情绪对的那张，拿不准先 qq_get_sticker_image 看一眼。',
+      '- 发送：qq_send_sticker stickerId="#03"（编号或数字都行），一条一张、不能带文字；要说话另发一条。',
+      '- 严肃/敏感话题、对方真的在生气时别硬塞；收藏用 qq_collect_sticker，补标用 qq_sticker_note。'
+    ].join('\n');
+  }
   return [
     '【表情包：像真人一样用，不刷屏】',
     '- 接梗、怼人、赞同、自嘲、无语、告别、别人发图时用；普通闲聊每 2~3 轮一张，玩梗可密一点，别连刷。',
@@ -354,6 +367,38 @@ export function applyStickerNote(entries, id, patch = {}) {
   if (!next) return { entries: list, entry: null };
   list[idx] = next;
   return { entries: list, entry: next };
+}
+
+// ── 发送收藏表情：按 emoji_id 走 OneBot 的 send_custom_face ──────────────────
+// 2026-12-10 主人反馈「她发出去的动图表情变成静态图」。实测：QQ 收藏表情只有按
+// emoji_id 重发（send_custom_face，客户端用 sub_type=1 的图片段认回「表情」）时才保留
+// 动图和表情样式；把字节当普通 image 段发，客户端按静态图渲染。
+// emoji_id 形如 2601728971_0_0_0_<32 hex>_0_0，也接受 32 位十六进制 md5。
+export function isCustomFaceId(id) {
+  const s = String(id ?? '').trim();
+  if (!s || s.startsWith('#')) return false;
+  return /^\d{5,12}_\d+_\d+_\d+_[0-9a-fA-F]{16,64}(?:_\d+_\d+)?$/.test(s) || /^[0-9a-fA-F]{32}$/.test(s);
+}
+
+// 组装 send_custom_face 的参数；返回 null 表示这个表情不能按 id 发（交给图片段兜底）。
+export function buildCustomFaceParams(entry, { kind, targetId, replyToMessageId } = {}) {
+  const id = String(entry?.id ?? '').trim();
+  if (!isCustomFaceId(id)) return null;
+  const target = String(targetId ?? '').trim();
+  if (!/^\d{5,12}$/.test(target)) return null;
+  if (kind !== 'private' && kind !== 'group') return null;
+  const params = kind === 'private'
+    ? { user_id: Number(target), emoji_id: id }
+    : { group_id: Number(target), emoji_id: id };
+  if (replyToMessageId !== undefined && replyToMessageId !== null && String(replyToMessageId).trim() !== '') {
+    params.reply_to = String(replyToMessageId).trim();
+  }
+  return params;
+}
+
+// 兜底图片段：必须带 sub_type=1 + [动画表情] 摘要，否则 QQ 按普通图片渲染、动图变静态帧。
+export function buildStickerImageSegment(base64) {
+  return { type: 'image', data: { file: 'base64://' + String(base64 ?? ''), sub_type: 1, summary: '[动画表情]' } };
 }
 
 // 记录一次“使用”，返回新数组。

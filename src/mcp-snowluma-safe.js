@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { registerTownTools } from './town-tools.js';
@@ -1160,11 +1160,15 @@ if (cfg.socialV2?.tools?.getImages !== false) {
         const content = [];
         const textParts = [];
         for (const img of images) {
+          // 动图（GIF）只把首帧交给视觉模型：标注清楚，别让她以为「图没看清」。
+          const isGif = String(img?.mimeType || '').toLowerCase() === 'image/gif';
+          const noun = img?.kind === 'face' ? '表情' : (isGif ? '动图表情' : '图片');
+          const gifNote = isGif ? '（动图，你只看到首帧；要原样发回就用 qq_send_sticker 传它的编号或 emoji_id）' : '';
           if (img?.data && img?.mimeType) {
-            textParts.push(`[${img.kind === 'face' ? '表情' : '图片'}${img.index ?? ''}${img.text ? ' ' + img.text : ''}]`);
+            textParts.push(`[${noun}${img.index ?? ''}${img.text ? ' ' + img.text : ''}${gifNote}]`);
             content.push({ type: 'image', mimeType: img.mimeType, data: img.data });
           } else {
-            textParts.push(`[${img.kind === 'face' ? '表情' : '图片'}${img.index ?? ''}${img.text ? ' ' + img.text : '（获取失败）'}]`);
+            textParts.push(`[${noun}${img.index ?? ''}${img.text ? ' ' + img.text : '（获取失败）'}${gifNote}]`);
           }
         }
         if (textParts.length) {
@@ -1240,7 +1244,7 @@ if (cfg.socialV2?.sticker?.enabled !== false && cfg.socialV2?.tools?.getStickerI
 if (cfg.socialV2?.sticker?.enabled !== false && cfg.socialV2?.tools?.sendSticker !== false) {
   server.tool(
     'qq_send_sticker',
-    '在指定会话发送一个 QQ 收藏表情包（自定义表情）。stickerId 直接写编号最省事（"#03" 或 "3"），也可以用 qq_list_stickers 返回的 id / md5 / url。注意：一条消息只能是一张表情，不能在同一气泡里附带文字；想说的话请先用 qq_send_message / qq_reply 作为单独气泡发送，再单独发这张表情。需要引用/点名时可用 replyToMessageId / atUserId（群聊）。真人偶尔用表情包很自然，但别刷屏。',
+    '在指定会话发送一个 QQ 收藏表情包（自定义表情）。stickerId 直接写编号最省事（"#03" 或 "3"），也可以用 qq_list_stickers 返回的 id / md5 / url。按 id 发送时会原样重发收藏表情（动图仍是动图）；只有带 atUserId 时才退化成图片。注意：一条消息只能是一张表情，不能在同一气泡里附带文字；想说的话请先用 qq_send_message / qq_reply 作为单独气泡发送，再单独发这张表情。需要引用/点名时可用 replyToMessageId / atUserId（群聊）。真人偶尔用表情包很自然，但别刷屏。',
     {
       key: z.string().describe('会话 key，格式 group:群号 或 private:QQ号'),
       token: z.string().describe('会话令牌（见唤醒提示中的【会话令牌】）'),
@@ -1486,6 +1490,21 @@ const TOOLS_DIR = path.join(ROOT, 'plugins', 'stellar', 'tools');
 const BILI_SCRIPT = path.join(TOOLS_DIR, 'bili.mjs');
 const WORKSPACE_ROOT = path.resolve(ROOT, '..');   // stellar 仓库的上一级 = DSH 工作区
 
+// 2026-12-10 S2-11：超时只 kill 子进程会留下它的孙进程（ffmpeg/浏览器/脚本），
+// 工具退出后它们还在跑；Windows 用 taskkill /T，POSIX 先试进程组再退化为单进程。
+function killChildTree(child) {
+  if (!child || !child.pid) return;
+  if (process.platform === 'win32') {
+    try {
+      spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+      return;
+    } catch {}
+  } else {
+    try { process.kill(-child.pid, 'SIGKILL'); return } catch {}
+  }
+  try { child.kill('SIGKILL') } catch {}
+}
+
 function runLocalScript(args, { timeoutMs = 240000 } = {}) {
   return new Promise((resolve, reject) => {
     let child;
@@ -1507,7 +1526,7 @@ function runLocalScript(args, { timeoutMs = 240000 } = {}) {
     child.stdout.on('data', cap);
     child.stderr.on('data', cap);
     const timer = setTimeout(() => {
-      try { child.kill(); } catch {}
+      killChildTree(child);
       reject(new Error(`本地脚本超时（${Math.round(timeoutMs / 1000)} 秒）`));
     }, timeoutMs);
     timer.unref?.();
@@ -2553,7 +2572,7 @@ server.tool(
 );
 server.tool(
   'stellar_bili_comment',
-  '在 B 站视频下发一条评论。主人私聊直接用；非主人带 go=true 时转成「等主人审批」，不会立即发。默认只演练：先不带 go 调一次看正文和账号，确认无误再 go=true 真发。带 root+parent 就是回复那条评论的楼中楼（先用 stellar_bili_watch 拿热评里的评论 id）。有每日条数上限和「同一视频 60 分钟内不重复」的限制，被拦就照提示来，别换参数硬试。她用的是主人自己的 B 站号，话要像主人自己说，别自称 AI。',
+  '在 B 站视频下发一条评论。主人私聊直接用；非主人带 go=true 时转成「等主人审批」，不会立即发。默认只演练：先不带 go 调一次看正文和账号，确认无误再 go=true 真发。带 root+parent 就是回复那条评论的楼中楼（先用 stellar_bili_watch 拿热评里的评论 id）。有每日条数上限和「同一视频 60 分钟内不重复」的限制，被拦就照提示来，别换参数硬试。她用的是主人自己的 B 站号，话要像主人自己说，别自称 AI。主人关掉「发评论 / 回复」总闸时这个工具会直接拒绝，照提示去设置页开，不要换参数硬试。',
   {
     key: z.string().describe('当前会话 key，必须形如 private:<主人QQ>'),
     token: z.string().optional().describe('会话令牌（唤醒提示/调度提示里【会话令牌】那一行的值原样传入；没有就不传）'),
@@ -2566,6 +2585,18 @@ server.tool(
   },
   async ({ key, token, bvid, oid, message, root, parent, go }) => {
     try {
+      // 2026-12-10 主人要求关闭：总闸关着时连 dry 都不给（省得她反复试）。
+      if (!capabilityEnabled('biliCommentWrite')) {
+        return {
+          content: [{ type: 'text', text: JSON.stringify({
+            ok: false,
+            code: 'BILI_COMMENT_DISABLED',
+            error: '主人关了「发评论 / 回复」总闸，这条评论没有发。',
+            hint: '要恢复：控制台 → 设置 → 她的能力 → 打开「发评论 / 回复（总闸）」；看评论、发动态、点赞不受影响。'
+          }) }],
+          isError: true
+        }
+      }
       const body = String(message ?? '').trim();
       if (!body) return { content: [{ type: 'text', text: '评论正文不能为空' }], isError: true };
       if (body.length > 400) return { content: [{ type: 'text', text: '评论太长（' + body.length + ' 字），压到 400 字以内' }], isError: true };
@@ -4287,7 +4318,13 @@ server.tool(
   async ({ key, token, action, tid, feedId, text, uin, time, commentId, commentUin, replyUin, replyName, go }) => {
     try {
       if (!capabilityEnabled('qzoneReact')) {
-        return { content: [{ type: 'text', text: '控制台把「自动点赞 / 评论」关了，空间互动先停一停；读说说不受影响。' }], isError: true };
+        return { content: [{ type: 'text', text: JSON.stringify({
+          ok: false,
+          code: 'CAPABILITY_DISABLED',
+          capability: 'qzoneReact',
+          error: '控制台把「自动点赞 / 评论」关了，这次空间互动没有做。',
+          hint: '要恢复：控制台 → 设置 → 她的能力 → QQ空间 打开「自动点赞 / 评论」；读说说、看评论不受影响。'
+        }) }], isError: true };
       }
       const act = String(action ?? '').trim().toLowerCase();
       if (!['like', 'unlike', 'comment'].includes(act)) {

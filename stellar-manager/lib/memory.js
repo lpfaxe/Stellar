@@ -1,7 +1,7 @@
 /* 她的记忆：记忆卡、分层、词汇本、表情包 */
 import fs from 'node:fs'
 import path from 'node:path'
-import { MEMORY_REQUEST, SLANG_FILE, STICKER_FILE, SURF } from './paths.js'
+import { SLANG_FILE, STICKER_FILE, SURF } from './paths.js'
 import { appendAudit, atomicWriteJson, localDay, maskText, readJson, todayKey } from './util.js'
 import { contactIndex, labelForKey, relationFor } from './people.js'
 
@@ -348,12 +348,35 @@ export function memoryItem(id) {
   return { ok: true, item: { ...record, tier: tierOf(record), title: record.title || '', text: record.text || '' } }
 }
 
-export function queueMemoryForget(id) {
-  const entry = { action: 'forget', id: String(id), at: new Date().toISOString(), by: 'panel' }
-  fs.mkdirSync(path.dirname(MEMORY_REQUEST), { recursive: true })
-  atomicWriteJson(MEMORY_REQUEST, entry)
-  appendAudit('memory-forget', { id: String(id) })
-  return { ok: true, message: '已排队：插件下一次整理（10 分钟内）会把这条移出记忆卡' }
+/**
+ * 忘记一条记忆：面板直接按插件同一套源码改记忆卡。
+ * 以前只写 state/memory-request.json，但全仓库没有消费者 —— 点了「忘记」永远不生效。
+ */
+export async function queueMemoryForget(id) {
+  const want = String(id || '')
+  const found = loadMemoryCardFile()
+  if (!found || !found.dir) return { ok: false, code: 'MEMORY_CARD_NOT_FOUND', message: '找不到记忆卡', error: '找不到记忆卡', hint: '等她写出一张记忆卡后再试。' }
+  const lib = await memoryCardLib()
+  const paths = lib.resolveMemoryCardPaths(found.dir)
+  const card = lib.loadMemoryCard(paths)
+  if (!card || !Array.isArray(card.records)) return { ok: false, code: 'MEMORY_CARD_UNREADABLE', message: '记忆卡读不出来', error: '记忆卡读不出来', hint: '刷新记忆页；如果一直这样，把控制台日志发主人。' }
+  const record = card.records.find((r) => String(r.id) === want)
+  if (!record) return { ok: false, code: 'MEMORY_NOT_FOUND', message: '这条记忆可能已经被自动清理', error: '这条记忆可能已经被自动清理', hint: '刷新记忆页再看一次；如果它已经不在了，不用重复操作。' }
+  const now = Date.now()
+  const cfg = memoryCardConfig()
+  // 忘记前先归档：刚写进衰减卡、还没被维护器扫到的记录也要留在全量档案里。
+  lib.archiveDecayedToFull(paths, card, cfg, now)
+  card.records = card.records.filter((r) => String(r.id) !== want)
+  lib.refreshInitialState(card)
+  if (!card.stats || typeof card.stats !== 'object') card.stats = {}
+  card.stats.forgotten = (Number(card.stats.forgotten) || 0) + 1
+  card.updatedAt = new Date(now).toISOString()
+  const ownerQQ = memoryOwnerQQ()
+  const sharing = ownerQQ ? { ownerQQ, ownerPrivateKey: 'private:' + ownerQQ } : {}
+  lib.saveMemoryCardOutputs(paths, card, cfg, now, sharing)
+  lib.saveFullMemoryCard(paths, cfg, now)
+  appendAudit('memory-forget', { id: want, role: found.role })
+  return { ok: true, removed: true, id: want, role: found.role, message: '已经从她的记忆卡里移除（全量档案仍留底）' }
 }
 
 export function entriesOf(raw) {
@@ -411,7 +434,21 @@ export function buildStickers({ q = '', limit = 24, offset = 0 } = {}) {
 // 解决“卡和全量存档不一致”的问题；调用方负责审计 diff。
 import { pluginImport, pluginUrl } from './plugin-root.js'
 
-const { addManualMemory, loadMemoryCard, resolveMemoryCardPaths, saveMemoryCardOutputs } = await pluginImport('src/memory-card.js')
+// 惰性加载：插件源码缺失/损坏时面板仍然能起来，「记忆」页给出可读错误，而不是整个控制台空白。
+// （S2-8：面板启动不许硬依赖插件源码。）
+let memoryCardLibPromise = null
+function memoryCardLib() {
+  if (!memoryCardLibPromise) {
+    memoryCardLibPromise = pluginImport('src/memory-card.js').catch((e) => {
+      memoryCardLibPromise = null
+      const err = new Error('读不到记忆卡源码（src/memory-card.js）：' + String(e && e.message || e))
+      err.code = 'PLUGIN_SOURCE_UNAVAILABLE'
+      err.hint = '确认 stellar/ 目录完整后重启面板；记忆本身不会丢。'
+      throw err
+    })
+  }
+  return memoryCardLibPromise
+}
 import { BRIDGE_CFG } from './paths.js'
 
 function memoryCardConfig() {
@@ -456,11 +493,12 @@ function pickPatch(record, patch) {
 }
 
 /** 编辑一条记忆：只允许白名单字段，落盘时 card + full 一起更新。 */
-export function updateMemoryItem(id, patch = {}) {
+export async function updateMemoryItem(id, patch = {}) {
   const found = loadMemoryCardFile()
   if (!found) throw new Error('找不到记忆卡')
-  const paths = resolveMemoryCardPaths(found.dir)
-  const card = loadMemoryCard(paths)
+  const lib = await memoryCardLib()
+  const paths = lib.resolveMemoryCardPaths(found.dir)
+  const card = lib.loadMemoryCard(paths)
   if (!card) throw new Error('记忆卡解析失败')
   const record = card.records.find((r) => String(r.id) === String(id))
   if (!record) throw new Error('没有这条记忆（可能已经被压缩/遗忘）')
@@ -469,22 +507,23 @@ export function updateMemoryItem(id, patch = {}) {
   record.updatedAt = new Date().toISOString()
   card.updatedAt = record.updatedAt
   const ownerQQ = memoryOwnerQQ()
-  saveMemoryCardOutputs(paths, card, memoryCardConfig(), Date.now(), ownerQQ ? { ownerQQ, ownerPrivateKey: 'private:' + ownerQQ } : {})
+  lib.saveMemoryCardOutputs(paths, card, memoryCardConfig(), Date.now(), ownerQQ ? { ownerQQ, ownerPrivateKey: 'private:' + ownerQQ } : {})
   return { role: found.role, id, changed: true, before: diff.before, after: diff.after, record }
 }
 
 /** 面板新增一条手动记忆（走 addManualMemory，再统一落盘）。 */
-export function addMemoryItem({ text, title = '', importance = 60, tags = [] } = {}) {
+export async function addMemoryItem({ text, title = '', importance = 60, tags = [] } = {}) {
   const body = String(text || '').trim()
   if (!body) throw new Error('正文不能为空')
   if (body.length > 1200) throw new Error('正文最多 1200 字')
   const found = loadMemoryCardFile()
   if (!found) throw new Error('找不到记忆卡')
-  const paths = resolveMemoryCardPaths(found.dir)
-  const card = loadMemoryCard(paths)
+  const lib = await memoryCardLib()
+  const paths = lib.resolveMemoryCardPaths(found.dir)
+  const card = lib.loadMemoryCard(paths)
   if (!card) throw new Error('记忆卡解析失败')
   const n = Math.round(Number(importance))
-  const result = addManualMemory(card, {
+  const result = lib.addManualMemory(card, {
     text: body,
     title: String(title || '').trim().slice(0, 80),
     importance: Number.isFinite(n) ? Math.min(100, Math.max(1, n)) : 60,
@@ -493,7 +532,7 @@ export function addMemoryItem({ text, title = '', importance = 60, tags = [] } =
   }, memoryCardConfig(), Date.now())
   if (!result || !result.record) throw new Error('这条记忆没有写进去（可能是重复内容）')
   const ownerQQ = memoryOwnerQQ()
-  saveMemoryCardOutputs(paths, card, memoryCardConfig(), Date.now(), ownerQQ ? { ownerQQ, ownerPrivateKey: 'private:' + ownerQQ } : {})
+  lib.saveMemoryCardOutputs(paths, card, memoryCardConfig(), Date.now(), ownerQQ ? { ownerQQ, ownerPrivateKey: 'private:' + ownerQQ } : {})
   return { role: found.role, added: result.added, record: result.record }
 }
 

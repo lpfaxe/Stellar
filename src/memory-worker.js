@@ -21,7 +21,9 @@ import {
   openDb, pendingRows, heldRows, segmentRows, insertTopic, insertFragment,
   markRows, dropStaleHeld, pruneWindow, saveJobState, jobState, dayKey, stats,
   promoteTopic, getProfile, upsertProfile, upsertFact, ensureSubjectForOwner, upsertPage, updateTopicTitle, REGIONS,
-  listScenes, upsertScene, upsertSceneEdge, setSceneForgetLevel, linkTopicToMatchingScenes, SCENE_EDGE_KINDS,
+  undreamedAtRisk,
+  listScenes, upsertScene, upsertSceneEdge, setSceneForgetLevel, getScene, linkTopicToMatchingScenes, SCENE_EDGE_KINDS,
+  listAnchors, upsertAnchor, deleteAnchor,
   resolveDbFile, refreshSceneQuotes, collectSceneTombstones, deleteSceneCascade,
 } from './memory-db.js';
 import { extractFacts, looksFactful } from './memory-facts.js';
@@ -359,6 +361,12 @@ export async function runReview(opts = {}) {
   if (!reviewed) {
     // 没东西可复核：直接清理（只清缓存），不花钱调模型
     const res = opts.dryRun ? { ok: true, dryRun: true, deleted: {} } : pruneWindow({ targetDay, trashDir: opts.trashDir, db });
+    if (!opts.dryRun && !res.ok) {
+      const reason = String(res.reason || 'prune-failed');
+      try { saveJobState('window', { dayKey: check.today || ymd(now), cursor: targetDay, state: 'failed', lastRunAt: now, lastError: reason, stats: { reviewed: 0, promoted: 0, deleted: {} } }, { db }); } catch {}
+      log('[memory] 窗口清理失败（没有复核任务，一条没删）：' + reason);
+      return { ok: false, targetDay, empty: true, reviewed: 0, promoted: 0, promotedIds: [], deleted: {}, errors: ['prune: ' + reason], reason: 'nothing-to-review' };
+    }
     try {
       saveJobState('window', { dayKey: check.today || ymd(now), cursor: targetDay, state: 'done', lastRunAt: now, lastError: '', stats: { reviewed: 0, promoted: 0, deleted: res.deleted || {} } }, { db });
     } catch {}
@@ -426,25 +434,32 @@ export async function runReview(opts = {}) {
   }
 
   let deleted = {};
+  // 2026-12-09 修：原来「只要还有没做梦的 daily 就不清理」会把 prune-deferred 塞进 errors，
+  // 复核被记成 failed（面板红字、日报把这天标成「记忆维护未完成」），而实际只是等做梦。
+  // 现在分成两种：有积压但不是「超 7 天还没做梦」→ 照常清理，只把积压写进 stats；
+  // 真的有超窗未做梦的 → 这轮不清理，状态记 deferred + 一条人话，不再当错误。
+  const backlog = dreamBacklog({ targetDay, db });
+  const atRisk = undreamedAtRisk({ targetDay, db });
+  let deferred = null;
   if (!opts.dryRun) {
-    // 3B：还有没做完梦的 daily 话题就不 prune（最多拖 7 天，pruneWindow 自己也有 7 天兜底）。
-    const backlog = dreamBacklog({ targetDay, db });
-    if (backlog > 0) {
-      errors.push('prune-deferred: dream-backlog ' + backlog);
+    if (atRisk > 0) {
+      deferred = { reason: 'dream-backlog-at-risk', backlog: atRisk };
     } else {
       const res = pruneWindow({ targetDay, trashDir: opts.trashDir, db });
       if (res.ok) deleted = res.deleted || {};
       else errors.push('prune: ' + (res.reason || 'failed'));
     }
   }
+  const state = errors.length ? 'failed' : (deferred ? 'deferred' : 'done');
+  const deferredNote = deferred ? ('等做梦：还有 ' + deferred.backlog + ' 条超过 7 天的原文没整理，这轮先不清理') : '';
   try {
     saveJobState('window', {
-      dayKey: check.today || ymd(now), cursor: targetDay, state: errors.length ? 'failed' : 'done', lastRunAt: now, lastError: errors[0] || '',
-      stats: { reviewed, promoted: promotedIds.length, rewritten, deleted, reason: String(decision.reason || '').slice(0, 80) },
+      dayKey: check.today || ymd(now), cursor: targetDay, state, lastRunAt: now, lastError: errors[0] || '',
+      stats: { reviewed, promoted: promotedIds.length, rewritten, deleted, backlog, deferred: deferred ? deferred.backlog : 0, deferredNote, reason: String(decision.reason || '').slice(0, 80) },
     }, { db });
   } catch {}
-  log('[memory] 复核 ' + targetDay + '：看过 ' + reviewed + ' 条 / 晋升 ' + promotedIds.length + ' / 改写 ' + rewritten + ' / 删除 话题' + (deleted.topics || 0) + ' 零碎' + (deleted.fragments || 0) + ' 缓存' + (deleted.cache || 0));
-  return { ok: errors.length === 0, targetDay, reviewed, promoted: promotedIds.length, promotedIds, rewritten, deleted, errors, reason: String(decision.reason || '') };
+  log('[memory] 复核 ' + targetDay + '：看过 ' + reviewed + ' 条 / 晋升 ' + promotedIds.length + ' / 改写 ' + rewritten + ' / 删除 话题' + (deleted.topics || 0) + ' 零碎' + (deleted.fragments || 0) + ' 缓存' + (deleted.cache || 0) + (deferred ? ' / 延后 ' + deferredNote : ''));
+  return { ok: errors.length === 0, targetDay, reviewed, promoted: promotedIds.length, promotedIds, rewritten, deleted, backlog, deferred, errors, reason: String(decision.reason || '') };
 }
 
 /**
@@ -466,8 +481,19 @@ export function windowDue({ now = Date.now(), db: conn, window: win } = {}) {
   if (d.getHours() === hour && d.getMinutes() < minute) return { due: false, reason: 'too-early' };
   const today = ymd(now);
   const st = jobState('window', { db });
-  if (st && st.dayKey === today && st.state === 'done') return { due: false, reason: 'done-today', targetDay: st.cursor || '' };
   const target = ymd(now - windowDays(win) * 24 * 60 * 60 * 1000);
+  // jobState() 返回的是数据库原始行（day_key / last_run_at），不是驼峰 —— 这里以前写成
+  // st.dayKey，永远 undefined，于是「今天已经复核过」从来没生效过：06:30 之后每 10 分钟
+  // 都会再跑一次复核、再调一次模型（2026-12-09 实测：跑一次做梦后 windowDue 仍说 due）。
+  if (st && String(st.day_key || '') === today && st.state === 'done') return { due: false, reason: 'done-today', targetDay: st.cursor || '' };
+  // 2026-12-09：deferred 也是一次「今天处理过了」，否则每 10 分钟重跑一遍模型（费钱）。
+  // 例外：同一天做梦在后面又成功跑过一轮（手工「立即做梦」）→ 允许补一次清理，最多多花一次模型调用。
+  if (st && String(st.day_key || '') === today && st.state === 'deferred') {
+    const dr = jobState('dream', { db });
+    const dreamLater = dr && String(dr.state) === 'done' && String(dr.day_key || '') === today && Number(dr.last_run_at || 0) > Number(st.last_run_at || 0);
+    if (!dreamLater) return { due: false, reason: 'deferred-today', targetDay: st.cursor || '' };
+    return { due: true, reason: 'retry-after-dream', targetDay: st.cursor || target, today };
+  }
   return { due: true, targetDay: target, today };
 }
 
@@ -489,8 +515,34 @@ export function runWindow(opts = {}) {
     const s = stats({ db });
     return { ok: true, dryRun: true, targetDay, before: s };
   }
+  // 2026-12-10 S1-4：模型通道不可用（hasAsk=false）时 runTick 走这里，而这里原来直接
+  // pruneWindow —— 复核路径的「超 7 天没做梦就先别删」守卫被绕开了。同一条守卫补到窗口清理上：
+  // 有超窗未做梦的原文就推迟（状态记 deferred，不是 failed），等做梦补上再清。
+  if (!opts.force) {
+    const atRisk = undreamedAtRisk({ targetDay, db });
+    if (atRisk > 0) {
+      const reason = 'dream-backlog-at-risk';
+      const note = '等做梦：还有 ' + atRisk + ' 条超过 7 天的原文没整理，这轮先不清理';
+      try {
+        saveJobState('window', {
+          dayKey: check.today || ymd(now), cursor: targetDay, state: 'deferred', lastRunAt: now, lastError: '',
+          stats: { deleted: {}, deferred: atRisk, deferredNote: note, reason },
+        }, { db });
+      } catch {}
+      log('[memory] 窗口清理推迟：' + note);
+      return { ok: true, skipped: reason, targetDay, deferred: atRisk };
+    }
+  }
   try {
     const res = pruneWindow({ targetDay, trashDir: opts.trashDir, db });
+    if (!res.ok) {
+      // 2026-12-10 S1-4：pruneWindow 返回 ok:false 时旧代码照样记 done、报删除 0 条，
+      // 失败完全看不见（导不出恢复副本、数据库忙都走这条路）。
+      const reason = String(res.reason || 'prune-failed');
+      try { saveJobState('window', { dayKey: check.today || ymd(now), cursor: targetDay, state: 'failed', lastRunAt: now, lastError: reason, stats: { deleted: {} } }, { db }); } catch {}
+      log('[memory] 窗口清理失败（一条没删）：' + reason);
+      return { ...res, ok: false, targetDay, error: reason };
+    }
     saveJobState('window', { dayKey: check.today || ymd(now), cursor: targetDay, state: 'done', lastRunAt: now, lastError: '', stats: res.deleted || {} }, { db });
     log('[memory] 窗口清理 ' + targetDay + '：话题 ' + (res.deleted?.topics || 0) + ' / 零碎 ' + (res.deleted?.fragments || 0) + ' / 缓存 ' + (res.deleted?.cache || 0));
     return res;
@@ -510,19 +562,24 @@ export function runWindow(opts = {}) {
  */
 export function dreamBacklog({ targetDay = '', db: conn, days = WINDOW_DAYS } = {}) {
   const db = conn || openDb();
-  const since = targetDay || ymd(Date.now() - days * 86400000);
+  // 2026-12-09 修：不再设「最近 N 天」下界。老话题一旦滑出下界就永远进不了候选，
+  // 7 天后又被 prune 的兜底删掉（dreamed_at=0 也删），整段原文只剩机械标题。
+  // 现在按「≤ targetDay 的全部未做梦 daily」计数：清理到哪一天，就只关心那之前的积压。
+  const until = targetDay || ymd(Date.now());
   try {
-    const row = db.prepare("SELECT COUNT(*) AS n FROM topic WHERE day_key >= ? AND COALESCE(dreamed_at, 0) = 0 AND tier = 'daily'").get(since);
+    const row = db.prepare("SELECT COUNT(*) AS n FROM topic WHERE day_key <= ? AND COALESCE(dreamed_at, 0) = 0 AND tier = 'daily'").get(until);
     return Number(row && row.n ? row.n : 0);
   } catch { return 0; }
 }
 
 export function dreamCandidates({ now = Date.now(), db: conn, days = WINDOW_DAYS, maxTopics = 12, maxChars = 1200 } = {}) {
   const db = conn || openDb();
-  const since = ymd(now - days * 86400000);
+  const today = ymd(now);
+  // 队列不再截「最近 3 天」，并改成先老后新：每天只做 maxTopics 条时，饥饿的必须是最老的那条。
+  // （原来 ORDER BY day_key DESC + 3 天下界 → 老话题永远排不上，超窗后静默丢失。）
   const topics = db.prepare(
-    "SELECT id, owner_id, title, summary, subject_id, day_key, scope FROM topic WHERE day_key >= ? AND COALESCE(dreamed_at, 0) = 0 AND tier = 'daily' ORDER BY day_key DESC, ended_at DESC LIMIT ?",
-  ).all(since, Math.max(1, Math.min(40, Number(maxTopics) || 12)));
+    "SELECT id, owner_id, title, summary, subject_id, day_key, scope FROM topic WHERE day_key <= ? AND COALESCE(dreamed_at, 0) = 0 AND tier = 'daily' ORDER BY day_key ASC, ended_at ASC LIMIT ?",
+  ).all(today, Math.max(1, Math.min(40, Number(maxTopics) || 12)));
   const out = [];
   for (const t of topics) {
     const msgs = db.prepare('SELECT role, speaker_name, text FROM topic_msg WHERE topic_id = ? ORDER BY seq').all(t.id);
@@ -541,7 +598,7 @@ export function dreamCandidates({ now = Date.now(), db: conn, days = WINDOW_DAYS
   const fragments = db.prepare(
     "SELECT id, owner_id, text, facet, status FROM fragment WHERE COALESCE(status, 'inbox') IN ('inbox', 'deferred') ORDER BY at DESC LIMIT 30",
   ).all().map((r) => ({ id: Number(r.id), ownerId: String(r.owner_id || ''), text: String(r.text || '').slice(0, 200), facet: String(r.facet || ''), status: String(r.status || 'inbox') }));
-  return { since, topics: out, fragments };
+  return { since: out.length ? out[0].dayKey : today, until: today, topics: out, fragments };
 }
 
 export function buildDreamPrompt(cand) {
@@ -563,7 +620,9 @@ export function buildDreamPrompt(cand) {
   lines.push('1) 标题要一眼看出「跟谁、说了什么」，≤20 字，不要「聊天记录」「日常」这种空话；摘要 ≤60 字，只写原文有的事。可选附带 keywords（3~5 个同义/上位检索词，如提到大闸蟹/虾标 ["海鲜","甲壳类"]，便于换词召回）。');
   lines.push('2) pages 是「对这个人/这件事，现在怎么看」的结论页：一页只写一个主体，≤300 字，必须带 topic 来源 id；证据不足就少写，不要编。');
   lines.push('3) 零碎必须路由：长期偏好 → status=promoted 并在 note 写 fact:标签；一次性但还有用 → deferred；没用/已过时 → archived。');
-  lines.push('4) 只输出 JSON：{"topics":[{"id":"tp_...","title":"...","summary":"...","keywords":["..."]}],"pages":[{"topic":"tp_...","title":"...","body":"...","links":["..."],"keywords":["..."]}],"fragments":[{"id":123,"status":"promoted|deferred|archived","note":"..."}],"reason":"一句话"}');
+  lines.push('4) 候选里的每个话题都要在 topics 里回一条（没有新信息就用现标题 + 一句摘要）；漏掉的话题下一轮还会再送一遍。');
+  lines.push('5) 定级（写侧闸门）：只有「纯寒暄客套、没有任何信息」「已经明确过时」「上次判断错了」这三种情况，才给该话题 retrievable:false —— 它仍留在库里，但不进目录、不做主动回忆，只在被明确问到时能查回来。拿不准就不要写，默认是 true。');
+  lines.push('6) 只输出 JSON：{"topics":[{"id":"tp_...","title":"...","summary":"...","keywords":["..."],"retrievable":true}],"pages":[{"topic":"tp_...","title":"...","body":"...","links":["..."],"keywords":["..."]}],"fragments":[{"id":123,"status":"promoted|deferred|archived","note":"..."}],"reason":"一句话"}');
   return lines.join('\n');
 }
 
@@ -620,8 +679,10 @@ export function buildSceneDreamPrompt(cand) {
   lines.push('1) scenes 最多 8 个；每个必须带 1–6 个真实 topic id，只能来自同一个主体；title ≤20 字，一眼看出是什么事/什么模式。');
   lines.push('2) kind 只能是 episode（一次经历）或 schema（反复出现的规律）；cues 2–6 个短词（≤8 字），是以后能勾出这件事的线索；summary ≤120 字，pattern ≤100 字，responseHint ≤80 字，只写话题里有的事。');
   lines.push('3) 已有情景能对上就沿用相同标题（会更新，不会堆重复）；对不上才新建。');
-  lines.push('4) edges 只连这次 output 里的情景或已有情景 id；kind 只能是 same_cue/contrast/cause/sequence/same_entity/part_of；weight 0–1；没有可靠关系就少连。');
-  lines.push('5) 只输出 JSON：{"scenes":[{"title":"...","kind":"episode","cues":["..."],"summary":"...","pattern":"...","responseHint":"...","topicIds":["tp_..."],"confidence":0.6,"importance":30}],"edges":[{"from":"tp 标题或 sc_id","to":"...","kind":"same_cue","weight":0.6,"note":"..."}],"reason":"一句话"}');
+  lines.push('4) 新旧结论冲突：同一件事这次有了更新的结论（之前记「他喜欢 X」，这次明确「他改主意了，不喜欢 X」）时，不要改写旧情景来覆盖——新结论用新标题放进 scenes，并在 supersedes 写 {"old":"旧情景 id 或标题","by":"新标题","reason":"为什么改成这样"}；旧那条会降一级、连一条 superseded 边、两条都保留。只有真的被推翻才写，同一件事重复确认不算。');
+  lines.push('5) 定级：只有「纯寒暄、没有信息」「明显过时」「上次判断错了」才给该情景 retrievable:false（只留档，不进主动回忆）；默认 true。');
+  lines.push('6) edges 只连这次 output 里的情景或已有情景 id；kind 只能是 same_cue/contrast/cause/sequence/same_entity/part_of；weight 0–1；没有可靠关系就少连。');
+  lines.push('7) 只输出 JSON：{"scenes":[{"title":"...","kind":"episode","cues":["..."],"summary":"...","pattern":"...","responseHint":"...","topicIds":["tp_..."],"confidence":0.6,"importance":30,"retrievable":true}],"edges":[{"from":"tp 标题或 sc_id","to":"...","kind":"same_cue","weight":0.6,"note":"..."}],"supersedes":[{"old":"旧情景标题或 sc_id","by":"新情景标题","reason":"..."}],"reason":"一句话"}');
   return lines.join('\n');
 }
 
@@ -645,6 +706,7 @@ export async function runDreamScenes({ cand, ask, db: conn, log = () => {}, now 
   if (!decision || typeof decision !== 'object') return { ok: false, error: 'model-returned-non-json', scenes: 0, links: 0, edges: 0 };
   const byId = new Map(cand2.topics.map((x) => [x.id, x]));
   const existingIds = new Set(cand2.existing.map((x) => x.id));
+  const existingTitleToId = new Map(cand2.existing.map((x) => [String(x.title || ''), String(x.id)]));
   const titleToId = new Map();
   let scenes = 0;
   let links = 0;
@@ -667,6 +729,7 @@ export async function runDreamScenes({ cand, ask, db: conn, log = () => {}, now 
       responseHint: String((item && (item.responseHint || item.response_hint)) || '').slice(0, 80),
       status: 'active', confidence: Math.max(0, Math.min(1, Number(item && item.confidence) || 0.6)),
       importance: Math.max(0, Math.min(100, Math.round(Number(item && item.importance) || 30))),
+      retrievable: item && item.retrievable === false ? false : true,
       source: 'dream', updatedBy: 'dream', sources: topicIds, replaceSources: true, db,
     });
     if (!res.ok) { if (res.reason !== 'manual-locked') errors.push('scene ' + title + ': ' + res.reason); if (res.id) titleToId.set(title, res.id); continue; }
@@ -678,7 +741,7 @@ export async function runDreamScenes({ cand, ask, db: conn, log = () => {}, now 
     const key = String(raw || '').trim();
     if (!key) return '';
     if (existingIds.has(key) || titleToId.has(key)) return existingIds.has(key) ? key : titleToId.get(key);
-    return titleToId.get(key) || '';
+    return titleToId.get(key) || existingTitleToId.get(key) || '';
   };
   let edges = 0;
   for (const e of (Array.isArray(decision.edges) ? decision.edges : []).slice(0, 20)) {
@@ -691,8 +754,120 @@ export async function runDreamScenes({ cand, ask, db: conn, log = () => {}, now 
     const res = upsertSceneEdge({ fromSceneId: from, toSceneId: to, kind, weight: Math.max(0, Math.min(1, Number(e && e.weight) || 0.5)), evidenceTopicIds: ev, note: String((e && e.note) || '').slice(0, 120), db });
     if (res.ok) edges += 1;
   }
-  log('[memory] 做梦情景：新建/更新 ' + scenes + ' / 关联 ' + links + ' / 连边 ' + edges + (errors.length ? ' / 跳过 ' + errors.slice(0, 3).join('；') : ''));
-  return { ok: errors.length === 0, scenes, links, edges, errors, sceneIds: [...titleToId.values()], at: now };
+  // 冲突（2026-12-10）：新结论推翻旧结论时，旧情景降一级（封顶 4）并连一条 superseded 边，两条都留。
+  // 为什么不是覆盖：她需要能说出「我以前以为 X，后来发现是 Y」——只留新结论会让她反复摇摆。
+  let superseded = 0;
+  for (const item of (Array.isArray(decision.supersedes) ? decision.supersedes : []).slice(0, 10)) {
+    const oldKey = String((item && (item.old || item.from)) || '').trim();
+    const byKey = String((item && (item.by || item.to)) || '').trim();
+    if (!oldKey || !byKey) continue;
+    const oldId = resolve(oldKey);
+    const bySceneId = resolve(byKey);
+    if (!oldId || !bySceneId || oldId === bySceneId) continue;
+    try {
+      const oldRow = getScene(oldId, { db });
+      if (!oldRow) continue;
+      const lv = Math.min(4, (Number(oldRow.forget_level) || 0) + 1);
+      const f = setSceneForgetLevel({ sceneId: oldId, level: lv, reason: 'superseded by ' + byKey, db });
+      const e = upsertSceneEdge({ fromSceneId: bySceneId, toSceneId: oldId, kind: 'superseded', weight: 1, note: String((item && item.reason) || '').slice(0, 120), db });
+      if (f.ok && e.ok) superseded += 1;
+    } catch (err) { errors.push('supersede ' + oldKey + ': ' + (err && err.message ? err.message : err)); }
+  }
+  log('[memory] 做梦情景：新建/更新 ' + scenes + ' / 关联 ' + links + ' / 连边 ' + edges + ' / 新旧结论 ' + superseded + (errors.length ? ' / 跳过 ' + errors.slice(0, 3).join('；') : ''));
+  return { ok: errors.length === 0, scenes, links, edges, superseded, errors, sceneIds: [...titleToId.values()], at: now };
+}
+
+/**
+ * 人格锚点候选：主体页 + 已整理话题 + 现有锚点。
+ * 只喂结论层（页/摘要），不喂原文——锚点写的是「她是谁」，不是某天的流水账。
+ */
+export function anchorCandidates({ db: conn, pageLimit = 12, topicLimit = 24, anchorLimit = 24 } = {}) {
+  const db = conn || openDb();
+  const pages = db.prepare('SELECT title, body, sources FROM memory_page ORDER BY updated_at DESC LIMIT ?')
+    .all(Math.max(1, Math.min(20, Number(pageLimit) || 12)))
+    .map((r) => ({ title: String(r.title || '').slice(0, 40), body: String(r.body || '').replace(/\s+/g, ' ').trim().slice(0, 200), sources: parseIds(r.sources) }));
+  const topics = db.prepare("SELECT id, title, summary FROM topic WHERE COALESCE(dreamed_at, 0) > 0 AND COALESCE(retrievable, 1) = 1 ORDER BY ended_at DESC LIMIT ?")
+    .all(Math.max(1, Math.min(40, Number(topicLimit) || 24)))
+    .map((r) => ({ id: String(r.id), title: String(r.title || '').slice(0, 30), summary: String(r.summary || '').slice(0, 60) }));
+  const anchors = listAnchors({ limit: Math.max(1, Math.min(40, Number(anchorLimit) || 24)), db });
+  return { pages, topics, anchors };
+}
+
+function parseIds(raw) {
+  try { const arr = JSON.parse(String(raw || '[]')); return Array.isArray(arr) ? arr.map((x) => String(x || '')).filter(Boolean) : []; } catch { return []; }
+}
+
+export function buildAnchorPrompt(cand) {
+  const lines = [];
+  lines.push('下面是她的主体页、已整理过的话题，以及现有的人格锚点。请提炼「她是一个什么样的人」的稳定面——不是复述事件，而是从事件里留下来的立场、习惯、边界。');
+  lines.push('');
+  lines.push('## 现有锚点（能对上就沿用同一个 title 更新；被推翻/过时的放进 drop）');
+  const anchors = Array.isArray(cand && cand.anchors) ? cand.anchors : [];
+  if (!anchors.length) lines.push('（无）');
+  for (const a of anchors.slice(0, 24)) lines.push('- ' + a.id + '｜' + a.title + '｜' + a.event + '→' + a.insight);
+  lines.push('');
+  lines.push('## 主体页（对某个人/某件事的结论）');
+  const pages = Array.isArray(cand && cand.pages) ? cand.pages : [];
+  if (!pages.length) lines.push('（无）');
+  for (const p of pages.slice(0, 12)) lines.push('- ' + p.title + '：' + p.body);
+  lines.push('');
+  lines.push('## 最近整理过的话题');
+  const topics = Array.isArray(cand && cand.topics) ? cand.topics : [];
+  if (!topics.length) lines.push('（无）');
+  for (const t of topics.slice(0, 24)) lines.push('- ' + t.id + '｜' + t.title + (t.summary ? '｜' + t.summary : ''));
+  lines.push('');
+  lines.push('## 要求');
+  lines.push('1) 每条锚点三段都要写：event=发生过什么（≤40 字，具体到能验证），insight=由此得到的稳定结论（≤40 字，是第一人称的立场/习惯/边界），why=为什么值得记住（≤30 字）。缺一段就不要写。');
+  lines.push('2) 一共 6~12 条，宁少勿凑；同一件事不要写两条，能合并就合并。');
+  lines.push('3) sources 必须是从上面「最近整理过的话题」里原样抄的 tp_ id，至少 1 个；回不到原文的一律不许写。');
+  lines.push('4) 只写她自己的稳定面：她的做法、口味、边界、在意什么。不要把一个朋友的偏好写成她的人格（除非它确实改变了她的做法）。');
+  lines.push('5) 只输出 JSON：{"anchors":[{"title":"≤20字","event":"...","insight":"...","why":"...","sources":["tp_..."],"weight":1}],"drop":["an_..."],"reason":"一句话"}');
+  return lines.join('\n');
+}
+
+export async function runDreamAnchors({ ask, db: conn, log = () => {}, now = Date.now() } = {}) {
+  const db = conn || openDb();
+  const cand = anchorCandidates({ db });
+  if (!cand.pages.length && !cand.topics.length) return { ok: true, anchors: 0, dropped: 0, empty: true };
+  if (typeof ask !== 'function') return { ok: false, skipped: 'model-unavailable', anchors: 0, dropped: 0 };
+  let decision = null;
+  try {
+    const text = await ask({
+      system: '你是 Stellar 的记忆整理器。只输出 JSON，不写解释，不编造材料里没有的事。',
+      user: buildAnchorPrompt(cand),
+      maxTokens: 1600,
+      reasoningEffort: 'low',
+    });
+    decision = parseReviewJson(text);
+  } catch (error) {
+    return { ok: false, error: String(error?.message ?? error), anchors: 0, dropped: 0 };
+  }
+  if (!decision || typeof decision !== 'object') return { ok: false, error: 'model-returned-non-json', anchors: 0, dropped: 0 };
+  let anchors = 0;
+  const errors = [];
+  for (const item of (Array.isArray(decision.anchors) ? decision.anchors : []).slice(0, 16)) {
+    if (!item || typeof item !== 'object') continue;
+    try {
+      const r = upsertAnchor({
+        title: item.title, event: item.event, insight: item.insight, why: item.why,
+        sources: Array.isArray(item.sources) ? item.sources : [],
+        weight: Number(item.weight) || 1,
+        db,
+      });
+      if (r.ok) anchors += 1;
+      else errors.push('anchor ' + String(item.title || '') + ': ' + r.reason);
+    } catch (e) { errors.push('anchor: ' + (e && e.message ? e.message : e)); }
+  }
+  // 只允许归档「本轮候选里真的存在」的锚点，防模型凭空写 id 把别的删了。
+  const allowed = new Set(cand.anchors.map((a) => String(a.id)));
+  let dropped = 0;
+  for (const raw of (Array.isArray(decision.drop) ? decision.drop : []).slice(0, 20)) {
+    const id = String(raw || '').trim();
+    if (!allowed.has(id)) continue;
+    try { if (deleteAnchor(id, { db }).ok) dropped += 1; } catch {}
+  }
+  log('[memory] 人格锚点：写入 ' + anchors + ' / 归档 ' + dropped + (errors.length ? ' / 跳过 ' + errors.slice(0, 3).join('；') : ''));
+  return { ok: errors.length === 0, anchors, dropped, errors, at: now };
 }
 
 export function dreamDue({ now = Date.now(), db: conn, window: win } = {}) {
@@ -758,6 +933,7 @@ export async function runDream(opts = {}) {
   }
   const byId = new Map(cand.topics.map((t) => [t.id, t]));
   const errors = [];
+  const processed = new Set();
   let renamed = 0;
   for (const item of Array.isArray(decision.topics) ? decision.topics.slice(0, 40) : []) {
     const id = String((item && item.id) || '');
@@ -768,11 +944,13 @@ export async function runDream(opts = {}) {
         title: item.title,
         summary: item.summary,
         keywords: Array.isArray(item.keywords) ? item.keywords : [],
+        // 只有明确 false 才降级；没写/写 true 都保持原值（老库默认 1，行为不变）。
+        retrievable: item.retrievable === false ? false : undefined,
         source: 'dream',
         reason: 'dream',
         db,
       });
-      if (r.ok) renamed += 1;
+      if (r.ok) { renamed += 1; processed.add(id); }
     } catch (e) { errors.push('title ' + id + ': ' + (e && e.message ? e.message : e)); }
   }
   let pages = 0;
@@ -848,17 +1026,28 @@ export async function runDream(opts = {}) {
       try { refreshSceneQuotes({ sceneId: sid, max: 3, db }); } catch (e) { errors.push('quote ' + sid); }
     }
   }
-  // 只有模型给出了可解析结果才标记，标记后 prune 才允许删这些原文。
+  // P4 人格锚点：从主体页与已整理话题里提炼「她是谁」；失败不影响主流程（下一轮再补）。
+  let anchorStage = null;
+  try {
+    anchorStage = await runDreamAnchors({ ask, db, log, now });
+  } catch (e) {
+    anchorStage = { ok: false, error: String(e && e.message ? e.message : e) };
+  }
+  if (anchorStage && anchorStage.ok === false && !anchorStage.skipped) errors.push('anchors: ' + String(anchorStage.error || ''));
+  // 只给「模型确实回到、且写入成功」的话题打标，prune 才允许删这些原文。
+  // 原来给全部候选打标：模型漏掉的话题也拿到「已整理」资格，原文被删、摘要却没升级。
+  // 未回的保持 dreamed_at=0，下一轮按 day_key ASC 排在最前面重试。
   const mark = db.prepare('UPDATE topic SET dreamed_at = ? WHERE id = ?');
-  for (const t of cand.topics) { try { mark.run(now, t.id); } catch (e) { errors.push('mark ' + t.id); } }
+  for (const id of processed) { try { mark.run(now, id); } catch (e) { errors.push('mark ' + id); } }
+  const unprocessed = Math.max(0, cand.topics.length - processed.size);
   try {
     saveJobState('dream', {
       dayKey: due.today || ymd(now), cursor: cand.since, state: errors.length ? 'failed' : 'done', lastRunAt: now,
-      lastError: errors[0] || '', stats: { topics: cand.topics.length, renamed, pages, fragments, scenes: scene && scene.scenes || 0, sceneEdges: scene && scene.edges || 0, sceneError: scene && !scene.ok ? String(scene.error || scene.skipped || '') : '', reason: String(decision.reason || '').slice(0, 80) },
+      lastError: errors[0] || '', stats: { topics: cand.topics.length, renamed, unprocessed, pages, fragments, scenes: scene && scene.scenes || 0, sceneEdges: scene && scene.edges || 0, sceneSuperseded: scene && scene.superseded || 0, sceneError: scene && !scene.ok ? String(scene.error || scene.skipped || '') : '', anchors: anchorStage && anchorStage.anchors || 0, anchorsDropped: anchorStage && anchorStage.dropped || 0, anchorError: anchorStage && !anchorStage.ok ? String(anchorStage.error || anchorStage.skipped || '') : '', reason: String(decision.reason || '').slice(0, 80) },
     }, { db });
   } catch {}
-  log('[memory] 做梦 ' + cand.since + '：话题 ' + cand.topics.length + ' / 改名 ' + renamed + ' / 页 ' + pages + ' / 零碎 ' + fragments + ' / 情景 ' + (scene && scene.scenes || 0));
-  return { ok: errors.length === 0, topics: cand.topics.length, renamed, pages, fragments, scene, errors };
+  log('[memory] 做梦 ' + cand.since + '：话题 ' + cand.topics.length + ' / 改名 ' + renamed + ' / 未回 ' + unprocessed + ' / 页 ' + pages + ' / 零碎 ' + fragments + ' / 情景 ' + (scene && scene.scenes || 0) + ' / 锚点 ' + (anchorStage && anchorStage.anchors || 0));
+  return { ok: errors.length === 0, topics: cand.topics.length, renamed, unprocessed, pages, fragments, scene, anchors: anchorStage, errors };
 }
 
 /**

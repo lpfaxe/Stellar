@@ -13,7 +13,10 @@ import {
   buildStickerContext,
   buildStickerStrategyHint,
   applyStickerNote,
-  markStickerUsed
+  markStickerUsed,
+  isCustomFaceId,
+  buildCustomFaceParams,
+  buildStickerImageSegment
 } from '../src/sticker-lib.js';
 import { ensureStickerIndex } from '../src/sticker-semantics.js';
 
@@ -185,6 +188,50 @@ console.log('## bridge 路由/函数存在性');
   ok(bridge.includes('...(stickerMatch ? { stickerMatch } : {})'), 'wait/unread 响应序列化 stickerMatch');
   const hint = buildStickerStrategyHint();
   ok(hint.includes('stickerMatch'), '策略提示告知 wait/unread 也会带推荐');
+}
+
+console.log('## 表情风格：eager（能用表情先发表情）/ normal（旧口径）');
+{
+  const eager = buildStickerStrategyHint('eager');
+  const normal = buildStickerStrategyHint();
+  ok(eager.includes('能用表情就先发表情'), 'eager 标题是「能用表情就先发表情」');
+  ok(eager.includes('0.55'), 'eager 匹配门槛降到 0.55');
+  ok(eager.includes('表情本身就可以是整条回复'), 'eager 允许表情单独作为一条回复');
+  ok(eager.includes('每 1~2 轮'), 'eager 频率是每 1~2 轮一张');
+  ok(!eager.includes('3~5 轮'), 'eager 不再写「3~5 轮一张」');
+  ok(normal.includes('0.62') && !normal.includes('能用表情就先发表情'), '不传风格时保持旧口径（normal）');
+}
+
+console.log('## 发送：按 emoji_id 重发收藏表情（send_custom_face）');
+{
+  const realId = '2601728971_0_0_0_A3A5FAF4266656D7761A3E6593F28EF3_0_0';
+  ok(isCustomFaceId(realId), '真实 emoji_id 被识别');
+  ok(isCustomFaceId('A3A5FAF4266656D7761A3E6593F28EF3'), '32 位 md5 被识别');
+  ok(!isCustomFaceId('#07'), '编号不是 emoji_id');
+  ok(!isCustomFaceId(''), '空值不是 emoji_id');
+  ok(!isCustomFaceId('2601728971_0_0_0_A3A5'), '截断的 id 不通过');
+
+  const entry = { id: realId, url: 'https://p.qpic.cn/qq_expression/2601728971/x/0' };
+  const priv = buildCustomFaceParams(entry, { kind: 'private', targetId: 3025145099 });
+  ok(priv && priv.user_id === 3025145099 && priv.emoji_id === realId, '私聊参数带 user_id + emoji_id');
+  ok(priv && priv.group_id === undefined, '私聊参数不带 group_id');
+  const grp = buildCustomFaceParams(entry, { kind: 'group', targetId: 1132808999, replyToMessageId: '12345' });
+  ok(grp && grp.group_id === 1132808999 && grp.reply_to === '12345', '群聊参数带 group_id + reply_to');
+  ok(buildCustomFaceParams(entry, { kind: 'private', targetId: 0 }) === null, '号码非法时退回图片段（null）');
+  ok(buildCustomFaceParams(entry, { kind: 'channel', targetId: 3025145099 }) === null, '未知会话类型退回图片段（null）');
+  ok(buildCustomFaceParams({ id: '#07' }, { kind: 'private', targetId: 3025145099 }) === null, '非 emoji_id 的表情退回图片段（null）');
+
+  const seg = buildStickerImageSegment('QUJD');
+  ok(seg.type === 'image' && seg.data.file === 'base64://QUJD', '兜底图片段带 base64');
+  ok(seg.data.sub_type === 1, '兜底图片段带 sub_type=1（QQ 才按表情渲染）');
+  ok(seg.data.summary === '[动画表情]', '兜底图片段带 [动画表情] 摘要');
+
+  const bridge = fs.readFileSync(path.join(ROOT, 'src', 'bridge.js'), 'utf8');
+  ok(bridge.includes("oneBotPost('send_custom_face'"), 'bridge 首选 send_custom_face');
+  ok(bridge.includes('if (customFace)'), 'bridge 对可重发的表情走 custom face 分支');
+  ok(bridge.includes('via = \'image\''), 'bridge 记录兜底路径（via=image）');
+  ok(bridge.includes('buildStickerImageSegment(image.buffer.toString(\'base64\'))'), 'bridge 兜底用带 sub_type 的图片段');
+  ok(!bridge.includes("data: { file: 'base64://' + image.buffer.toString('base64') }"), '旧的裸图片段发送已移除');
 }
 
 if (process.env.QQ_BRIDGE_TEST_LIVE === '1') {

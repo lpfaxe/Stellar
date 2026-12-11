@@ -1,16 +1,31 @@
 /* 路径与常量：本面板用到的所有文件位置、端口、外部程序 */
 import path from 'node:path'
-import os from 'node:os'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
+
+// 两种仓库布局都认：发布树里面板与 src 同级（../src），dev 树里面板在
+// <repo>/stellar-manager、源码在 <repo>/stellar/src（../../stellar/src）。
+// 静态 import 只能写死一条，所以这里按顺序动态尝试；两条都不在就直接报错。
+let centralPaths = null
+let centralError = null
+for (const rel of ['../../src/dsh-paths.js', '../../stellar/src/dsh-paths.js']) {
+  try { centralPaths = await import(new URL(rel, import.meta.url)); break } catch (error) { centralError = error }
+}
+if (!centralPaths) {
+  throw new Error('找不到 src/dsh-paths.js（面板与源码目录布局不对）：' + String((centralError && centralError.message) || centralError))
+}
+const CENTRAL_HOME = centralPaths.HOME
+const CENTRAL_DSH_HOME = centralPaths.DSH_HOME
+const CENTRAL_STELLAR_DIR = centralPaths.STELLAR_DIR
 
 // lib/ 的上一级才是面板根目录（public、panel-token.txt 都在那儿）
 export const PANEL_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 export const __dirname = PANEL_ROOT
 export const PORT = Number(process.env.STELLAR_PANEL_PORT || process.env.SURFCORE_PANEL_PORT || 3300)
-export const HOME = process.env.USERPROFILE || os.homedir()
-export const DSH_HOME = process.env.DSH_HOME || path.join(HOME, '.dsh')
-export const SURF = process.env.STELLAR_DATA_DIR || path.join(DSH_HOME, 'stellar')
+// 2026-12-10 S2-3：统一走 src/dsh-paths.js（面板与工具链不再各推一份）。
+export const HOME = CENTRAL_HOME
+export const DSH_HOME = CENTRAL_DSH_HOME
+export const SURF = CENTRAL_STELLAR_DIR
 // 默认只听本机回环（127.0.0.1）。面板对外只走隧道 —— 那条会被判成 public、默认只读。
 // 为什么不再默认 '::'：绑 '::' 等于把面板直接挂到公网 IPv6 上，谁能扫到端口谁就能进登录页，
 // 而本机是非管理员、加不了防火墙规则，只能靠口令硬扛。要让同一 WiFi 的手机直连，

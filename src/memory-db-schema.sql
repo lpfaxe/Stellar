@@ -47,7 +47,10 @@ CREATE TABLE IF NOT EXISTS topic (
   subject_id TEXT NOT NULL DEFAULT '',
   -- 标题来源：auto=切分机械标题，dream=做梦整理，manual=人改（永不自动覆盖）
   title_source TEXT NOT NULL DEFAULT 'auto',
-  dreamed_at INTEGER NOT NULL DEFAULT 0
+  dreamed_at INTEGER NOT NULL DEFAULT 0,
+  -- 写入侧定级（2026-12-10）：1=可被主动想起；0=只留档（纯闲聊/已过时/判断错的），
+  -- 不进目录、快召回、情景召回，但仍能按关键词从原文层查回来。
+  retrievable INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS idx_topic_cat ON topic(owner_id, tier, ended_at DESC);
 CREATE INDEX IF NOT EXISTS idx_topic_day ON topic(day_key, tier);
@@ -304,6 +307,7 @@ CREATE TABLE IF NOT EXISTS memory_scene (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   updated_by TEXT NOT NULL DEFAULT 'manual',
+  retrievable INTEGER NOT NULL DEFAULT 1,
   UNIQUE(region_id, subject_id, kind, title)
 );
 CREATE INDEX IF NOT EXISTS idx_scene_region ON memory_scene(region_id, status, updated_at DESC);
@@ -369,4 +373,22 @@ CREATE TABLE IF NOT EXISTS memory_scene_quote (
   PRIMARY KEY (scene_id, topic_id, seq)
 );
 CREATE INDEX IF NOT EXISTS idx_squote_scene ON memory_scene_quote(scene_id, score DESC);
+
+-- ⑮ 人格锚点（2026-12-10）：固定前缀里的「我是谁」。
+--    为什么单独一张表：锚点不属于某个人/某段对话，是跨会话稳定的人格事实；
+--    挂到 subject 会把「她是谁」变成「她对谁是谁」，换个人就断档（旧卡的 anchor 已随 db 模式退役）。
+--    sources 存话题 id：每条锚点必须能回到原文，回不去的不许注入（认知闸门）。
+CREATE TABLE IF NOT EXISTS memory_anchor (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  event TEXT NOT NULL DEFAULT '',
+  insight TEXT NOT NULL DEFAULT '',
+  why TEXT NOT NULL DEFAULT '',
+  sources TEXT NOT NULL DEFAULT '[]',
+  weight REAL NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_anchor_status ON memory_anchor(status, weight DESC, updated_at DESC);
 

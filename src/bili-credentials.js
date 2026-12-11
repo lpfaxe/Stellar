@@ -56,6 +56,21 @@ export function readCredentialsFile(file) {
   return data;
 }
 
+/**
+ * 读凭据，读不到就抛错 —— 给「必须登录才能用」的脚本一条能看懂的失败，
+ * 而不是在后续代码里出现 undefined 或一个看不懂的 JSON 解析错误。
+ */
+export function readCredentialsStrict(file) {
+  try {
+    const data = readCredentialsFile(file);
+    if (!data) throw new Error('凭据文件不存在');
+    return data;
+  } catch (error) {
+    const why = String(error && error.message || error).slice(0, 160);
+    throw new Error('B站 凭据读不出来（' + why + '）——去控制台「B站」页扫码登录一次；如果刚扫过还是这样，把控制台输出发给主人');
+  }
+}
+
 export function writeCredentials(obj, name = 'credentials.json', home = os.homedir()) {
   return writeCredentialsFile(obj, credentialsPath(name, home));
 }
@@ -66,7 +81,6 @@ export function writeCredentialsFile(obj, file) {
   fs.writeFileSync(tmp, encryptCredentialsJson(obj), { mode: 0o600 });
   fs.renameSync(tmp, file);
   cache.delete(file);
-  materialized.delete(file);
   return { file, encrypted: true };
 }
 
@@ -81,60 +95,4 @@ export function credentialsInfo(name = 'credentials.json', home = os.homedir()) 
   }
 }
 
-// ── 兼容层：把 DPAPI 密文临时解成明文文件，供旧代码按路径读取 ─────────────
-// canonical 一直是密文；明文只落在系统临时目录、仅当前进程可读，进程退出即删。
-// 新代码应优先用 readCredentialsFile()，不要长期依赖 materializeCredentials()。
 
-const materialized = new Map();
-let cleaned = false;
-
-function tempDir() {
-  return path.join(os.tmpdir(), 'stellar-cred');
-}
-
-function cleanupTemp() {
-  try {
-    for (const entry of materialized.values()) {
-      try { fs.rmSync(entry.temp, { force: true }); } catch {}
-    }
-    materialized.clear();
-  } catch {}
-}
-
-function cleanStaleTemp() {
-  if (cleaned) return;
-  cleaned = true;
-  try {
-    const dir = tempDir();
-    const now = Date.now();
-    for (const name of fs.readdirSync(dir)) {
-      const file = path.join(dir, name);
-      try {
-        const st = fs.statSync(file);
-        if (now - st.mtimeMs > 6 * 60 * 60 * 1000) fs.rmSync(file, { force: true });
-      } catch {}
-    }
-  } catch {}
-}
-
-process.once('exit', cleanupTemp);
-
-export function materializeCredentials(name = 'credentials.json', canonical = null) {
-  const file = canonical || credentialsPath(name);
-  let st;
-  try { st = fs.statSync(file); } catch { return null; }
-  const raw = fs.readFileSync(file, 'utf8');
-  if (!raw.startsWith(CRED_MAGIC)) return file;
-  const stamp = st.mtimeMs + ':' + st.size;
-  const hit = materialized.get(file);
-  if (hit && hit.stamp === stamp && fs.existsSync(hit.temp)) return hit.temp;
-  cleanStaleTemp();
-  const data = decryptCredentialsFile(raw);
-  const dir = tempDir();
-  fs.mkdirSync(dir, { recursive: true });
-  const tag = crypto.createHash('sha256').update(file + ':' + process.pid).digest('hex').slice(0, 10);
-  const temp = path.join(dir, process.pid + '-' + tag + '-' + name);
-  fs.writeFileSync(temp, JSON.stringify(data, null, 2) + '\n', { mode: 0o600 });
-  materialized.set(file, { stamp, temp });
-  return temp;
-}

@@ -135,6 +135,8 @@ function migrateColumns(db) {
     ['fragment', 'resolved_at', 'INTEGER NOT NULL DEFAULT 0'],
     ['fact', 'subject_id', "TEXT NOT NULL DEFAULT ''"],
     ['profile', 'subject_id', "TEXT NOT NULL DEFAULT ''"],
+    ['topic', 'retrievable', 'INTEGER NOT NULL DEFAULT 1'],
+    ['memory_scene', 'retrievable', 'INTEGER NOT NULL DEFAULT 1'],
   ];
   for (const [table, column, type] of want) {
     try {
@@ -796,7 +798,7 @@ export function formatTopicForModel(data, { maxChars = 2000 } = {}) {
  *
  * 群聊里一段话题如果人类参与者只有主人一个，内容等价于私聊，但 owner_id 仍写成 group:<群号>。
  * 私聊按 ownerId 查目录/检索时这类话题永远不出现 —— 实测「塔斯汀套餐」只挂在
- * group:1132808329 名下，主人私聊的 31 条目录里没有它，他问「我昨天吃的啥」她检索不到。
+ * group:<群号> 名下，主人私聊的 31 条目录里没有它，他问「我昨天吃的啥」她检索不到。
  * 所以私聊视角额外放行这些话题；群视角（ownerId 本身就是 group:）不受影响，
  * 别人的群话题也不会因此漏进私聊 —— 只认「人类参与者只有他一个」。
  */
@@ -831,7 +833,7 @@ export function catalog({ ownerId, limit = 20, regionId = '', subjectId = '', db
   if (sid) { extraWhere.push('subject_id = ?'); extraArgs.push(sid); }
   const extraSql = extraWhere.length ? ' AND ' + extraWhere.join(' AND ') : '';
   const rows = db.prepare(
-    "SELECT id, title, tier, importance, ended_at, day_key, scope, conversation_key, region_id, subject_id, title_source, dreamed_at FROM topic WHERE (owner_id = ?" + soloSql + ")" + extraSql + ' '
+    "SELECT id, title, tier, importance, ended_at, day_key, scope, conversation_key, region_id, subject_id, title_source, dreamed_at FROM topic WHERE (owner_id = ?" + soloSql + ")" + extraSql + " AND COALESCE(retrievable, 1) = 1 "
     + "ORDER BY (tier = 'important') DESC, ended_at DESC LIMIT ?",
   ).all(who, ...soloIds, ...extraArgs, n);
   // 参与者一次批量捞（每条各查一次 SQL 会在目录重建时放大成 N 次磁盘读）。
@@ -1459,7 +1461,12 @@ export function pruneWindow({ targetDay, trashDir, db: conn } = {}) {
     for (const row of frags) lines.push(JSON.stringify({ kind: 'fragment', row }));
     for (const row of caches) lines.push(JSON.stringify({ kind: 'cache_msg', row }));
     fs.writeFileSync(exported, lines.join('\n') + '\n', 'utf8');
-  } catch { exported = ''; }
+    if (!fs.statSync(exported).size) throw new Error('恢复副本是空的');
+  } catch (error) {
+    // 2026-12-10 S1-4：以前导出失败只把 exported 置空，然后照删 —— 删掉的原文没有任何副本，
+    // 主人以为「memory-trash 里还有」，实际什么都没有。现在导不出就不删，理由往上报。
+    return { ok: false, reason: 'export-failed: ' + String((error && error.message) || error), day, deleted: { topics: 0, fragments: 0, cache: 0 } };
+  }
   db.exec('BEGIN');
   try {
     for (const t of topics) {
@@ -1480,6 +1487,22 @@ export function pruneWindow({ targetDay, trashDir, db: conn } = {}) {
     try { db.exec('ROLLBACK'); } catch {}
     return { ok: false, reason: error && error.message ? error.message : String(error), day };
   }
+}
+
+/** 清理前的水位：≤ targetDay 且超过 7 天还没做梦的 daily 话题有几条。
+ *  pruneWindow 的兜底会把它们删掉（dreamed_at=0 也删），所以复核要先问这一句：
+ *  有 → 这次先不清理（等做梦补上）；0 → 放心清理。
+ *  为什么不再用「有积压就不清理」：每天新话题 7–13 条、单次做梦上限 12 条，
+ *  按积压判断会让清理永远停在 deferred（缓存越长越大），而真正有丢失风险的只有超 7 天的那部分。
+ */
+export function undreamedAtRisk({ targetDay, db: conn } = {}) {
+  const db = conn || openDb();
+  const day = String(targetDay || '');
+  if (!day) return 0;
+  const at = Date.parse(day + 'T00:00:00');
+  const cutoff = dayKey((Number.isFinite(at) ? at : Date.now()) - 7 * 86400000);
+  const row = db.prepare("SELECT COUNT(*) AS n FROM topic WHERE day_key <= ? AND tier = 'daily' AND COALESCE(dreamed_at, 0) = 0 AND day_key < ?").get(day, cutoff);
+  return Number(row && row.n ? row.n : 0);
 }
 
 /** 强制晋升一个话题（复核 / 手工）。 */
@@ -2048,10 +2071,10 @@ export function upsertPage({ subjectId, title, body, links = [], sources = [], k
 }
 
 /** 改话题标题：manual > dream > auto。review 仍算 auto 级（不阻止以后做梦再改）；可选写入同义检索词到 search_doc。 */
-export function updateTopicTitle({ topicId, title, summary = '', keywords = [], source = 'dream', reason = '', db: conn } = {}) {
+export function updateTopicTitle({ topicId, title, summary = '', keywords = [], retrievable, source = 'dream', reason = '', db: conn } = {}) {
   const db = conn || openDb();
   const id = String(topicId || '');
-  const row = db.prepare('SELECT id, owner_id, ended_at, title, summary, title_source FROM topic WHERE id = ?').get(id);
+  const row = db.prepare('SELECT id, owner_id, ended_at, title, summary, title_source, retrievable FROM topic WHERE id = ?').get(id);
   if (!row) return { ok: false, reason: 'topic-not-found' };
   const cur = String(row.title_source || 'auto');
   const next = String(source || 'dream');
@@ -2062,8 +2085,10 @@ export function updateTopicTitle({ topicId, title, summary = '', keywords = [], 
   if (!t && !s) return { ok: false, reason: 'empty' };
   db.prepare('INSERT INTO memory_title_history (topic_id, old_title, new_title, source, reason, at) VALUES (?, ?, ?, ?, ?, ?)')
     .run(id, String(row.title || ''), t || String(row.title || ''), next, String(reason || '').slice(0, 80), Date.now());
-  db.prepare('UPDATE topic SET title = CASE WHEN ? <> \'\' THEN ? ELSE title END, summary = CASE WHEN ? <> \'\' THEN ? ELSE summary END, title_source = ? WHERE id = ?')
-    .run(t, t, s, s, next, id);
+  // retrievable：undefined/null = 不动（老调用方行为不变）；false 才降级成「只留档」。
+  const keep = retrievable === false ? 0 : retrievable === true ? 1 : null;
+  db.prepare('UPDATE topic SET title = CASE WHEN ? <> \'\' THEN ? ELSE title END, summary = CASE WHEN ? <> \'\' THEN ? ELSE summary END, title_source = ?, retrievable = COALESCE(?, retrievable) WHERE id = ?')
+    .run(t, t, s, s, next, keep, id);
   const kw = Array.isArray(keywords)
     ? [...new Set(keywords.map((x) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, 16)).filter((x) => x.length >= 2))].slice(0, 8)
     : [];
@@ -2187,7 +2212,9 @@ export function backfillMemoryRegions({ db: conn, dryRun = true, force = false }
 // 把两者塞进一张表会让「他今天累了」和「他累的时候需要安静」一样被检索、一样被衰减。
 export const SCENE_KINDS = Object.freeze(['episode', 'schema']);
 export const SCENE_STATUSES = Object.freeze(['candidate', 'active', 'archived', 'merged']);
-export const SCENE_EDGE_KINDS = Object.freeze(['same_cue', 'contrast', 'cause', 'sequence', 'same_entity', 'part_of']);
+// superseded（2026-12-10）：同一件事有了更新的结论。旧场景不删、只降遗忘等级并连一条边，
+// 「以前这么想、后来改了」本身也是记忆，删掉就变成反复摇摆。
+export const SCENE_EDGE_KINDS = Object.freeze(['same_cue', 'contrast', 'cause', 'sequence', 'same_entity', 'part_of', 'superseded']);
 export const SCENE_FORGET_LEVELS = Object.freeze([0, 1, 2, 3, 4]);
 
 function sceneIdOf(regionId, subjectId, kind, title) {
@@ -2238,7 +2265,7 @@ export function upsertScene({
   regionId = 'region_05', subjectId = '', title, kind = 'episode', cues = [], summary = '',
   pattern = '', responseHint = '', privacy = '', status = 'candidate', confidence = 0.5,
   activation = 1, importance = 0, source = 'manual', updatedBy = 'manual', sources = [],
-  replaceSources = false, db: conn,
+  retrievable, replaceSources = false, db: conn,
 } = {}) {
   const db = conn || openDb();
   const t = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 40);
@@ -2265,15 +2292,17 @@ export function upsertScene({
   const conf = clampNum(confidence, 0, 1, existing ? Number(existing.confidence) : 0.5);
   const act = clampNum(activation, 0, 5, existing ? Number(existing.activation) : 1);
   const imp = Math.round(clampNum(importance, 0, 100, existing ? Number(existing.importance) : 0));
+  // 写入侧定级：不传就沿用原值（新建默认 1），只有明确 false 才降成「只留档」。
+  const keep = retrievable === false ? 0 : retrievable === true ? 1 : (existing ? Number(existing.retrievable) || 0 : 1);
   const sum = String(summary || '').replace(/\s+/g, ' ').trim().slice(0, 800);
   const pat = String(pattern || '').replace(/\s+/g, ' ').trim().slice(0, 800);
   const hint = String(responseHint || '').replace(/\s+/g, ' ').trim().slice(0, 400);
   if (existing) {
-    db.prepare('UPDATE memory_scene SET region_id = ?, subject_id = ?, title = ?, kind = ?, cues = ?, summary = ?, pattern = ?, response_hint = ?, privacy = ?, status = ?, confidence = ?, activation = ?, importance = ?, source = ?, updated_at = ?, updated_by = ? WHERE id = ?')
-      .run(rid, sid, t, k, cueText, sum, pat, hint, priv, st, conf, act, imp, String(source || existing.source || 'manual').slice(0, 20), now, String(updatedBy || 'manual').slice(0, 20), id);
+    db.prepare('UPDATE memory_scene SET region_id = ?, subject_id = ?, title = ?, kind = ?, cues = ?, summary = ?, pattern = ?, response_hint = ?, privacy = ?, status = ?, confidence = ?, activation = ?, importance = ?, source = ?, retrievable = ?, updated_at = ?, updated_by = ? WHERE id = ?')
+      .run(rid, sid, t, k, cueText, sum, pat, hint, priv, st, conf, act, imp, String(source || existing.source || 'manual').slice(0, 20), keep, now, String(updatedBy || 'manual').slice(0, 20), id);
   } else {
-    db.prepare('INSERT INTO memory_scene (id, region_id, subject_id, title, kind, cues, summary, pattern, response_hint, privacy, status, confidence, activation, importance, connectivity, source, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)')
-      .run(id, rid, sid, t, k, cueText, sum, pat, hint, priv, st, conf, act, imp, String(source || 'manual').slice(0, 20), now, now, String(updatedBy || 'manual').slice(0, 20));
+    db.prepare('INSERT INTO memory_scene (id, region_id, subject_id, title, kind, cues, summary, pattern, response_hint, privacy, status, confidence, activation, importance, connectivity, source, retrievable, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)')
+      .run(id, rid, sid, t, k, cueText, sum, pat, hint, priv, st, conf, act, imp, String(source || 'manual').slice(0, 20), keep, now, now, String(updatedBy || 'manual').slice(0, 20));
   }
   let linked = 0;
   const srcList = (Array.isArray(sources) ? sources : []).map((x) => String(x || '').trim()).filter(Boolean);
@@ -2553,7 +2582,7 @@ export function listScenesForOwner({ ownerId = '', limit = 60, db: conn } = {}) 
   const db = conn || openDb();
   const subject = subjectForOwner(ownerId, { db });
   if (!subject) return { subject: null, scenes: [], edges: [] };
-  const rows = db.prepare("SELECT * FROM memory_scene WHERE subject_id = ? AND status IN ('active','candidate') AND forget_level < 4 ORDER BY activation DESC, importance DESC, updated_at DESC LIMIT ?")
+  const rows = db.prepare("SELECT * FROM memory_scene WHERE subject_id = ? AND status IN ('active','candidate') AND forget_level < 4 AND COALESCE(retrievable, 1) = 1 ORDER BY activation DESC, importance DESC, updated_at DESC LIMIT ?")
     .all(String(subject.id), Math.max(1, Math.min(120, Number(limit) || 60)));
   const ids = rows.map((r) => String(r.id));
   const topicTitles = new Map();
@@ -2948,3 +2977,104 @@ export function setSceneForgetLevel({ sceneId, level = 0, reason = '', db: conn 
   return { ok: true, level: lv, status, reason: String(reason || '').slice(0, 80) };
 }
 
+
+
+/**
+ * 人格锚点（2026-12-10）：固定前缀里的「我是谁」，跨会话存在，不挂 subject。
+ * 为什么：旧卡退役后 db 模式只剩「对某个人的结论」，换个人/新会话就只剩空目录；
+ * 锚点补的是「我一直是这样的人」，属于人格层，不是事件层。
+ */
+export function anchorId(title) {
+  return 'an_' + crypto.createHash('sha1').update(String(title || '').replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 12);
+}
+
+/**
+ * 写一条锚点。三段（事件/结论/价值）缺一不写；sources 必须至少有一条话题真实存在——
+ * 这就是「认知闸门」：回不到原文的锚点不许进固定前缀，否则会变成自我暗示。
+ */
+export function upsertAnchor({ title, event = '', insight = '', why = '', sources = [], weight = 1, status = 'active', db: conn } = {}) {
+  const db = conn || openDb();
+  const t = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+  if (!t) return { ok: false, reason: 'empty-title' };
+  const ev = String(event || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const ins = String(insight || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const wy = String(why || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  if (!ev || !ins) return { ok: false, reason: 'empty-parts' };
+  const src = [...new Set((Array.isArray(sources) ? sources : []).map((x) => String(x || '').trim()).filter(Boolean))].slice(0, 8);
+  if (!src.length) return { ok: false, reason: 'no-sources' };
+  const alive = [];
+  for (const id of src) {
+    try { if (db.prepare('SELECT 1 AS x FROM topic WHERE id = ?').get(id)) alive.push(id); } catch {}
+  }
+  if (!alive.length) return { ok: false, reason: 'sources-missing' };
+  const id = anchorId(t);
+  const now = Date.now();
+  const w = clampNum(weight, 0, 5, 1);
+  const st = String(status || 'active') === 'archived' ? 'archived' : 'active';
+  const existing = db.prepare('SELECT * FROM memory_anchor WHERE id = ?').get(id);
+  if (existing) {
+    db.prepare('UPDATE memory_anchor SET title = ?, event = ?, insight = ?, why = ?, sources = ?, weight = ?, status = ?, updated_at = ? WHERE id = ?')
+      .run(t, ev, ins, wy, JSON.stringify(alive), w, st, now, id);
+    return { ok: true, id, updated: true };
+  }
+  db.prepare('INSERT INTO memory_anchor (id, title, event, insight, why, sources, weight, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(id, t, ev, ins, wy, JSON.stringify(alive), w, st, now, now);
+  return { ok: true, id, updated: false };
+}
+
+export function listAnchors({ limit = 20, status = 'active', db: conn } = {}) {
+  const db = conn || openDb();
+  const rows = db.prepare('SELECT * FROM memory_anchor WHERE status = ? ORDER BY weight DESC, updated_at DESC LIMIT ?')
+    .all(String(status || 'active'), Math.max(1, Math.min(60, Number(limit) || 20)));
+  return rows.map((r) => ({ ...r, sources: parseJsonArray(r.sources), weight: Number(r.weight) || 0 }));
+}
+
+export function deleteAnchor(id, { db: conn } = {}) {
+  const db = conn || openDb();
+  const key = String(id || '').trim();
+  if (!key) return { ok: false, reason: 'empty' };
+  const r = db.prepare("UPDATE memory_anchor SET status = 'archived', updated_at = ? WHERE id = ?").run(Date.now(), key);
+  return { ok: Number(r.changes) > 0 };
+}
+
+/** 渲染成固定前缀（≤500 字）。没人用 why 就不占地方：先保证事件+结论，再补价值。 */
+export function formatAnchorsForModel(rows, { maxChars = 500 } = {}) {
+  const list = Array.isArray(rows) ? rows.filter((x) => x && x.event && x.insight) : [];
+  if (!list.length) return '';
+  const cap = Math.max(120, Math.min(800, Number(maxChars) || 500));
+  const lines = ['［人格锚点］'];
+  let used = lines[0].length;
+  for (let i = 0; i < list.length; i += 1) {
+    const one = list[i];
+    const base = (i + 1) + '. ' + String(one.event) + '｜' + String(one.insight);
+    const withWhy = one.why ? base + '｜' + String(one.why) : base;
+    const pick = used + withWhy.length + 1 <= cap ? withWhy : base;
+    if (used + pick.length + 1 > cap) break;
+    lines.push(pick);
+    used += pick.length + 1;
+  }
+  return lines.length > 1 ? lines.join('\n') : '';
+}
+
+/** 读侧闸门：0 = 只留档，不进主动回忆（目录/快召/情景召回）；显式按关键词查仍然可以命中。 */
+export function isRetrievable(refType, refId, { db: conn } = {}) {
+  const db = conn || openDb();
+  const rt = String(refType || '');
+  const id = String(refId || '');
+  if (!id) return true;
+  try {
+    if (rt === 'topic') {
+      const r = db.prepare('SELECT retrievable FROM topic WHERE id = ?').get(id);
+      return !r || Number(r.retrievable) !== 0;
+    }
+    if (rt === 'scene') {
+      const r = db.prepare('SELECT retrievable, forget_level FROM memory_scene WHERE id = ?').get(id);
+      return !r || (Number(r.retrievable) !== 0 && Number(r.forget_level) < 4);
+    }
+  } catch {}
+  return true;
+}
+
+/* 已存在 getScene（:2321，带 topics/quotes），不要再定义第二个。 */
+
+/* 冲突降级复用 :2963 的 setSceneForgetLevel（已处理 4 级→archived）。 */

@@ -12,6 +12,7 @@
 // 启动时会用 gethistory 补一遍"我上任监听退出到这次启动之间"漏掉的弹幕。
 import { accountBili, biliState, biliStateDir } from '../lib/state-paths.mjs'
 import { readCredentialsFile } from '../../../../src/bili-credentials.js'
+import { updateJson } from '../../../../src/state-store.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
@@ -66,7 +67,9 @@ const recentTexts = new Map(state.recentTexts ?? []) // "uid|文本" → 上次�
 const saveState = (ts, extraId) => {
   if (extraId) recentIds.add(String(extraId))
   try {
-    fs.writeFileSync(statePath, JSON.stringify({
+    // 2026-12-10 S2-2：锁内合并 + 原子替换；轮询进程崩了也不会留下半截 JSON。
+    updateJson(statePath, (cur) => ({
+      ...(cur && typeof cur === 'object' ? cur : {}),
       lastTs: ts, at: new Date().toISOString(),
       recentIds: [...recentIds].slice(-50),
       recentTexts: [...recentTexts].slice(-20),

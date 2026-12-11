@@ -12,6 +12,23 @@ export function interactEnabled(cfg = config()) {
   return cfg?.interact?.enabled !== false
 }
 
+/**
+ * 发评论/回复的总闸（2026-12-10 主人要求关闭）。
+ * 默认关：配置里没写这个键时也不许发 —— 用主人的号在 B站 发言有封号风险，
+ * 宁可不发，要发必须显式打开。
+ */
+export function commentEnabled(cfg = config()) {
+  return cfg?.interact?.commentWrite === true
+}
+
+/** 结构化拒绝：返回 false，并把可读原因写到 stderr；调用方负责 process.exit(3)。 */
+export function assertCommentEnabled(action = '评论') {
+  if (commentEnabled()) return true
+  console.error(`✗ [BILI_COMMENT_DISABLED] 发评论/回复总闸已关闭：${action}被禁止（--dry 也不放行）。`)
+  console.error('  建议：去 控制台 → 设置 → 她的能力 →「发评论 / 回复（总闸）」打开；看评论、发动态、点赞不受影响。')
+  return false
+}
+
 export function maxCommentAgeDays(cfg = config()) {
   const n = Number(cfg?.interact?.maxCommentAgeDays)
   return Number.isFinite(n) && n >= 0 ? Math.min(365, Math.round(n)) : 14

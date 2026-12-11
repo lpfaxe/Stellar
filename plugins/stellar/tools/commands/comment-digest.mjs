@@ -16,6 +16,7 @@ import { accountBili, biliState, biliStateDir } from '../lib/state-paths.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { makeHeaders, pullFeed, resolveLatestReply } from '../lib/msgfeed.mjs'
+import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
 
 const args = process.argv.slice(2)
 const get = (k, d) => {
@@ -28,7 +29,7 @@ const MAX_RESOLVE = Number(get('max-resolve', '20'))
 const ONLY_UNREAD = args.includes('--only-unread')
 const RAW = args.includes('--raw')
 
-const cred = JSON.parse(fs.readFileSync(accountBili('credentials.json'), 'utf8'))
+const cred = readCredentialsStrict(accountBili('credentials.json'))
 const H = makeHeaders(cred)
 const hhmm = (t) => (t ? new Date(t * 1000).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '时间未知')
 

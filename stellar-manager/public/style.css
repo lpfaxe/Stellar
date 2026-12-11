@@ -101,7 +101,7 @@ button.active { border-color:var(--accent); color:#fff; }
 .row { display:flex; align-items:center; gap:10px; margin-top:10px; }
 .row.wrap { flex-wrap:wrap; }
 .msg { color:var(--muted); font-size:12px; word-break:break-all; }
-.msg.ok { color:var(--ok); } .msg.bad { color:var(--bad); }
+.msg.ok { color:var(--ok); } .msg.bad { color:var(--bad); } .msg.warn { color:var(--warn); }
 .windows { display:flex; flex-direction:column; gap:8px; }
 .win { display:grid; grid-template-columns:28px 1fr 1fr 90px 32px; gap:8px; align-items:center; }
 .win span { color:var(--muted); font-size:12px; }
@@ -625,6 +625,8 @@ button.mem-group.all { border-style:dashed; }
 .tunnel-form label { font-size:12px; color:var(--muted); }
 .tunnel-form input { min-width:0; }
 .td-target { flex:1 1 180px; }
+.ct-days label { display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--muted); }
+.ct-days input { width:auto; margin:0; }
 @media (max-width: 640px) {
   .todo-item { align-items: flex-start; }
   .todo-tag { margin-top: 2px; }
@@ -1430,6 +1432,7 @@ button.ghost.on { border-color:var(--accent); color:var(--accent-ink); }
 .memdb-state { width:6px; height:6px; border-radius:50%; background:var(--faint); flex:0 0 auto; }
 .memdb-state.ok { background:var(--ok); }
 .memdb-state.bad { background:var(--bad); }
+.memdb-state.warn { background:var(--warn); }
 .memdb-trash { display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; padding-top:8px; border-top:1px solid var(--line-soft); }
 .memdb-trash b { font-size:12px; font-weight:400; color:var(--text-2); }
 .mdb-flow { margin:0; padding:0 0 0 18px; display:flex; flex-direction:column; gap:7px; }
@@ -3157,3 +3160,44 @@ body.unslop #tabbar button { position:relative; }
 
 /* 联系人列表的 hidden 必须真的隐藏，别被 .ct-list{display:flex} 覆盖 */
 .ct-list[hidden], .ct-list .ct-row[hidden] { display:none !important; }
+
+
+/* 头像加载失败时的名字首字（ctAvatar 的兜底，别再留一个黑圆） */
+.ct-avatar-fb {
+  width: 36px; height: 36px; flex: 0 0 auto; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: #2b3648; color: #cfd9ef; font-size: 14px; font-weight: 700; user-select: none;
+}
+/* 花费页头像：背景图要铺满圆形，不漏边 */
+.peer-avatar { background-size: cover; background-position: center; background-repeat: no-repeat; }
+
+/* ── 她的心情（影子模式，2026-12-10） ──────────────────────────────────
+   一屏一个亮元素：只有「心情数值」用主色，曲线其余两维压到 30% 透明。
+   颜色全部走 :root 令牌，浅色主题自动跟随。 */
+.mood-head { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; flex-wrap:wrap; margin:14px 0 10px; }
+.mood-now b { display:block; font-size:24px; font-weight:500; letter-spacing:.01em; color:var(--text); }
+.mood-now small { display:block; margin-top:4px; font-size:12px; color:var(--muted); }
+.mood-metrics { display:flex; gap:18px; flex-wrap:wrap; }
+.mood-metrics span { font-size:12px; color:var(--muted); }
+.mood-metrics b { display:block; margin-top:2px; font-size:16px; font-weight:500; color:var(--text); font-variant-numeric:tabular-nums; }
+.mood-spark { position:relative; height:132px; border-radius:10px; background:var(--card-2); border:1px solid var(--line-soft); padding:0; overflow:hidden; }
+.mood-spark svg { display:block; width:100%; height:132px; }
+.mood-spark > .muted { display:flex; align-items:center; justify-content:center; height:100%; font-size:12px; }
+.mood-line-v { fill:none; stroke:var(--accent); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
+.mood-line-e { fill:none; stroke:var(--text-2); stroke-width:1; opacity:.35; vector-effect:non-scaling-stroke; }
+.mood-line-w { fill:none; stroke:var(--ok); stroke-width:1; stroke-dasharray:4 4; opacity:.35; vector-effect:non-scaling-stroke; }
+.mood-base-line { stroke:var(--line); stroke-width:1; stroke-dasharray:2 5; }
+.mood-axis { position:absolute; inset:auto 8px 4px 8px; display:flex; justify-content:space-between; font-size:11px; color:var(--faint); pointer-events:none; }
+.mood-preview { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; margin:10px 0 12px; font-size:12px; color:var(--muted); }
+.mood-preview code { padding:3px 8px; border-radius:6px; background:var(--card-2); border:1px solid var(--line-soft); color:var(--text-2); font-size:12px; }
+.mood-controls { gap:14px; align-items:center; }
+.mood-check { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-2); }
+.mood-field { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); }
+.mood-field input { width:74px; padding:4px 6px; border-radius:6px; border:1px solid var(--line); background:var(--card-2); color:var(--text); font-size:12px; font-variant-numeric:tabular-nums; }
+.mood-field input:focus { outline:none; border-color:var(--accent-line); box-shadow:0 0 0 2px var(--accent-soft); }
+@media (max-width: 560px) {
+  .mood-now b { font-size:20px; }
+  .mood-metrics { gap:12px; }
+  .mood-field input { width:64px; }
+}
+

@@ -122,8 +122,14 @@
     "likeFishReplies": true,
     "failCooldownMinutes": 60,
     "namePrefixes": [],
-    "nameSuffixes": [],
-    "nameContains": [],
+    "nameSuffixes": [
+      "肥鱼",
+      "fish",
+      "鱼"
+    ],
+    "nameContains": [
+      "肥鱼"
+    ],
     "exemptNames": [],
     "exemptMids": []
   },

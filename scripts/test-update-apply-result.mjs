@@ -493,7 +493,12 @@ try {
     ok(!fs.existsSync(bad.pendingFile), '助手：失败后删掉 pending（.failed 才是唯一真相）');
 
     const okRun = runHelper('verify-ok', '9.9.9', '9.9.9', { staleFailed: true });
-    ok(okRun.code === 0, '助手：版本一致时成功退出', String(okRun.code));
+    // 失败时把助手自己的 apply.log 贴出来：这条在整轮 audit 里偶发出口 4（copyZip 失败），
+    // 只报一个数字定位不了（2026-12-10 00:5x 那次就没留下证据）。
+    const okLog = path.join(okRun.stateDir, 'apply.log');
+    const okDetail = okRun.code === 0 ? ''
+      : `code=${okRun.code}；apply.log 尾部：${fs.existsSync(okLog) ? fs.readFileSync(okLog, 'utf8').slice(-800) : '(没有 apply.log)'}`;
+    ok(okRun.code === 0, '助手：版本一致时成功退出', okDetail);
     const applied = fs.readdirSync(path.join(okRun.stateDir, 'updates-applied')).filter((f) => f.endsWith('.json'));
     ok(applied.length === 1, '助手：写应用记录');
     const rec = JSON.parse(fs.readFileSync(path.join(okRun.stateDir, 'updates-applied', applied[0]), 'utf8'));

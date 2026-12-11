@@ -542,7 +542,11 @@ export function buildStickerMatchHint(ranked, opts = {}) {
     : '';
   const top = list[0];
   const topRef = `#${String(top.no).padStart(2, '0')}`;
-  const strongScore = Number.isFinite(Number(opts.strongScore)) ? Number(opts.strongScore) : 0.62;   // 2026-11-10 下调，让她更愿意主动贴
+  // 2026-12-10：style='eager'（主人要求「能用表情先发表情」）时门槛再降一档，
+  // 措辞也从「很贴合才发」改成「对得上就先发」。默认仍按 'normal' 走旧口径。
+  const style = opts.style === 'eager' ? 'eager' : 'normal';
+  const defaultStrong = style === 'eager' ? 0.55 : 0.62;
+  const strongScore = Number.isFinite(Number(opts.strongScore)) ? Number(opts.strongScore) : defaultStrong;   // 2026-11-10 下调，让她更愿意主动贴
   const strong = Number(top.score) >= strongScore;
   const lines = list.slice(0, max).map((item) => {
     const label = `#${String(item.no).padStart(2, '0')}`;
@@ -551,9 +555,13 @@ export function buildStickerMatchHint(ranked, opts = {}) {
   // 措辞跟着匹配分走：0.62 以上算「很贴合」，把「可以发」写成更强的建议。
   // 2026-10-24 实测：只写「真的贴合才发」，模型看到 0.83 的 #06 仍然自我审查
   // （日志原话「sending #06 might read as mocking/repeating」）→ 最后只发了文字。
-  const tail = strong
-    ? `（${topRef} 和当前语境很贴合（${Number(top.score).toFixed(2)}）：发它用 qq_send_sticker stickerId="${topRef}"。接梗、被吐槽/撒娇时发这张本身就自然，不是只有文字才叫回复；严肃/敏感话题、对方真的在生气时才别发。）`
-    : '（真的贴合才发一张：qq_send_sticker stickerId="#编号"；情绪不对就别硬发，也不要每轮都发。）';
+  const tail = style === 'eager'
+    ? (strong
+      ? `（${topRef} 和当前语境对得上（${Number(top.score).toFixed(2)}）：先发这张——qq_send_sticker stickerId="${topRef}"；要补话再另发一条文字。能用表情表达的先发表情，别把同一句意思再用文字说一遍；严肃/敏感话题、对方真的在生气时才别发。）`
+      : '（有几分贴就先发一张：qq_send_sticker stickerId="#编号"；情绪明显不对才跳过，不必等到「很贴合」。）')
+    : (strong
+      ? `（${topRef} 和当前语境很贴合（${Number(top.score).toFixed(2)}）：发它用 qq_send_sticker stickerId="${topRef}"。接梗、被吐槽/撒娇时发这张本身就自然，不是只有文字才叫回复；严肃/敏感话题、对方真的在生气时才别发。）`
+      : '（真的贴合才发一张：qq_send_sticker stickerId="#编号"；情绪不对就别硬发，也不要每轮都发。）');
   return [
     `【表情匹配】${mood}本地语义索引最贴合：`,
     ...lines,

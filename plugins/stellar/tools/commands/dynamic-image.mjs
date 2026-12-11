@@ -13,6 +13,7 @@ import crypto from 'node:crypto'
 // 2026-10-21 补：line 144 用到 gate 却没 import，发动态会 ReferenceError
 import { gate } from '../lib/quota-gate.mjs'
 import { assertOutboundIdentitySafe } from '../lib/outbound-guard.mjs'
+import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
 
 const argv = process.argv.slice(2)
 const args = new Map()
@@ -73,7 +74,7 @@ if (!dims) { console.error('✗ 没解析出尺寸，无法组装 pics'); proces
 // ---- credentials -----------------------------------------------------------
 const credPath = accountBili('credentials.json')
 if (!fs.existsSync(credPath)) { console.error(`缺少凭据文件: ${credPath}`); process.exit(3) }
-const cred = JSON.parse(fs.readFileSync(credPath, 'utf8'))
+const cred = readCredentialsStrict(credPath)
 for (const k of ['sessdata', 'bili_jct', 'buvid3']) {
   if (!cred[k] || String(cred[k]).trim() === '') { console.error(`凭据文件缺少 ${k}`); process.exit(3) }
 }

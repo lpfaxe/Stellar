@@ -108,6 +108,40 @@
     <div class="msg" id="dshMsg"></div>
     <div class="attention-empty" id="attentionEmpty"><b>一切正常</b><span>没有需要你处理的事；有异常会在这里亮起来。</span></div>
   </section>
+  <section class="card" id="approvalsCard" data-tab="overview">
+    <h2>等她执行的审批 <span class="hint">别人请她做的对外动作；只有你点头她才会做</span></h2>
+    <div class="msg" id="approvalsMsg"></div>
+    <div class="appr-list" id="approvalsList"></div>
+    <div class="attention-empty" id="approvalsEmpty"><b>没有待批</b><span>有非主人请求发说说、评论、生图之类的动作时，会显示在这里。</span></div>
+  </section>
+  <section class="card mood-card" id="moodCard" data-tab="overview">
+    <h2>她的心情 <span class="hint">影子模式 · 只记录，不改提示词</span></h2>
+    <p class="muted">这是「语气」不是「态度」：数值只决定她说话时松不松，不改事实判断、不会冷落谁。现在这一版只画曲线，一个字都没进提示词——先跑几天看曲线合不合理，再决定要不要开注入。</p>
+    <div class="mood-head">
+      <div class="mood-now"><b id="moodLabel">读取中…</b><small id="moodSince"></small></div>
+      <div class="mood-metrics">
+        <span>心情 <b id="moodV">—</b></span>
+        <span>精力 <b id="moodE">—</b></span>
+        <span>亲近 <b id="moodW">—</b></span>
+        <span>今日负面（剩 / 上限） <b id="moodCap">—</b></span>
+      </div>
+    </div>
+    <div class="mood-spark" id="moodSpark"></div>
+    <div class="mood-preview"><span>将来会注入的那一行（现在不生效）</span><code id="moodPreview">—</code></div>
+    <div class="row wrap mood-controls">
+      <label class="mood-check"><input type="checkbox" id="moodEnabled"> 计算心情（关掉连曲线也不记）</label>
+      <label class="mood-field">基线 <input id="moodBaseline" type="number" step="0.05" min="0.2" max="0.9"></label>
+      <label class="mood-field">负面半衰期（分钟） <input id="moodNegHalf" type="number" step="1" min="10" max="240"></label>
+      <label class="mood-field">每日负面上限 <input id="moodNegCap" type="number" step="1" min="0" max="8"></label>
+    </div>
+    <div class="row wrap">
+      <button id="moodSave" class="primary">保存</button>
+      <button id="moodReset" class="ghost">拉回基线</button>
+      <button id="moodRefresh" class="ghost">刷新</button>
+      <span class="msg" id="moodMsg"></span>
+    </div>
+  </section>
+
   <section class="card" id="quickCard" data-tab="developer" data-dev-group="control">
     <h2>快捷操作 <span class="hint">出问题先来这里</span></h2>
     <div class="act-grid">
@@ -354,6 +388,58 @@
     </div>
     <div id="todoList" class="todo-list"><p class="muted">加载中…</p></div>
     <p class="muted">她在 QQ 里听到「后天提醒我买东西」会记在这里；你也能替她加。到点调度器先叫醒她，她再用 QQ 提醒「提醒谁」里那个人。过期未提醒的会标红；<b>已完成超过 7 天的会自动清掉</b>，没做完的、已取消的不会动。</p>
+  </section>
+
+  <section class="card" id="customTaskCard" data-tab="her">
+    <h2>她的任务 <span class="hint">你排给她的：每天 / 每周几 / 一次性，到点叫醒她去做</span></h2>
+    <div class="row wrap">
+      <b id="ctSummary" class="todo-summary">读取中…</b>
+      <button id="ctRefresh" class="ghost">刷新</button>
+      <button id="ctAddToggle" class="primary small">加一条任务</button>
+      <span class="msg" id="ctTaskMsg"></span>
+    </div>
+    <div id="ctForm" class="todo-form hide">
+      <div class="row wrap">
+        <input id="ctText" class="grow" maxlength="300" placeholder="让她做什么（比如：读 30 分钟论文，记一句感想）">
+      </div>
+      <div class="row wrap">
+        <select id="ctKind">
+          <option value="daily">每天</option>
+          <option value="weekly">每周几</option>
+          <option value="once">一次性</option>
+        </select>
+        <input id="ctTime" type="time" value="20:00" class="td-when">
+        <input id="ctDate" type="date" class="td-when hide">
+        <input id="ctEnd" type="time" class="td-when" title="可选：时间段结束">
+        <span class="muted small">开始 / 结束（结束可不填）</span>
+      </div>
+      <div class="row wrap hide ct-days" id="ctDaysWrap">
+        <span class="muted small">每周几：</span>
+        <label><input type="checkbox" value="1"> 一</label>
+        <label><input type="checkbox" value="2"> 二</label>
+        <label><input type="checkbox" value="3"> 三</label>
+        <label><input type="checkbox" value="4"> 四</label>
+        <label><input type="checkbox" value="5"> 五</label>
+        <label><input type="checkbox" value="6"> 六</label>
+        <label><input type="checkbox" value="0"> 日</label>
+      </div>
+      <div class="row wrap">
+        <span class="muted small">生效区间（可选）</span>
+        <input id="ctFrom" type="date" class="td-when">
+        <input id="ctUntil" type="date" class="td-when">
+      </div>
+      <div class="row wrap">
+        <input id="ctNote" class="grow" maxlength="300" placeholder="备注（可选，比如：做完把链接发我）">
+      </div>
+      <div class="row wrap">
+        <button id="ctTaskSave" class="primary">加进去</button>
+        <button id="ctCancel" class="ghost">收起</button>
+        <span class="msg" id="ctFormMsg"></span>
+      </div>
+      <p class="muted small">到点调度器叫醒她、她按任务做，<b>不是</b>提醒谁。一次性任务触发后自动标完成；每天/每周的任务一天只触发一次。改了计划会清掉「今天已触发」，当天还能看到效果。</p>
+    </div>
+    <div id="ctList" class="todo-list"><p class="muted">加载中…</p></div>
+    <p class="muted">跑在调度器里（每分钟看一眼），也就是 DSH 得开着；暂停不删记录。任务是她「自己要做的事」，完成情况靠她在会话里回一句，不做自动判定。</p>
   </section>
 
   <!-- ══ 记忆 ══ -->
@@ -1064,6 +1150,8 @@
 <script src="/js/status.js"></script>
 <script src="/js/report.js"></script>
 <script src="/js/todos.js"></script>
+<script src="/js/custom-tasks.js"></script>
+<script src="/js/approvals-panel.js"></script>
 <script src="/js/dynamics.js"></script>
 <script src="/js/daily-tasks.js"></script>
 <script src="/js/daily-plan.js"></script>
@@ -1096,6 +1184,7 @@
 <script src="/js/notepad.js"></script>
 <script src="/js/tool-health.js"></script>
 <script src="/js/update-check.js"></script>
+<script src="/js/mood-panel.js"></script>
 <script src="/js/widgets.js"></script>
 <script src="/js/boot.js"></script>
 </body>

@@ -19,6 +19,8 @@ import { accountBili, biliState } from '../lib/state-paths.mjs'
 import { bestToday, todayScores } from '../lib/scores.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
+import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
+import { assertCapability } from '../lib/gate.mjs'
 
 const HOME = process.env.USERPROFILE || process.env.HOME || '.'
 const LOG = biliState('triple.json')
@@ -67,6 +69,9 @@ if (opt.status) {
   process.exit(0)
 }
 
+// 能力闸：真做之前就问，关着时连凭据/预检都不走（--dry 只是预览，仍然放行）。
+if (GO) assertCapability('biliTriple', { action: '三连' })
+
 // ── 选视频：命令行 > 当天最高分 ─────────────────────────
 let bv = String(opt.bv ?? pos[0] ?? '').trim()
 let pick = null
@@ -92,7 +97,7 @@ if (doneToday && doneToday.done && doneToday.bv === bv) {
 }
 
 // ── 凭据 + 三态预检（只读）──────────────────────────────
-const cred = JSON.parse(fs.readFileSync(accountBili('credentials.json'), 'utf8'))
+const cred = readCredentialsStrict(accountBili('credentials.json'))
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const H = {
   'user-agent': UA,

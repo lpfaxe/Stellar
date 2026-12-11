@@ -20,7 +20,7 @@ export async function handleSocialV2Routes(req, res, url, ctx) {
     findCjkSpaceWarning, findSplitBoundaryWarning, fishGuardSendBlock, forgetAgentToken, formatForwardResponse, formatMemoryV2, formatParticipationV2, formatStickerList,
     forwardDigestForResult, forwardIdsInMessages, fs, gateEvents, getImageDimensions, getSocialV2State, getStickerImageData, groupLinkPolicyOn,
     groupProfile, handleIncoming, initialPromptMaxChars, initialPrompts, isDirectedAtAi, isSleepingConfigV2,
-    loadOutboundImage, log, logThrottled, looksLikeUnfinished, markReadCalledKeys, mediaFallbackText, memoryCardPromptBlock, memoryDbEngine,
+    KNOWN_AGENT_TOKENS, loadOutboundImage, log, logThrottled, looksLikeUnfinished, markReadCalledKeys, mediaFallbackText, memoryCardPromptBlock, memoryDbEngine,
     memoryMode, memoryModeHint, mergeEvidence, mimeFromBuffer, mimeFromUrl, modeAllowed, modelAppliedKeys, modelAppliedSessions,
     normalizeGroupPolicy, normalizeHistoryConfig, normalizeLocalFilter, normalizeSpeakerIdsV2, noteModelMessagesV2, onebotSendSegments, ownerScopedKeyOf, path,
     pendingSendToolCalls, pendingWakeKeys, personaInjectionMode, pickWakeTriggersV2, preSleepWaitBlockedV2, probeVoiceDurationMs, promptFileSlug, publicSlangEntry,
@@ -492,7 +492,10 @@ export async function handleSocialV2Routes(req, res, url, ctx) {
         enabled: cfg.socialV2?.sticker?.enabled !== false,
         total: ctx.stickerEntries.length,
         context: cfg.socialV2?.sticker?.includeInPrompt !== false ? buildStickerContext(ctx.stickerEntries, cfg.socialV2?.sticker?.promptMaxStickers ?? 8) : '',
-        strategy: cfg.socialV2?.sticker?.includeInPrompt !== false ? buildStickerStrategyHint() : ''
+        // 风格与唤醒提示同口径（eager 默认）；这里不带风格的话 qq_get_prompt 会显示旧口径。
+        strategy: cfg.socialV2?.sticker?.includeInPrompt !== false
+          ? buildStickerStrategyHint(cfg.socialV2?.sticker?.style === 'normal' ? 'normal' : 'eager')
+          : ''
       },
       // 2026-11-16：这两个文件是「她下一轮真正会读到的附件」。预览时顺手刷新一遍，
       // 主人不唤醒她也能在 state/prompt/ 下直接看她当时的上下文（内容是同一份）。

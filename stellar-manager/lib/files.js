@@ -192,21 +192,36 @@ export async function saveStream(name, stream, { by = 'owner', maxBytes = MAX_BY
   const limit = Number(maxBytes) > 0 ? Number(maxBytes) : MAX_BYTES
   const tmp = path.join(dir, '.incoming-' + process.pid + '-' + Date.now() + '-' + Math.random().toString(16).slice(2))
   const declared = Number((stream && stream.headers && stream.headers['content-length']) || 0)
+  const tooLarge = (size) => ({
+    ok: false,
+    code: 'FILE_TOO_LARGE',
+    status: 413,
+    message: '文件太大（' + sizeText(size) + '），文件柜上限 ' + sizeText(limit) + '，没存',
+    error: '文件太大（' + sizeText(size) + '），文件柜上限 ' + sizeText(limit) + '，没存',
+    hint: '换小一点的文件，或先压缩/分卷；文件柜不会只存半截。'
+  })
   if (declared > limit) {
     try { if (typeof stream.resume === 'function') stream.resume() } catch {}
-    return { ok: false, message: '文件太大（' + sizeText(declared) + '），文件柜上限 ' + sizeText(limit) }
+    return tooLarge(declared)
   }
   const out = fs.createWriteStream(tmp)
   let size = 0
   let overflow = false
   let broken = false
+  let paused = false
   await new Promise((resolve) => {
     let done = false
     const finish = () => { if (!done) { done = true; resolve() } }
+    // 背压：磁盘慢时暂停请求流，drain 后再继续；否则 512 MB 上传会把整份文件堆在内存里。
+    out.on('drain', () => { paused = false; try { if (typeof stream.resume === 'function') stream.resume() } catch {} })
     stream.on('data', (chunk) => {
       size += chunk.length
       if (size > limit) { overflow = true; return }
-      if (!overflow) out.write(chunk)
+      if (overflow) return
+      if (!out.write(chunk) && !paused) {
+        paused = true
+        try { if (typeof stream.pause === 'function') stream.pause() } catch {}
+      }
     })
     stream.on('end', () => { out.end(finish) })
     stream.on('aborted', () => { broken = true; try { out.destroy() } catch {} ; finish() })
@@ -224,12 +239,19 @@ export async function saveStream(name, stream, { by = 'owner', maxBytes = MAX_BY
   }
   if (overflow) {
     removeFileHard(tmp)
-    return { ok: false, message: '文件太大（超过 ' + sizeText(limit) + '），没存' }
+    return tooLarge(size)
   }
   // 断了的上传不能当完整文件存（半截 PDF 比没有更坑）。
   if (broken || (declared > 0 && size !== declared)) {
     removeFileHard(tmp)
-    return { ok: false, message: broken ? '上传中断了，没存' : '上传不完整（收到 ' + sizeText(size) + '，应为 ' + sizeText(declared) + '），没存' }
+    return {
+      ok: false,
+      code: broken ? 'UPLOAD_ABORTED' : 'UPLOAD_INCOMPLETE',
+      status: 400,
+      message: broken ? '上传中断了，没存' : '上传不完整（收到 ' + sizeText(size) + '，应为 ' + sizeText(declared) + '），没存',
+      error: broken ? '上传中断了，没存' : '上传不完整（收到 ' + sizeText(size) + '，应为 ' + sizeText(declared) + '），没存',
+      hint: '检查网络后重新上传；文件柜不会保存半截文件。'
+    }
   }
   return saveFileFromPath(name, tmp, { by })
 }

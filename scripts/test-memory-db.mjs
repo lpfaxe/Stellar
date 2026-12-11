@@ -41,7 +41,7 @@ test('schema 建全了九类表与 FTS5', () => {
 });
 
 test('owner 软标签与本地日', () => {
-  assert.equal(ownerIdForKey('private:3025145051'), '3025145051');
+  assert.equal(ownerIdForKey('private:3025145099'), '3025145099');
   assert.equal(ownerIdForKey('group:123456'), 'group:123456');
   assert.match(dayKey(T0), /^2026-11-13$/);
 });
@@ -91,8 +91,8 @@ test('硬约束：只有一边的话不建话题', () => {
 
 test('建话题：正文完整、cache 标 split、important 打 keep', () => {
   const rows = [
-    { id: 101, ck: 'private:3025145051', oid: '3025145051', role: 'user', speaker_id: '3025145051', speaker_name: '主人', text: '以后叫我哥，别叫主人了', at: T0 + 2 * 3600 * 1000, day_key: DAY },
-    { id: 102, ck: 'private:3025145051', oid: '3025145051', role: 'self', speaker_id: '2601728971', speaker_name: '她', text: '哥？行吧，那你别嫌我喊得生硬', at: T0 + 2 * 3600 * 1000 + 30000, day_key: DAY },
+    { id: 101, ck: 'private:3025145099', oid: '3025145099', role: 'user', speaker_id: '3025145099', speaker_name: '主人', text: '以后叫我哥，别叫主人了', at: T0 + 2 * 3600 * 1000, day_key: DAY },
+    { id: 102, ck: 'private:3025145099', oid: '3025145099', role: 'self', speaker_id: '2601728971', speaker_name: '她', text: '哥？行吧，那你别嫌我喊得生硬', at: T0 + 2 * 3600 * 1000 + 30000, day_key: DAY },
   ];
   for (const r of rows) {
     db.prepare('INSERT INTO cache_msg (id, conversation_key, owner_id, speaker_id, speaker_name, role, kind, text, at, day_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -100,7 +100,7 @@ test('建话题：正文完整、cache 标 split、important 打 keep', () => {
   }
   const out = insertTopic({
     db, rows,
-    topic: { ownerId: '3025145051', conversationKey: 'private:3025145051', dayKey: DAY, title: '改口叫哥', summary: '主人要求改称呼，她答应了', importance: 85, facets: ['约定', '关系'] },
+    topic: { ownerId: '3025145099', conversationKey: 'private:3025145099', dayKey: DAY, title: '改口叫哥', summary: '主人要求改称呼，她答应了', importance: 85, facets: ['约定', '关系'] },
   });
   assert.equal(out.ok, true);
   assert.equal(out.tier, 'important');
@@ -121,16 +121,16 @@ test('读话题：双方都在，时间与身份都对', () => {
   const text = formatTopicForModel(data);
   assert.match(text, /【话题】改口叫哥/);
   // 群聊与私聊一律「名字(QQ)」—— 同名的人太多，光靠昵称分不清谁是谁。
-  assert.match(text, /主人\(3025145051\): 以后叫我哥/);
-  assert.match(text, /参与人：主人\(3025145051\)、她\(2601728971\)/);
+  assert.match(text, /主人\(3025145099\): 以后叫我哥/);
+  assert.match(text, /参与人：主人\(3025145099\)、她\(2601728971\)/);
   assert.match(text, /她\(你\): 哥？行吧/);
   assert.equal(data.total, 2);
   assert.equal(readTopic('tp_nope', { db }), null);
 });
 
 test('catalog 只给标题与条数（不给正文）', () => {
-  insertFragment({ ownerId: '3025145051', day: DAY, text: '讨厌被叫「主人」，喜欢被叫哥', facet: '雷区', weight: 4, at: T0, db });
-  const cat = catalog({ ownerId: '3025145051', db });
+  insertFragment({ ownerId: '3025145099', day: DAY, text: '讨厌被叫「主人」，喜欢被叫哥', facet: '雷区', weight: 4, at: T0, db });
+  const cat = catalog({ ownerId: '3025145099', db });
   assert.equal(cat.rows.length, 1);
   assert.equal(cat.fragments, 1);
   const text = formatCatalogForModel(cat);
@@ -141,7 +141,7 @@ test('catalog 只给标题与条数（不给正文）', () => {
 });
 
 test('检索：>=3 字走 FTS5 trigram，2 字走 bigrams LIKE 兜底', () => {
-  const long = search({ q: '绝区零挽昼', ownerId: '3025145051', db });
+  const long = search({ q: '绝区零挽昼', ownerId: '3025145099', db });
   assert.equal(long.length, 0, '主人名下没有这条（应在测试员A名下）');
   const all = search({ q: '绝区零挽昼', scope: 'all', db });
   assert.equal(all.length, 0, '这条只进了 cache，还没建话题（切分前搜不到是正常的）');
@@ -154,9 +154,9 @@ test('检索：>=3 字走 FTS5 trigram，2 字走 bigrams LIKE 兜底', () => {
   const miss = search({ q: '量子力学', ownerId: '2493502782', db });
   assert.equal(miss.length, 0);
   assert.match(formatSearchForModel(miss), /不记得/);
-  const cross = search({ q: '挽昼', scope: 'all', db, currentOwner: '3025145051' });
+  const cross = search({ q: '挽昼', scope: 'all', db, currentOwner: '3025145099' });
   assert.ok(cross.length >= 1);
-  assert.match(formatSearchForModel(cross, { currentOwner: '3025145051' }), /别转述具体内容/);
+  assert.match(formatSearchForModel(cross, { currentOwner: '3025145099' }), /别转述具体内容/);
 });
 
 test('两字切分与 profile/style/job_state', () => {
@@ -186,14 +186,14 @@ function getProfilePersona() {
 test('窗口清理：删 daily、留 important、先导出 trash', async () => {
   const target = '2026-11-11';
   const rows = [
-    { id: 201, ck: 'private:3025145051', oid: '3025145051', role: 'user', speaker_id: '3025145051', speaker_name: '主人', text: '今天早点睡', at: T0 - 2 * 86400000, day_key: target },
-    { id: 202, ck: 'private:3025145051', oid: '3025145051', role: 'self', speaker_id: '2601728971', speaker_name: '她', text: '知道了，你也睡', at: T0 - 2 * 86400000 + 20000, day_key: target },
+    { id: 201, ck: 'private:3025145099', oid: '3025145099', role: 'user', speaker_id: '3025145099', speaker_name: '主人', text: '今天早点睡', at: T0 - 2 * 86400000, day_key: target },
+    { id: 202, ck: 'private:3025145099', oid: '3025145099', role: 'self', speaker_id: '2601728971', speaker_name: '她', text: '知道了，你也睡', at: T0 - 2 * 86400000 + 20000, day_key: target },
   ];
   for (const r of rows) {
     db.prepare('INSERT INTO cache_msg (id, conversation_key, owner_id, speaker_id, speaker_name, role, kind, text, at, day_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(r.id, r.ck, r.oid, r.speaker_id, r.speaker_name, r.role, 'text', r.text, r.at, r.day_key);
   }
-  const daily = insertTopic({ db, rows, topic: { ownerId: '3025145051', conversationKey: 'private:3025145051', dayKey: target, title: '催睡觉', summary: '互相催睡', importance: 30 } });
+  const daily = insertTopic({ db, rows, topic: { ownerId: '3025145099', conversationKey: 'private:3025145099', dayKey: target, title: '催睡觉', summary: '互相催睡', importance: 30 } });
   assert.equal(daily.tier, 'daily');
   const kept = db.prepare("SELECT * FROM topic WHERE tier = 'important'").all();
   assert.ok(kept.length >= 1);
@@ -254,7 +254,7 @@ test('见闻区：两个区互不串、按天取、统计', () => {
 });
 
 test('见闻区：目录块自带「先查这两个区」的提示', () => {
-  const text = mod.formatCatalogForModel(mod.catalog({ ownerId: '3025145051', db }), { titles: 8, maxChars: 600 });
+  const text = mod.formatCatalogForModel(mod.catalog({ ownerId: '3025145099', db }), { titles: 8, maxChars: 600 });
   assert.match(text, /［见闻］/, '目录里要出现见闻行，否则她不知道有这两个区');
   assert.match(text, /stellar_memory_zone/);
 });
@@ -271,18 +271,18 @@ test('见闻区：删一条 / 清空一个区', () => {
 
 test('旁观话题：群里她没插话也要存下来，但绝不进重要晋升', () => {
   const rows = [
-    { id: 201, ck: 'group:1132808329', oid: 'group:1132808329', role: 'user', speaker_id: '2493502782', speaker_name: '测试员A', text: '周末去爬山吗？', at: T0 + 5 * 3600 * 1000, day_key: DAY },
-    { id: 202, ck: 'group:1132808329', oid: 'group:1132808329', role: 'user', speaker_id: '3025145051', speaker_name: '柳畔微风', text: '我周六有空', at: T0 + 5 * 3600 * 1000 + 20000, day_key: DAY },
+    { id: 201, ck: 'group:1132808999', oid: 'group:1132808999', role: 'user', speaker_id: '2493502782', speaker_name: '测试员A', text: '周末去爬山吗？', at: T0 + 5 * 3600 * 1000, day_key: DAY },
+    { id: 202, ck: 'group:1132808999', oid: 'group:1132808999', role: 'user', speaker_id: '3025145099', speaker_name: '柳畔微风', text: '我周六有空', at: T0 + 5 * 3600 * 1000 + 20000, day_key: DAY },
   ];
   for (const r of rows) {
     db.prepare('INSERT INTO cache_msg (id, conversation_key, owner_id, speaker_id, speaker_name, role, kind, text, at, day_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(r.id, r.ck, r.oid, r.speaker_id, r.speaker_name, r.role, 'text', r.text, r.at, r.day_key);
   }
   // 不显式要求旁观 → 仍然拒绝（别人在她不在场时说话，不该冒充成她的经历）
-  const refuse = insertTopic({ db, rows, topic: { ownerId: 'group:1132808329', conversationKey: 'group:1132808329', dayKey: DAY, title: '爬山' } });
+  const refuse = insertTopic({ db, rows, topic: { ownerId: 'group:1132808999', conversationKey: 'group:1132808999', dayKey: DAY, title: '爬山' } });
   assert.equal(refuse.ok, false);
   // 显式 scope=ambient → 存下来，importance 被压到 0、tier 是 daily
-  const ok = insertTopic({ db, rows, topic: { scope: 'ambient', ownerId: 'group:1132808329', conversationKey: 'group:1132808329', dayKey: DAY, title: '爬山', importance: 90 } });
+  const ok = insertTopic({ db, rows, topic: { scope: 'ambient', ownerId: 'group:1132808999', conversationKey: 'group:1132808999', dayKey: DAY, title: '爬山', importance: 90 } });
   assert.equal(ok.ok, true);
   assert.equal(ok.scope, 'ambient');
   const saved = db.prepare('SELECT scope, tier FROM topic WHERE id = ?').get(ok.id);
@@ -291,13 +291,13 @@ test('旁观话题：群里她没插话也要存下来，但绝不进重要晋�
 
   // 参与人索引：按人查得到这条旁观话题，群里也有名册
   const people = listTopicParticipants(ok.id, { db });
-  assert.deepEqual(people.map((x) => x.qq).sort(), ['2493502782', '3025145051']);
+  assert.deepEqual(people.map((x) => x.qq).sort(), ['2493502782', '3025145099']);
   const forA = topicsForPerson('2493502782', { db });
   assert.ok(forA.some((t) => t.id === ok.id), '按人查应该能查到他在群里参与过的旁观话题');
-  assert.ok(groupRoster('group:1132808329', { db }).some((r) => r.qq === '2493502782'));
+  assert.ok(groupRoster('group:1132808999', { db }).some((r) => r.qq === '2493502782'));
 
   // 目录里必须带参与人与 [旁观] 标记，否则她分不清这是自己经历还是旁听
-  const cat = catalog({ ownerId: 'group:1132808329', db });
+  const cat = catalog({ ownerId: 'group:1132808999', db });
   const hit = cat.rows.find((r) => r.id === ok.id);
   assert.ok(hit && hit.scope === 'ambient');
   assert.ok(Array.isArray(hit.participants) && hit.participants.length === 2);
@@ -316,10 +316,10 @@ test('窗口默认留 3 天（D-3，2026-11-22 主人改）', () => {
 
 test('群话题「人类只有她+主人」私聊也能召回（2026-11-22）', () => {
   const day = '2026-11-22';
-  const ck = 'group:1132808329';
+  const ck = 'group:1132808999';
   const ins = db.prepare('INSERT INTO cache_msg (id, conversation_key, owner_id, speaker_id, speaker_name, role, kind, text, at, day_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const rows = [
-    { id: 9101, role: 'user', sid: '3025145051', name: '主人', text: '塔斯汀套餐', at: T0 + 600000 },
+    { id: 9101, role: 'user', sid: '3025145099', name: '主人', text: '塔斯汀套餐', at: T0 + 600000 },
     { id: 9102, role: 'self', sid: '2601728971', name: '她', text: '塔斯汀啊，还成，比泡面强点', at: T0 + 608000 },
   ];
   for (const r of rows) ins.run(r.id, ck, ck, r.sid, r.name, r.role, 'text', r.text, r.at, day);
@@ -329,22 +329,96 @@ test('群话题「人类只有她+主人」私聊也能召回（2026-11-22）', 
     topic: { ownerId: ck, conversationKey: ck, dayKey: day, title: '塔斯汀套餐', summary: '塔斯汀套餐 / 还成', importance: 10 },
   });
   assert.equal(solo.ok, true);
-  assert.ok(soloGroupTopicIds('3025145051', { db }).includes(solo.id), '私聊视角应认出这条群话题');
-  const priv = catalog({ ownerId: '3025145051', db, limit: 50 });
+  assert.ok(soloGroupTopicIds('3025145099', { db }).includes(solo.id), '私聊视角应认出这条群话题');
+  const priv = catalog({ ownerId: '3025145099', db, limit: 50 });
   const hit = priv.rows.find((r) => r.id === solo.id);
   assert.ok(hit, '私聊目录里要有这条');
   assert.equal(hit.viaGroup, true);
   assert.match(formatCatalogForModel(priv, { titles: 20, maxChars: 4000 }), /塔斯汀套餐[\s\S]*〔群〕/);
   const grp = catalog({ ownerId: ck, db, limit: 50 });
   assert.ok(grp.rows.some((r) => r.id === solo.id), '群视角照旧看得到');
-  const found = search({ q: '塔斯汀套餐', ownerId: '3025145051', db });
+  const found = search({ q: '塔斯汀套餐', ownerId: '3025145099', db });
   assert.ok(found.some((r) => r.ref_id === solo.id), '私聊关键词检索也要能搜到');
-  assert.match(formatSearchForModel(found, { currentOwner: '3025145051' }), /〔群〕/);
-  assert.ok(!/别转述/.test(formatSearchForModel(found, { currentOwner: '3025145051' })), '自己说过的话不该标成别人的');
+  assert.match(formatSearchForModel(found, { currentOwner: '3025145099' }), /〔群〕/);
+  assert.ok(!/别转述/.test(formatSearchForModel(found, { currentOwner: '3025145099' })), '自己说过的话不该标成别人的');
 });
 
 test('群里有别人的话题不会漏进私聊目录', () => {
-  const priv = catalog({ ownerId: '3025145051', db, limit: 50 });
+  const priv = catalog({ ownerId: '3025145099', db, limit: 50 });
   const leaked = priv.rows.filter((r) => String(r.conversation_key || '').startsWith('group:') && r.scope === 'ambient');
   assert.equal(leaked.length, 0, '旁观话题属于群，不属于私聊');
+});
+
+test('有超 7 天没做梦的原文时，窗口清理推迟而不是删掉（2026-12-10 S1-4）', () => {
+  const day = '2026-11-01';
+  const ck = 'private:3025145099';
+  const insCache = db.prepare('INSERT INTO cache_msg (id, conversation_key, owner_id, speaker_id, speaker_name, role, kind, text, at, day_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const at = T0 - 12 * 86400000;
+  insCache.run(9401, ck, ck, '3025145099', '主人', 'user', 'text', '这条还没做梦，不能删', at, day);
+  insCache.run(9402, ck, ck, '2601728971', '她', 'self', 'text', '好，记下了', at + 3000, day);
+  const t = insertTopic({
+    db,
+    rows: [
+      { id: 9401, ck, oid: '3025145099', role: 'user', speaker_id: '3025145099', speaker_name: '主人', text: '这条还没做梦，不能删', at, day_key: day },
+      { id: 9402, ck, oid: '3025145099', role: 'self', speaker_id: '2601728971', speaker_name: '她', text: '好，记下了', at: at + 3000, day_key: day },
+    ],
+    topic: { ownerId: '3025145099', conversationKey: ck, dayKey: day, title: '还没做梦', summary: '', importance: 10 },
+  });
+  assert.equal(t.ok, true);
+  const before = db.prepare('SELECT COUNT(*) AS n FROM topic WHERE day_key = ?').get(day).n;
+  const w = worker.runWindow({ now: new Date('2026-11-13T10:00:00+08:00').getTime(), targetDay: DAY, db });
+  assert.equal(w.ok, true);
+  assert.equal(w.skipped, 'dream-backlog-at-risk');
+  assert.equal(w.deferred, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM topic WHERE day_key = ?').get(day).n, before, '超窗未做梦的话题必须留着');
+  const st = jobState('window', { db });
+  assert.equal(st.state, 'deferred');
+  assert.match(String(st.last_error || ''), /^$/);
+  assert.match(String(st.stats || ''), /dream-backlog-at-risk|等做梦/);
+
+  // 清理 fixture：标记已做梦后按 force 正常删
+  db.prepare('UPDATE topic SET dreamed_at = ? WHERE id = ?').run(T0, t.id);
+  worker.runWindow({ now: new Date('2026-11-13T10:00:00+08:00').getTime(), targetDay: DAY, db, force: true, trashDir: path.join(root, 'trash-fixture') });
+});
+
+test('导出失败就不删，窗口状态记 failed（2026-12-10 S1-4）', () => {
+  const day = '2026-11-10';
+  const ck = 'private:3025145099';
+  const ins = db.prepare('INSERT INTO cache_msg (id, conversation_key, owner_id, speaker_id, speaker_name, role, kind, text, at, day_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const rows = [
+    { id: 9301, role: 'user', sid: '3025145099', name: '主人', text: '这段原话不能被删', at: T0 - 4 * 86400000 },
+    { id: 9302, role: 'self', sid: '2601728971', name: '她', text: '好，记住了', at: T0 - 4 * 86400000 + 3000 },
+  ];
+  for (const r of rows) ins.run(r.id, ck, ck, r.sid, r.name, r.role, 'text', r.text, r.at, day);
+  const t = insertTopic({
+    db,
+    rows: rows.map((r) => ({ id: r.id, ck, oid: '3025145099', role: r.role, speaker_id: r.sid, speaker_name: r.name, text: r.text, at: r.at, day_key: day })),
+    topic: { ownerId: '3025145099', conversationKey: ck, dayKey: day, title: '导不出就别删', summary: '', importance: 10 },
+  });
+  assert.equal(t.ok, true);
+  db.prepare('UPDATE topic SET dreamed_at = ? WHERE id = ?').run(T0, t.id);
+
+  // 把 trash 目录塞进一个文件下面：mkdir 必失败（Windows 上是 ENOTDIR/ENOENT）
+  const blocker = path.join(root, 'trash-blocker');
+  fs.writeFileSync(blocker, 'not a dir');
+  const trashDir = path.join(blocker, 'sub');
+
+  const res = pruneWindow({ targetDay: day, trashDir, db });
+  assert.equal(res.ok, false);
+  assert.match(res.reason, /export-failed/);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM topic WHERE day_key = ?').get(day).n, 1, '话题必须还在');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM cache_msg WHERE day_key = ?').get(day).n, 2, '原文必须还在');
+
+  const w = worker.runWindow({ now: new Date('2026-11-13T10:00:00+08:00').getTime(), targetDay: day, trashDir, db, force: true });
+  assert.equal(w.ok, false);
+  const st = jobState('window', { db });
+  assert.equal(st.state, 'failed', '窗口作业要记 failed，不能假装 done');
+  assert.match(String(st.last_error), /export-failed/);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM topic WHERE day_key = ?').get(day).n, 1, '失败后仍然一条都不能少');
+
+  // 清掉这条，别影响后面的统计断言
+  db.prepare('DELETE FROM topic_msg WHERE topic_id = ?').run(t.id);
+  db.prepare('DELETE FROM topic WHERE id = ?').run(t.id);
+  db.prepare('DELETE FROM cache_msg WHERE day_key = ?').run(day);
+  fs.unlinkSync(blocker);
 });

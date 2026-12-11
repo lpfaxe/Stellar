@@ -23,7 +23,9 @@ import { assertInteractEnabled } from '../lib/interact.mjs'
 import { hasKindSignal } from '../lib/kind-signals.mjs'
 import { ownerOf, findVideoDynamic, createForward, verifyForward } from '../lib/forward.mjs'
 import { gate } from '../lib/quota-gate.mjs'
+import { updateJson } from '../../../../src/state-store.js'
 import { pinOf, clearPin } from '../lib/pins.mjs'
+import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
 
 // ── 自举：换用 DSH 自带的 node 24.21（PATH 的 24.19 有 libuv 崩溃）──
 {
@@ -377,14 +379,17 @@ st[KIND] = {
   // 控制台要展示正文：发出去的同时把正文存进记录（旧的几条用 check 回填）
   text: TEXT,
 }
-fs.mkdirSync(path.dirname(STATE), { recursive: true })
-fs.writeFileSync(STATE, JSON.stringify(st, null, 2) + '\n')
+// 2026-12-10 S2-2：四类动态可能同时到点，锁内合并，别整本覆盖掉别人类别。
+updateJson(STATE, (cur) => {
+  const base = cur && typeof cur === 'object' ? cur : {}
+  return { ...base, ...st, [KIND]: st[KIND] }
+})
 try { clearPin(KIND) } catch {}
 
 if (KIND === 'game') advanceRotation(meta.game)
 if (dynId) {
   try {
-    const cred = JSON.parse(fs.readFileSync(accountBili('credentials.json'), 'utf8'))
+    const cred = readCredentialsStrict(accountBili('credentials.json'))
     const r = await rememberKind(cred, dynId, KIND)
     if (r?.ok) console.log(`  ✓ 已记住这条动态（评论 oid=${r.oid}）—— 以后回评自动记「${K.label}动态回复」账`)
   } catch {}

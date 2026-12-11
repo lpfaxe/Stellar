@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { townPromptLine } from './town-prompt.js';
 import { normalizeMemoryEngine, resolveMemoryConfigFile } from './unified-memory-config.js';
 import { tokenlessTurnDecision } from './tokenless-guard.js';
+import { classifyApprovalReply } from './approval-reply.js';
 import { isOwnerPrivateKey, syncTownChatBinding } from './town-chat-sync.js';
 import { voiceStylePrompt, recordVoiceStats, voiceStyleFile, voiceStatsFile } from './voice-style.js';
 import { guardGroupMessages, guardGroupSegments, stripBiliLinks, GROUP_LINK_HINT } from './group-link-guard.js';
@@ -141,8 +142,10 @@ import { dedupeSessionMappings } from './session-map.js';
 import { checkProfileMcp, presetMismatch } from './dsh-health.js';
 // 记忆库写入侧（旁路）：只动态 import 真库，失败不抛到消息链路（见 memory-cache.js 头注释）。
 import { cacheInbound, cacheOutbound } from './memory-cache.js';
+// 心情（影子模式）：只算、只记、不注入；见 src/mood.js 头注释。
+import { moodTick, noteInbound as noteMoodInbound } from './mood.js';
 // 记忆库读取侧（同样只动态 import 真库）：唤醒注入目录与侧写，同步读缓存、后台刷新。
-import { awaitCatalog, catalogSnapshot, expandFollowupQuery, factBlockForQuery, factSnapshot, isPureGreetingText, personaSnapshot, quickRecallBlock, sceneRecall, sceneSnapshot, styleRefBlockFor, styleSliceSnapshot, warmCatalog, warmFacts, warmPersona, warmScenes, warmStyleSlices } from './memory-read.js';
+import { anchorBlock, awaitCatalog, catalogSnapshot, expandFollowupQuery, factBlockForQuery, factSnapshot, isPureGreetingText, personaSnapshot, quickRecallBlock, sceneRecall, sceneSnapshot, styleRefBlockFor, styleSliceSnapshot, warmAnchors, warmCatalog, warmFacts, warmPersona, warmScenes, warmStyleSlices } from './memory-read.js';
 import { logSceneRecall, queueSceneCredit } from './memory-scene-log.js';
 import { detectStyleTags, nextStyleStreak } from './style-refs.js';
 import { createContextTelemetry } from './context-telemetry.js';
@@ -174,7 +177,9 @@ import {
   buildStickerFile,
   buildStickerStrategyHint,
   applyStickerNote,
-  markStickerUsed
+  markStickerUsed,
+  buildCustomFaceParams,
+  buildStickerImageSegment
 } from './sticker-lib.js';
 import {
   buildStickerMatchHint,
@@ -1155,6 +1160,8 @@ function voiceSettings() {
       // 服务没起来时桥接自己拉起（启动脚本由 rvc-portable 提供）；autoStart=false 只探测不拉起。
       launcher: String(rvcRaw.launcher == null ? '' : rvcRaw.launcher).trim(),
       autoStart: rvcRaw.autoStart !== false,
+      // 冷启动要 import torch + 读模型（实测热缓存 19.5s，首次更久）；没在跑时桥接最多等这么久。
+      startTimeoutMs: num(rvcRaw.startTimeoutMs, 120000, 5000, 600000),
       // 变声参数（可选，透传给插件 rvcConfig）：f0UpKey 每 +1 = 升高 1 个半音，
       // 想更「可爱」先动它；indexRate 越接近 1 越贴音色包，protect 抬到 0.5 保辅音。
       params: {
@@ -1347,22 +1354,49 @@ async function probeRvcHealth(baseUrl, timeoutMs = 1500) {
   }
 }
 
+// 2026-12-09 实测：RVC 冷启动要 import torch + 读模型，热缓存 19.5s、首次更久。原来固定等
+// 30s，于是「服务其实已经在起」也会被判 VOICE_RVC_DOWN（00:50 那次就是这样：桥接 00:50:48
+// 放弃，4892 随后才 listen）。现在：等待时长可配（默认 120s）、并发语音共用同一次启动、
+// 每 15s 落一条进度日志，失败时日志能看出「等过多久」。
+let rvcStarting = null;
 async function ensureRvcServer(settings) {
   const rvc = (settings && settings.rvc) || {};
   if (!rvc.baseUrl) return false;
   if (await probeRvcHealth(rvc.baseUrl)) return true;
   if (!rvc.autoStart || !rvc.launcher || !fs.existsSync(rvc.launcher)) return false;
-  try {
-    const child = spawn('cmd.exe', ['/c', rvc.launcher], { detached: true, stdio: 'ignore', windowsHide: true });
-    child.unref();
-  } catch {
-    return false;
-  }
-  for (let i = 0; i < 30; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    if (await probeRvcHealth(rvc.baseUrl)) return true;
-  }
-  return false;
+  if (rvcStarting) return rvcStarting;
+  const waitMs = Number(rvc.startTimeoutMs) > 0 ? Number(rvc.startTimeoutMs) : 120000;
+  rvcStarting = (async () => {
+    try {
+      try {
+        const child = spawn('cmd.exe', ['/c', rvc.launcher], { detached: true, stdio: 'ignore', windowsHide: true });
+        child.unref();
+        log('[voice] RVC 服务没在跑，已拉起启动脚本 ' + path.basename(String(rvc.launcher)));
+      } catch (error) {
+        log('[voice] RVC 启动脚本执行失败：' + (error && error.message ? error.message : error));
+        return false;
+      }
+      const startedAt = Date.now();
+      let lastLogAt = 0;
+      while (Date.now() - startedAt < waitMs) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        if (await probeRvcHealth(rvc.baseUrl)) {
+          log('[voice] RVC 服务就绪（等了 ' + ((Date.now() - startedAt) / 1000).toFixed(1) + 's）');
+          return true;
+        }
+        const waited = Date.now() - startedAt;
+        if (waited - lastLogAt >= 15000) {
+          lastLogAt = waited;
+          log('[voice] 等 RVC 加载模型… 已 ' + Math.round(waited / 1000) + 's / 最多 ' + Math.round(waitMs / 1000) + 's');
+        }
+      }
+      log('[voice] RVC 服务 ' + Math.round(waitMs / 1000) + 's 内没就绪，放弃等待');
+      return false;
+    } finally {
+      rvcStarting = null;
+    }
+  })();
+  return rvcStarting;
 }
 
 // 合成请求体：默认走插件自带 Edge TTS；engine=rvc 时显式指定 provider + 音色包，
@@ -1405,7 +1439,7 @@ async function synthesizeVoiceAttempt(text, settings) {
     if (!up) {
       throw Object.assign(new Error('RVC 变声服务没起来（' + (settings.rvc.baseUrl || '未配置地址') + '）'), {
         code: 'VOICE_RVC_DOWN',
-        hint: '双击 rvc-portable/start-rvc-server.bat 启动服务，或检查 config.json 里 voice.rvc.launcher 路径'
+        hint: '冷启动要加载模型，最多等 ' + Math.round((settings.rvc.startTimeoutMs || 120000) / 1000) + ' 秒；这条先换成文字，过半分钟再要一次语音。持续失败就双击 rvc-portable/start-rvc-server.bat 看窗口里的报错'
       });
     }
   }
@@ -1895,6 +1929,7 @@ function loadConfig() {
       },
       sticker: {
         enabled: true,             // 表情包体系总开关
+        style: 'eager',            // eager=能用表情先发表情（主人 2026-12-10 要求）；normal=旧口径（3~5 轮一张、≥0.62 才发）
         syncTtlMs: 60000,          // QQ 收藏表情刷新缓存 TTL（毫秒）
         maxListCount: 100,         // qq_list_stickers 单次最大返回数
         includeInPrompt: true,     // 是否在 qq_get_prompt / 唤醒提示里附带表情摘要与策略
@@ -2016,6 +2051,7 @@ function loadConfig() {
   // socialV2.sticker.collect 也需要深度合并，避免旧配置缺失 collect 子项时丢默认值。
   cfg.socialV2.sticker = {
     enabled: true,
+    style: 'eager',
     syncTtlMs: 60000,
     maxListCount: 100,
     includeInPrompt: true,
@@ -2713,6 +2749,16 @@ async function main() {
   acquireLock();
   loadState();
 
+  // 语音用本地 RVC（rvc-portable）：桥接一启动就把服务预热，别等主人第一次要语音时才发现
+  // 它在冷启动（2026-12-09：00:50 第一次要语音正好撞上服务加载，只能改文字）。
+  setTimeout(() => {
+    const voice = voiceSettings();
+    if (!voice.enabled || voice.engine !== 'rvc') return;
+    void ensureRvcServer(voice)
+      .then((up) => log('[voice] 启动预热：RVC ' + (up ? '已就绪' : '未就绪')))
+      .catch((error) => log('[voice] 启动预热失败：' + (error && error.message ? error.message : error)));
+  }, 2000).unref?.();
+
   // 闸门事件中心：只记录“发生了什么 + 级别”；具体 UI 通知由插件读同一份文件。
   const gateEvents = createGateEventStore({ dir: STELLAR_DIR, log: (...args) => log(...args) });
   const turnGuard = createTurnGuard({
@@ -2919,6 +2965,8 @@ async function main() {
     const url = entry.url;
     if (!url) throw new Error(`表情 ${entry.id} 没有可发送的图片地址`);
     const [kind, id] = key.split(':');
+    if (kind !== 'private' && kind !== 'group') throw new Error(`会话 key 不合法：${key}（应为 private:QQ号 或 group:群号）`);
+    if (!/^\d{1,12}$/.test(String(id ?? ''))) throw new Error(`会话 key 的号码不合法：${key}`);
     const segments = [];
     const replyToMessageId = options.replyToMessageId;
     const atUserId = options.atUserId;
@@ -2934,18 +2982,43 @@ async function main() {
       if (!/^\d+$/.test(at)) throw new Error('atUserId 必须是正整数 QQ 号，且不能为 all');
       segments.push({ type: 'at', data: { qq: at } });
     }
-    // 在桥接内完成带 DNS 固定、逐跳校验和大小限制的下载；不能把 URL 交给网关重新抓取。
-    let image;
-    try {
-      image = await safeFetchBuffer(url, MAX_MEDIA_BYTES);
-    } catch (error) {
-      throw new Error(`表情 ${entry.id} 的图片下载失败（QQ CDN 网络异常或地址已失效）：${error?.message ?? error}`);
-    }
-    segments.push({ type: 'image', data: { file: 'base64://' + image.buffer.toString('base64') } });
-    const action = kind === 'private' ? 'send_private_msg' : 'send_group_msg';
-    const params = kind === 'private' ? { user_id: Number(id), message: segments } : { group_id: Number(id), message: segments };
     const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
+    const oneBotPost = async (actionName, params) => {
+      const res = await fetch(`${httpUrl}/${actionName}`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(cfg.snowluma?.accessToken ? { authorization: `Bearer ${cfg.snowluma.accessToken}` } : {})
+        },
+        body: JSON.stringify(params),
+        signal: AbortSignal.timeout(15000)
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || body.status !== 'ok' || body.retcode !== 0) {
+        const hint = res.status === 426 ? '（HTTP 426：snowluma.httpUrl 可能指向了 WebSocket 端口，请检查 config.json 的 snowluma.httpUrl 是否为 OneBot HTTP API 地址）' : '';
+        throw new Error(`OneBot ${actionName} 失败: ${body.wording || body.retcode || res.status}${hint}`);
+      }
+      return body.data;
+    };
+    // 首选按 emoji_id 重发收藏表情（send_custom_face）：QQ 只会对这种方式保留「表情」
+    // 样式与动图；带 @ 时没法塞进 send_custom_face，只能走图片段。
+    const customFace = atUserId ? null : buildCustomFaceParams(entry, { kind, targetId: Number(id), replyToMessageId });
+    // 兜底：在桥接内完成带 DNS 固定、逐跳校验和大小限制的下载，再把字节当图片段发
+    // （带 sub_type=1 + [动画表情]，否则动图会被客户端拍成静态帧）。
+    const sendAsImage = async () => {
+      let image;
+      try {
+        image = await safeFetchBuffer(url, MAX_MEDIA_BYTES);
+      } catch (error) {
+        throw new Error(`表情 ${entry.id} 的图片下载失败（QQ CDN 网络异常或地址已失效）：${error?.message ?? error}`);
+      }
+      segments.push(buildStickerImageSegment(image.buffer.toString('base64')));
+      const action = kind === 'private' ? 'send_private_msg' : 'send_group_msg';
+      const params = kind === 'private' ? { user_id: Number(id), message: segments } : { group_id: Number(id), message: segments };
+      return oneBotPost(action, params);
+    };
     // 与文本发送共用 sendChain，保证“先文字后表情”的真人顺序不被并发工具调用打乱。
+    let via = customFace ? 'custom_face' : 'image';
     let sendResolve;
     let sendReject;
     const sendResult = new Promise((resolve, reject) => {
@@ -2957,21 +3030,18 @@ async function main() {
         // 真人发表情前通常会有短暂停顿，避免“文字刚发完表情立刻跟上”的机械感。
         await sleep(randInt(800, 2000));
         assertSendAllowed();
-        const res = await fetch(`${httpUrl}/${action}`, {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            ...(cfg.snowluma?.accessToken ? { authorization: `Bearer ${cfg.snowluma.accessToken}` } : {})
-          },
-          body: JSON.stringify(params),
-          signal: AbortSignal.timeout(15000)
-        });
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok || body.status !== 'ok' || body.retcode !== 0) {
-          const hint = res.status === 426 ? '（HTTP 426：snowluma.httpUrl 可能指向了 WebSocket 端口，请检查 config.json 的 snowluma.httpUrl 是否为 OneBot HTTP API 地址）' : '';
-          throw new Error(`OneBot ${action} 失败: ${body.wording || body.retcode || res.status}${hint}`);
+        if (customFace) {
+          try {
+            const data = await oneBotPost('send_custom_face', customFace);
+            sendResolve(data);
+            return;
+          } catch (error) {
+            // 老网关没有这个动作、或表情已被删除时会失败：退回图片段，别让整次发送失败。
+            log(`[sticker] send_custom_face 失败（${error?.message ?? error}），退回图片段发送 ${entry.id}`);
+          }
         }
-        sendResolve(body.data);
+        via = 'image';
+        sendResolve(await sendAsImage());
       } catch (error) {
         sendReject(error);
       }
@@ -2981,7 +3051,7 @@ async function main() {
     const updated = markStickerUsed(stickerEntries, entry.id, 'sticker');
     stickerEntries = updated.entries;
     saveStickerStoreSafe();
-    return { entry: updated.entry, messageId: data?.message_id ?? null };
+    return { entry: updated.entry, messageId: data?.message_id ?? null, via };
   }
 
   // 更新本地 AI 认知（含义/标签/用法/情绪/内容/关键词）。
@@ -3009,6 +3079,12 @@ async function main() {
   // 模型只看得到工具返回的 newMessages。2026-10-24 02:14 实测：402 群里
   // 「求求别再嘲笑我的回复了」正好在 wait 期间到达，唤醒提示里的推荐根本没机会出现，
   // 模型只回了一句文字。所以 wait / unread 的返回里也要带同一份推荐。
+  // 表情风格：eager（默认，能用表情先发表情）/ normal（旧口径）。
+  // 非 'normal' 的一律当 eager —— 旧配置没有这个字段时也要拿到新行为。
+  function stickerStyle() {
+    return cfg.socialV2?.sticker?.style === 'normal' ? 'normal' : 'eager';
+  }
+
   function stickerMatchFor(messages) {
     const stickerCfg = cfg.socialV2?.sticker ?? {};
     if (stickerCfg.enabled === false || stickerCfg.includeInPrompt === false) return null;
@@ -3024,9 +3100,14 @@ async function main() {
     const lastText = String(list[list.length - 1]?.text || list[list.length - 1]?.plain || '').replace(/\s+/g, ' ').trim();
     const focusText = lastText.length >= 4 ? lastText : windowText;
     const matchCfg = stickerCfg.match ?? {};
+    const style = stickerStyle();
+    // eager 模式把推荐门槛从 0.34 降到 0.30：实测 105 条真实消息里 0.34 只有 7% 能出推荐，
+    // 她看不到推荐时就更容易只回文字；0.28 又太松（15%），0.30 是折中。
     const rankOpts = {
       topK: Math.max(1, Math.min(3, Number(matchCfg.topK) || 2)),
-      minScore: Number.isFinite(Number(matchCfg.minScore)) ? Number(matchCfg.minScore) : undefined
+      minScore: Number.isFinite(Number(matchCfg.minScore))
+        ? Number(matchCfg.minScore)
+        : (style === 'eager' ? 0.30 : undefined)
     };
     let ranked = rankStickers(stickerEntries, focusText, rankOpts);
     let usedText = focusText;
@@ -3037,7 +3118,7 @@ async function main() {
     if (!ranked.length) return null;
     const moods = detectEmotions(usedText).slice(0, 2).map((h) => h.label);
     return {
-      hint: buildStickerMatchHint(ranked, { moods, max: ranked.length }),
+      hint: buildStickerMatchHint(ranked, { moods, max: ranked.length, style, strongScore: matchCfg.strongScore }),
       moods,
       matches: ranked.map((r) => ({
         no: r.no,
@@ -4437,6 +4518,15 @@ async function main() {
         try { scheduleMorningGreeting(); } catch (error) { log(`[早安] 排定失败：${error?.message ?? error}`); }
         // 在线时每群每小时最多主动 @ 一次
         try { startProactiveScheduler(); } catch (error) { log(`[搭话] 启动失败：${error?.message ?? error}`); }
+        // 心情影子模式：每 5 分钟衰减一次并采样曲线（不注入提示词）。
+        try {
+          moodTick(Date.now(), log);
+          if (!globalThis.__stellarMoodTimer) {
+            globalThis.__stellarMoodTimer = setInterval(() => { try { moodTick(Date.now(), log); } catch {} }, 5 * 60_000);
+            if (globalThis.__stellarMoodTimer.unref) globalThis.__stellarMoodTimer.unref();
+          }
+          log('[mood] 影子模式已启动：只记录心情曲线，不改提示词');
+        } catch (error) { log(`[mood] 启动失败：${error?.message ?? error}`); }
         // 目的机制：定期从近期记忆里提炼目的，主动私聊主人（默认开，可关）。
         if (cfg.purpose?.enabled !== false) {
           try { startPurposeLoop(); } catch (error) { log(`[目的] 启动失败：${error?.message ?? error}`); }
@@ -4741,12 +4831,13 @@ function maybeApproveImageRequest(text, key) {
     if (!approvalsEnabled()) return false;
     const t = String(text || '').trim();
     if (!t || t.length > 80) return false;
-    const idMatch = t.match(/apr_[a-z0-9]+_[0-9a-f]{8}/i);
-    // 先认否定：不同意 / 不通过 / 不准 不能被后面的「同意 / 通过」误判成批准。
-    const reject = /(拒绝|驳回|不行|不要|别发|作废|不同意|不通过|不准|别画|算了|否|no)/i.test(t);
-    const approve = !reject && (/^(通过|同意|批准|可以|准了|准|行|好的?|ok|okay)\s*(apr_\S+)?$/i.test(t)
-      || /(通过|同意|批准|准了)/.test(t));
-    if (!approve && !reject) return false;
+    // 2026-12-10 S1-5：整句锚定，只认「通过」「同意 apr_xxx」这种短命令。
+    // 旧版第二条 /(通过|同意|批准|准了)/ 没有锚点，主人一句
+    // 「他要是说必须通过才给钱」就会批准一条待批的对外写动作。
+    const verdict = classifyApprovalReply(t);
+    if (verdict.kind === 'none') return false;
+    const idMatch = verdict.id ? [verdict.id] : null;
+    const reject = verdict.kind === 'reject';
 
     const pending = listApprovals({ status: 'pending' });
     if (!pending.length) {
@@ -4773,7 +4864,7 @@ function maybeApproveImageRequest(text, key) {
       return true;
     }
 
-    if (reject && !/^(通过|同意|批准)/.test(t)) {
+    if (reject) {
       const done = rejectApproval(target.requestId, key);
       void sendOwnerText(done.ok
         ? '已拒绝 #' + target.requestId + '（' + target.actionLabel + '），不会执行。'
@@ -7102,7 +7193,7 @@ function maybeApproveImageRequest(text, key) {
           findCjkSpaceWarning, findSplitBoundaryWarning, fishGuardSendBlock, forgetAgentToken, formatForwardResponse, formatMemoryV2, formatParticipationV2, formatStickerList,
           forwardDigestForResult, forwardIdsInMessages, fs, gateEvents, getImageDimensions, getSocialV2State, getStickerImageData, groupLinkPolicyOn,
           groupProfile, handleIncoming, initialPromptMaxChars, initialPrompts, isDirectedAtAi, isSleepingConfigV2,
-          loadOutboundImage, log, logThrottled, looksLikeUnfinished, markReadCalledKeys, mediaFallbackText, memoryCardPromptBlock, memoryDbEngine,
+          KNOWN_AGENT_TOKENS, loadOutboundImage, log, logThrottled, looksLikeUnfinished, markReadCalledKeys, mediaFallbackText, memoryCardPromptBlock, memoryDbEngine,
           memoryMode, memoryModeHint, mergeEvidence, mimeFromBuffer, mimeFromUrl, modeAllowed, modelAppliedKeys, modelAppliedSessions,
           normalizeGroupPolicy, normalizeHistoryConfig, normalizeLocalFilter, normalizeSpeakerIdsV2, noteModelMessagesV2, onebotSendSegments, ownerScopedKeyOf, path,
           pendingSendToolCalls, pendingWakeKeys, personaInjectionMode, pickWakeTriggersV2, preSleepWaitBlockedV2, probeVoiceDurationMs, promptFileSlug, publicSlangEntry,
@@ -12799,6 +12890,8 @@ function saveSocialV2State() {
         const ownerAudience = String(key ?? '').trim().startsWith('group:') ? 'self' : 'owner';
         warmFacts(ownerId, { audience: ownerAudience, log });
         if (speaker && speaker !== ownerId) warmFacts(speaker, { audience: 'self', log });
+        // 人格锚点是全局一份（不按 owner 分），预热一次管 5 分钟。
+        warmAnchors({ log });
       }
       // 情景包按 owner 取整包（≤60 条）缓存；打分在同步路径上用当前这条消息现算。
       if (settings.engine === 'db' && settings.scene?.enabled) {
@@ -13624,6 +13717,13 @@ function saveSocialV2State() {
         log('记忆库入站写入异常：', error?.message ?? error);
       }
     }
+    // 心情（影子模式 2026-12-10）：用规则判一个事件写 state/mood.json，
+    // 只影响面板曲线、不进提示词；这里任何异常都不许穿过到消息链路。
+    try {
+      noteMoodInbound({ text: String(plainContent ?? textContent ?? ''), isOwner, at: msg.time }, log);
+    } catch (error) {
+      logThrottled('mood-inbound-fail', 10 * 60_000, '[mood] 入站判定失败：' + (error?.message ?? error));
+    }
     const lowerPlain = String(plainContent ?? textContent ?? '');
     for (const t of st.activeTopics || []) {
       if (!t || typeof t !== 'object') continue;
@@ -14435,7 +14535,20 @@ function saveSocialV2State() {
       const stickerFile = writePromptFile('stickers.md', buildStickerFile(stickerEntries));
       const rel = stickerFile ? path.relative(ROOT, stickerFile).replace(/\\/g, '/') : 'state/prompt/stickers.md';
       const count = stickerEntries.length;
-      stickerLine = `${buildStickerStrategyHint()}\n- 你的收藏表情一共 ${count} 个（编号 #01 起，带情绪和内容描述），清单在 ${rel}；要发之前先读它，别凭印象编号：stellar_prompt_file(file="stickers")。\n\n`;
+      const style = stickerStyle();
+      // eager：顺手常用的三张直接列在提示里。理由：清单太长所以挪进文件了，但「先读文件」
+      // 这一步本身就是摩擦 —— 很多轮她干脆不发。eager 时给三个现成编号，略过读文件。
+      const quickRefs = style === 'eager'
+        ? [...stickerEntries]
+          .sort((a, b) => (b.useCount || 0) - (a.useCount || 0) || (a.no || 999) - (b.no || 999))
+          .slice(0, 3)
+          .map((e) => `#${String(e.no || 0).padStart(2, '0')} ${String(e.content || e.desc || '').slice(0, 10)}`)
+          .join(' / ')
+        : '';
+      const listLine = style === 'eager'
+        ? `- 你的收藏表情一共 ${count} 个（编号 #01 起）；最近常用的三张：${quickRefs}（直接 qq_send_sticker stickerId="#0x" 就行）。完整清单在 ${rel}，编号拿不准时再读：stellar_prompt_file(file="stickers")。`
+        : `- 你的收藏表情一共 ${count} 个（编号 #01 起，带情绪和内容描述），清单在 ${rel}；要发之前先读它，别凭印象编号：stellar_prompt_file(file="stickers")。`;
+      stickerLine = `${buildStickerStrategyHint(style)}\n${listLine}\n\n`;
     }
     const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
     const proactiveLine = '【积极性】不要习惯性潜水：群里有你能接的话题就主动参与，偶尔插一句别人的话题也很正常；只有确实没话可说、对方已明确结束、或长时间没人说话时才潜水。但一段对话有自然终点：双方都收尾时不用硬续，可以安静收尾（qq_close_conversation）——结束不是终止，下次再自然接。\n\n';
@@ -14571,6 +14684,10 @@ function saveSocialV2State() {
       : (useCompact
         ? '［记忆］上面只是摘要和 id。要细节就用 stellar_memory_read 按 id 或关键词查原文——查过再说，别照摘要硬编。\n\n'
         : '');
+    // 人格锚点（2026-12-10）：固定前缀里的「我是谁」，放在侧写之前——它比「对方是谁」更稳定。
+    // 没预热到就是空串，不阻塞唤醒；锚点写不进去也不会让唤醒失败。
+    const memoryAnchorBlock = memoryDbEngine() ? anchorBlock({ maxChars: 500 }) : '';
+    const memoryAnchorLine = memoryAnchorBlock ? `${memoryAnchorBlock}\n\n` : '';
     const profileLineText = memoryProfileLineV2(key, lastMsg);
     const conversationLine = conversationIdentityLineV2(key);
     const groupPeopleLine = groupParticipantsLineV2(key, st);
@@ -14608,8 +14725,9 @@ function saveSocialV2State() {
         effMemoryCatalog = '【硬事实与记忆目录同本会话前文，未变更】\n\n';
       }
     }
-    const base = profileLineText + roleLine + identityLine + addresseeLine + conversationLine + groupPeopleLine + effProvenance + adminLine + styleRefLine + biliLine + townLine + memoryCardLine + effMemoryFact + memorySceneLine + memoryQuickRecallLine + effMemoryCatalog + memoryDetailLine + tokenLine + imageQuotaText + effToolbox + initialPromptLine + effAntiAi + effProactive + closureLine + effSticker + stickerMatchLine + replyLine + replyPlanText + statusLine + wakeLine + memoryLine + participationLine + fishGuardLine + effTokenGuard + preSleepLine;
+    const base = memoryAnchorLine + profileLineText + roleLine + identityLine + addresseeLine + conversationLine + groupPeopleLine + effProvenance + adminLine + styleRefLine + biliLine + townLine + memoryCardLine + effMemoryFact + memorySceneLine + memoryQuickRecallLine + effMemoryCatalog + memoryDetailLine + tokenLine + imageQuotaText + effToolbox + initialPromptLine + effAntiAi + effProactive + closureLine + effSticker + stickerMatchLine + replyLine + replyPlanText + statusLine + wakeLine + memoryLine + participationLine + fishGuardLine + effTokenGuard + preSleepLine;
     lastWakePromptMeta = {
+      anchor: memoryAnchorLine.length,
       profile: profileLineText.length,
       role: roleLine.length,
       identity: identityLine.length,
@@ -17747,16 +17865,47 @@ function saveSocialV2State() {
     reconnect: true
   });
 
+  // 2026-12-10 S2-10：同一会话严格串行。
+  // 认领是「进 handleIncoming 后」才做的，如果两条消息同时进来，两个 handleIncoming
+  // 会并发跑：一个会把另一个的认领当重复、或者两边同时读同一份会话上下文。
+  // 这里每个会话只保留一条 Promise 链，后到的排队；链尾只用于清理表，不当作结果。
+  const inboundQueues = new Map();
+  function serialInbound(key, task) {
+    const prev = inboundQueues.get(key) || Promise.resolve();
+    const run = prev.then(task, task);
+    const tail = run.catch(() => {});
+    inboundQueues.set(key, tail);
+    tail.then(() => {
+      if (inboundQueues.get(key) === tail) inboundQueues.delete(key);
+    }).catch(() => {});
+    return run;
+  }
+
+  // 认领 → 串行处理 → 成功标 done / 失败标 dead + 死信。
+  // 认领值在处理前已写入 processing（见 agent-state.claim），进程中途被杀时
+  // 重启后由 TTL 放行；处理函数自己抛错则在这里统一收口，不会只留一行日志。
+  async function processInbound(kind, id, event, cfg) {
+    const key = convKey(kind, id);
+    const dedupeId = String(event?.message_id ?? event?.msg_id ?? '').trim();
+    try {
+      await serialInbound(key, () => handleIncoming(kind, id, event, cfg));
+      if (dedupeId) agentState.markClaimDone(key, dedupeId);
+    } catch (error) {
+      if (dedupeId) agentState.markClaimFailed(key, dedupeId, error);
+      log('处理' + (kind === 'private' ? '私聊' : '群') + '消息出错:', error?.message ?? error);
+    }
+  }
+
   bot.onPrivateMessage(async (event) => {
     // 统一按字符串比较：网关可能把 id 序列化成 number/string 混用，
     // 用 `===` 漏掉自己发的消息会进入正常处理（reserved2 下 AI 会回答自己 / chat 下可能回复循环）。
     if (String(event?.user_id ?? '') === String(event?.self_id ?? '')) return;
-    try { await handleIncoming('private', event.user_id, event, cfg); } catch (error) { log('处理私聊消息出错:', error?.message ?? error); }
+    await processInbound('private', event.user_id, event, cfg);
   });
   bot.onGroupMessage(async (event) => {
     if (String(event?.sender?.user_id ?? '') === String(event?.self_id ?? '')
       || String(event?.user_id ?? '') === String(event?.self_id ?? '')) return;
-    try { await handleIncoming('group', event.group_id, event, cfg); } catch (error) { log('处理群消息出错:', error?.message ?? error); }
+    await processInbound('group', event.group_id, event, cfg);
   });
   bot.onNotice('notify', async (event) => {
     // 2026-11-25：notify 下面不止「拍一拍」，还有 QQ 的「对方正在输入」

@@ -373,7 +373,9 @@ await test('R11 mdToPlain 保留 * 列表与乘法式，且拒绝二次方退化
   const t0 = Date.now();
   mdToPlain(evil);
   const elapsed = Date.now() - t0;
-  assert.ok(elapsed < 500, `畸形 Markdown 不得卡住事件循环（实际 ${elapsed}ms）`);
+  // 阈值 1500ms：2026-12-10 实测这条输入本身要 340–390ms（纯清理，非退化），旧阈值 500
+  // 在整轮 test:audit 负载下会偶发 504ms 假红。1500 仍是基线的约 4 倍，二次方退化会是秒级。
+  assert.ok(elapsed < 1500, `畸形 Markdown 不得卡住事件循环（实际 ${elapsed}ms，基线 340–390ms）`);
 });
 
 // ── R12. 黑话候选扫描次数有上限 ─────────────────────────────────────────────
