@@ -98,7 +98,10 @@ test('写入口都接了闸（静态接线）', () => {
 
   const sched = fs.readFileSync(path.join(root, 'plugins/stellar/lib/scheduler.js'), 'utf8');
   assert.match(sched, /commentEnabled/);
-  assert.match(sched, /发评论\/回复总闸已关闭/);
+  assert.match(sched, /renderWakeShell\(/);
+  assert.match(sched, /commentOff: COMMENT_OFF/);
+  const pure = fs.readFileSync(path.join(root, 'plugins/stellar/lib/scheduler-pure.js'), 'utf8');
+  assert.match(pure, /发评论\/回复总闸已关闭/);
 
   const panel = fs.readFileSync(path.join(root, 'plugins/stellar/lib/index.js'), 'utf8');
   assert.match(panel, /code: 'BILI_COMMENT_DISABLED'/);

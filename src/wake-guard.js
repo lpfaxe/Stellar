@@ -26,7 +26,7 @@ export function withPromptTimeout(factory, opts = {}) {
     controller = new AbortController(),
   } = opts
   let timer = null
-  const abort = () => { try { controller.abort() } catch {} }
+  const abort = () => { try { controller.abort() } catch { /* 可忽略：原逻辑有意兜底 */ } }
   const onAbort = () => abort()
   if (signal) {
     if (signal.aborted) abort()

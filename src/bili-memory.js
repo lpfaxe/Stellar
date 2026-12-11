@@ -173,7 +173,7 @@ export function createBiliMemory({ stateDir, home = os.homedir(), biliDir = null
   const ledgerFile = (name) => {
     for (const dir of [paths.bili, accountBili]) {
       const file = path.join(dir, name);
-      try { if (fs.existsSync(file)) return file; } catch {}
+      try { if (fs.existsSync(file)) return file; } catch { /* 可忽略：原逻辑有意兜底 */ }
     }
     return path.join(paths.bili, name);
   };
@@ -225,7 +225,7 @@ export function createBiliMemory({ stateDir, home = os.homedir(), biliDir = null
       return cache;
     }
     const next = { at: Date.now(), items: res.items };
-    try { atomicWriteText(paths.dynamics, JSON.stringify(next, null, 2) + '\n'); } catch {}
+    try { atomicWriteText(paths.dynamics, JSON.stringify(next, null, 2) + '\n'); } catch { /* 可忽略：原逻辑有意兜底 */ }
     return next;
   }
 
@@ -260,7 +260,7 @@ export function createBiliMemory({ stateDir, home = os.homedir(), biliDir = null
       }
     }
     if (changed) {
-      try { saveTitles({ at: Date.now(), items }); } catch {}
+      try { saveTitles({ at: Date.now(), items }); } catch { /* 可忽略：原逻辑有意兜底 */ }
     }
     return items;
   }
@@ -800,7 +800,7 @@ export function createBiliMemory({ stateDir, home = os.homedir(), biliDir = null
   }
 
   function saveHistory(data) {
-    try { atomicWriteText(paths.history, JSON.stringify(data, null, 2) + '\n'); } catch {}
+    try { atomicWriteText(paths.history, JSON.stringify(data, null, 2) + '\n'); } catch { /* 可忽略：原逻辑有意兜底 */ }
   }
 
   function pickShareCard({ slotIndex = 0, dateKey = new Date().toLocaleDateString('sv-SE'), historyDays = 6, allowReuse = false } = {}) {

@@ -31,10 +31,10 @@ export async function searchGeneric(query, { n = 3, minSide = 500, timeoutMs = 6
     if (!got?.file) continue
     let info = null
     try { info = inspectImageFile(got.file) } catch { info = null }
-    if (!info?.ok) { try { fs.rmSync(got.file, { force: true }) } catch {} ; continue }
+    if (!info?.ok) { try { fs.rmSync(got.file, { force: true }) } catch { /* 可忽略：清理/关闭失败不影响主流程 */ } ; continue }
     const item = { ...c, ...info, file: got.file }
     const check = acceptableImage(item, { minSide, minBytes: 15000, ratioMin: 0.25, ratioMax: 3.4 })
-    if (!check.ok) { try { fs.rmSync(item.file, { force: true }) } catch {} ; continue }
+    if (!check.ok) { try { fs.rmSync(item.file, { force: true }) } catch { /* 可忽略：清理/关闭失败不影响主流程 */ } ; continue }
     downloaded.push(item)
   }
   if (!downloaded.length) {
@@ -56,6 +56,6 @@ export async function searchGeneric(query, { n = 3, minSide = 500, timeoutMs = 6
   const items = ranked.slice(0, Math.max(1, n))
   // ranked 是 {...it} 的新对象：不能拿 includes 判断，否则会把保留的图也删掉。
   const keep = new Set(items.map((x) => x.file))
-  for (const it of downloaded) if (!keep.has(it.file)) { try { fs.rmSync(it.file, { force: true }) } catch {} }
+  for (const it of downloaded) if (!keep.has(it.file)) { try { fs.rmSync(it.file, { force: true }) } catch { /* 可忽略：清理/关闭失败不影响主流程 */ } }
   return { ok: true, code: '', items, error: '', engine: search.engine, note: '按清晰度和来源排序，已过滤掉缩略图与比例异常的图。' }
 }

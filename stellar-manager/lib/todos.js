@@ -58,7 +58,7 @@ export function readTodos() {
   const pruned = pruneDone(items)
   if (pruned.changed) {
     // 清理失败不能影响展示；文件留着，下次读再试。
-    try { writeRawItems(pruned.items) } catch {}
+    try { writeRawItems(pruned.items) } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   }
   items = pruned.items.map(norm).filter(Boolean)
   const now = Date.now()

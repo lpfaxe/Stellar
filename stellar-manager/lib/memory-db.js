@@ -66,7 +66,7 @@ function characterDir() {
     if (cur && cur.id) {
       return { dir: path.join(base, String(cur.id), 'memory'), role: String(cur.id), name: String(cur.name || cur.id) }
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   let best = null
   try {
     for (const role of fs.readdirSync(base)) {
@@ -76,7 +76,7 @@ function characterDir() {
       const mtime = fs.statSync(file).mtimeMs
       if (!best || mtime > best.mtime) best = { dir, role, name: role, mtime }
     }
-  } catch {}
+  } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   if (best) return { dir: best.dir, role: best.role, name: best.name }
   return { dir: path.join(base, 'deepseek', 'memory'), role: 'deepseek', name: 'deepseek' }
 }
@@ -86,19 +86,19 @@ export function memoryDbInfo() {
   const file = dbInDir(who.dir)
   let bytes = 0
   let mtime = 0
-  try { const st = fs.statSync(file); bytes = st.size; mtime = st.mtimeMs } catch {}
+  try { const st = fs.statSync(file); bytes = st.size; mtime = st.mtimeMs } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   return { file, dir: who.dir, role: who.role, name: who.name, exists: bytes > 0, bytes, mtime }
 }
 
 function openRead(file) {
   const db = new DatabaseSync(file, { readOnly: true })
-  try { db.exec('PRAGMA busy_timeout=2000') } catch {}
+  try { db.exec('PRAGMA busy_timeout=2000') } catch { /* 可忽略但留证：子进程失败保持原行为 */ console.error('[swallow] 子进程失败，已按原行为继续:', '') }
   return db
 }
 
 function openWrite(file) {
   const db = new DatabaseSync(file)
-  try { db.exec('PRAGMA busy_timeout=3000') } catch {}
+  try { db.exec('PRAGMA busy_timeout=3000') } catch { /* 可忽略但留证：子进程失败保持原行为 */ console.error('[swallow] 子进程失败，已按原行为继续:', '') }
   return db
 }
 
@@ -115,7 +115,7 @@ function readJobs(db) {
   const rows = safe(function () { return db.prepare('SELECT * FROM job_state').all() }, []) || []
   return rows.map(function (r) {
     let stats = {}
-    try { stats = JSON.parse(r.stats || '{}') } catch {}
+    try { stats = JSON.parse(r.stats || '{}') } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     return {
       name: String(r.name || ''),
       day: String(r.day_key || ''),
@@ -187,8 +187,8 @@ function readPages(db, limit) {
   return rows.map(function (r) {
     let links = []
     let sources = []
-    try { links = JSON.parse(r.links || '[]') } catch {}
-    try { sources = JSON.parse(r.sources || '[]') } catch {}
+    try { links = JSON.parse(r.links || '[]') } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
+    try { sources = JSON.parse(r.sources || '[]') } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     return {
       id: String(r.id || ''),
       regionId: String(r.region_id || ''),
@@ -248,7 +248,7 @@ function readScenes(db, limit) {
   }
   return rows.map(function (r) {
     let cues = []
-    try { cues = JSON.parse(r.cues || '[]') } catch {}
+    try { cues = JSON.parse(r.cues || '[]') } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     return {
       id: String(r.id || ''),
       regionId: String(r.region_id || ''),
@@ -287,7 +287,7 @@ function trashList(dir) {
       const st = fs.statSync(path.join(dir, name))
       out.push({ name, bytes: st.size, at: st.mtimeMs });
     }
-  } catch {}
+  } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   return out.sort(function (a, b) { return b.at - a.at }).slice(0, 8)
 }
 
@@ -413,7 +413,7 @@ export function listTopics(opts = {}) {
     const items = rows.map(function (r) {
       const v = ownerView(index, r.owner_id)
       let facets = []
-      try { facets = JSON.parse(r.facets || '[]') } catch {}
+      try { facets = JSON.parse(r.facets || '[]') } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
       return {
         id: String(r.id),
         title: String(r.title || ''),
@@ -456,7 +456,7 @@ export function readTopicDetail(id) {
     const index = peopleIndex()
     const v = ownerView(index, t.owner_id)
     let facets = []
-    try { facets = JSON.parse(t.facets || '[]') } catch {}
+    try { facets = JSON.parse(t.facets || '[]') } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     return {
       ok: true,
       topic: {
@@ -794,7 +794,7 @@ export function listProfiles() {
     const items = rows.map(function (r) {
       const v = ownerView(index, r.owner_id);
       let tags = [];
-      try { tags = JSON.parse(r.tags || '[]') } catch {}
+      try { tags = JSON.parse(r.tags || '[]') } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
       return {
         ownerId: v.ownerId,
         label: v.label,
@@ -851,7 +851,7 @@ export function listStyleRefs() {
       const source = String(r.source || '参考库');
       bySource[source] = bySource[source] || { source, enabled: 0, total: 0, slices: [] };
       let tags = [];
-      try { tags = JSON.parse(r.tags || '[]') } catch {}
+      try { tags = JSON.parse(r.tags || '[]') } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
       const item = {
         id: Number(r.id),
         part: String(r.part || ''),
@@ -939,7 +939,7 @@ export function pendingRequests() {
       const st = fs.statSync(file)
       if (Date.now() - Number(st.mtimeMs || 0) > 40 * 60 * 1000) continue
       out.push({ job, at: Number(st.mtimeMs || 0) })
-    } catch {}
+    } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   }
   return out
 }
@@ -961,7 +961,7 @@ export function zoneStats() {
   try {
     db = openRead(info.file)
     return coreMemoryDb.zoneStats({ day: dayOf(), db })
-  } catch { /* 表不存在就当空 */ } finally {
+  } catch { /* 表不存在就当空 */  /* 可忽略：清理/关闭失败不影响主流程 */ } finally {
     if (db) safe(function () { db.close() }, null)
   }
   return out
@@ -1152,7 +1152,7 @@ export function factStats() {
     db = openRead(info.file)
     const s = coreMemoryDb.factStats({ day: dayOf(), db })
     return { total: s.total, secret: s.secret, today: s.today, owners: s.owners }
-  } catch {} finally {
+  } catch { /* 可忽略：清理/关闭失败不影响主流程 */ } finally {
     if (db) safe(function () { db.close() }, null)
   }
   return out

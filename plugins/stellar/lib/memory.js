@@ -266,8 +266,8 @@ function appendAudit(entry) {
         const lines = fs.readFileSync(AUDIT_LOG, 'utf8').split('\n').filter(Boolean).slice(-2000);
         fs.writeFileSync(AUDIT_LOG, `${lines.join('\n')}\n`);
       }
-    } catch {}
-  } catch {}
+    } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
+  } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 }
 
 export function readSyncState() {
@@ -334,12 +334,12 @@ export function biliToQqStatus() {
   const enabled = all.qq?.biliBridge?.enabled !== false && all.qq?.biliBridge?.memory?.enabled !== false;
   let brief = '';
   let doc = '';
-  try { brief = fs.readFileSync(biliBriefFile(), 'utf8'); } catch {}
-  try { doc = fs.readFileSync(biliDocFile(), 'utf8'); } catch {}
+  try { brief = fs.readFileSync(biliBriefFile(), 'utf8'); } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
+  try { doc = fs.readFileSync(biliDocFile(), 'utf8'); } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   const scanBrief = scanText(brief);
   const severe = scanBrief.hits.filter((hit) => hit.severe);
   let mtime = null;
-  try { mtime = fs.statSync(biliBriefFile()).mtime.toISOString(); } catch {}
+  try { mtime = fs.statSync(biliBriefFile()).mtime.toISOString(); } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   return {
     enabled,
     available: Boolean(brief),

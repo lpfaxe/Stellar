@@ -260,7 +260,7 @@ select.qbw-select option{background:var(--qbw-surface);color:var(--qbw-text)}
         ...(options.body ? { body: JSON.stringify(options.body) } : {}),
       });
       let data = {};
-      try { data = await res.json(); } catch {}
+      try { data = await res.json(); } catch { /* 可忽略：原逻辑有意兜底 */ }
       if (!res.ok) {
         const error = new Error(data?.error || `HTTP ${res.status}`);
         error.status = res.status;

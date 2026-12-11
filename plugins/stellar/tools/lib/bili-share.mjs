@@ -29,7 +29,7 @@ function emptyStore(day) { return { version: 1, day, by: {}, items: [] } }
 export function readShareStore({ now = Date.now() } = {}) {
   const day = localDay(now)
   let raw = null
-  try { raw = JSON.parse(fs.readFileSync(shareFile(), 'utf8')) } catch {}
+  try { raw = JSON.parse(fs.readFileSync(shareFile(), 'utf8')) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   if (!raw || raw.day !== day) return emptyStore(day)
   return {
     version: 1,

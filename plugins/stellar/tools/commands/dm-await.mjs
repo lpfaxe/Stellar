@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { config } from '../lib/config.mjs'
 import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
-import { updateJson } from '../../../../src/state-store.js'
+import { updateJson } from '../../../../src/core/state-store.js'
 
 const argv = process.argv.slice(2)
 const opt = {}

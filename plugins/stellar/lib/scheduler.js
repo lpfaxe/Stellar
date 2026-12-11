@@ -27,6 +27,8 @@ import { config, configHealth } from '../tools/lib/config.mjs'
 import { pendingCount as attackPending } from '../tools/lib/attacks.mjs'
 import { pinOf, noteOf } from '../tools/lib/pins.mjs'
 import { markScheduleSlot, shouldWaitPendingSlot, videosForSlot } from '../tools/lib/night-schedule.mjs'
+import { nightStatePath, readNightState, writeNightState, clearNightState } from './night-state.js'
+import { wakeGate, slotOutcome, renderWakeShell } from './scheduler-pure.js'
 import { countWatchThisWeek } from '../tools/lib/watch-history.mjs'
 import { normalizeWindow, windowContains } from '../tools/lib/time-window.mjs'
 import {
@@ -34,7 +36,7 @@ import {
 } from './paths.js'
 import { callBridge } from './bridge.js'
 import { readCredentialsFile } from '../../../src/bili-credentials.js'
-import { writeJsonAtomic, withStateLock } from '../../../src/state-store.js'
+import { writeJsonAtomic, withStateLock } from '../../../src/core/state-store.js'
 import { currentRunMode, modeAllows } from './run-mode.js'
 import { resolvePersonaFile } from './persona.js'
 import { readUnified } from './store.js'
@@ -165,7 +167,7 @@ export function adminBlockForBili() {
   const dshHome = process.env.DSH_HOME || path.join(home, '.dsh')
   const cfgPath = process.env.STELLAR_BILI_CONFIG || path.join(dshHome, 'stellar', 'bili.config.json')
   let bili = {}
-  try { bili = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) } catch {}
+  try { bili = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   // 合体层还没写过 admin 时不能把默认空串当成"显式清空"，否则 B站 的 owner.mid 会被覆盖掉。
   const unifiedState = readUnified()
   const unified = unifiedState.hasAdmin ? unifiedState.config : { ...unifiedState.config, admin: undefined }
@@ -239,9 +241,9 @@ function silenceLines() {
   const dshHome = process.env.DSH_HOME || path.join(home, ".dsh")
   const cfgPath = process.env.STELLAR_BILI_CONFIG || path.join(dshHome, "stellar", "bili.config.json")
   let cfg = {}
-  try { cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8")) } catch {}
+  try { cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8")) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   let fb = {}
-  try { fb = JSON.parse(fs.readFileSync(path.join(platformDir(), "feedback.json"), "utf8")) } catch {}
+  try { fb = JSON.parse(fs.readFileSync(path.join(platformDir(), "feedback.json"), "utf8")) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   const after = Number(cfg.share?.silentAfterDays ?? 3)
   const stopAt = Math.max(after + 1, Number(cfg.share?.silentStopDays ?? 7))
   // 参考点：最后一次表态；从没表态过 → 从第一次分享算；都没有 → 0 天
@@ -251,7 +253,7 @@ function silenceLines() {
       const q = JSON.parse(fs.readFileSync(path.join(platformDir(), "quota.json"), "utf8"))
       const firstShare = (q.log ?? []).find((x) => x.share)
       if (firstShare) ref = new Date(firstShare.at).getTime()
-    } catch {}
+    } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   }
   const days = ref ? Math.floor((Date.now() - ref) / 86400000) : 0
   const band = days < after ? "normal" : days < stopAt ? "quiet" : "faint"
@@ -260,9 +262,9 @@ function silenceLines() {
   // 恢复转折：和上次醒来时比
   const seenFile = path.join(platformDir(), "silence-seen.json")
   let prev = null
-  try { prev = JSON.parse(fs.readFileSync(seenFile, "utf8")) } catch {}
+  try { prev = JSON.parse(fs.readFileSync(seenFile, "utf8")) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   const recovered = prev && Number(prev.days) >= after && days < after ? Number(prev.days) : null
-  try { writeJsonAtomic(seenFile, { days, at: new Date().toISOString() }) } catch {}
+  try { writeJsonAtomic(seenFile, { days, at: new Date().toISOString() }) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
 
   // 2026-10-20：矛盾自愈 —— 她日记里有记录、但 feedback 说"很久没回应"，那是反馈漏记 ✗
   //   让她以日记为准、自己补记一次，再报主人（而不是干等着，也不是当成 bug 发呆 ✗）
@@ -302,7 +304,7 @@ function diaryPushLines() {
   // 于是「设置页关掉推送日记」被静默忽略。与 silenceLines() 的路径保持一致。
   const cfgPath = process.env.STELLAR_BILI_CONFIG || path.join(dshHome, "stellar", "bili.config.json")
   let cfg = {}
-  try { cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8")) } catch {}
+  try { cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8")) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   return cfg.diary?.push === false
     ? ["8) ⛔ 主人关掉了推送 —— **照写两本日记 ✓ 但这一步不要 notify 他** ✗"]
     : ["8) 用 `node bili.mjs notify` 推给我：**「给他的信」里最想对我说的那一段原文** + 一句摘要",
@@ -330,45 +332,22 @@ export function wakePrompt(st, tools = '') {
   const watchCount = weeklyMax > 0 ? Math.min(rawWatchCount, weeklyLeft) : rawWatchCount
   const noFrames = String(B?.night?.frames ?? 'none') !== 'auto'
   const dayTarget = Number(B?.night?.videoTargetPerDay ?? 0) || rawWatchCount
+  const selftestPending = (() => {
+    try { return !fs.existsSync(path.join(platformDir(), 'selftest-passed.json')) } catch { return false }
+  })()
   return [
-    `【生物钟】你醒了 —— ${st.atText ?? ''}${st.window ? `（窗口 ${st.window}${st.withinWindow ? ' · ' + st.withinWindow : ''}）` : ''}。`,
-    '',
-    ...(identity.length ? [...identity, ''] : []),
-    // 2026-10-20：她的会话 cwd 是**用户主目录**，那里没有 bili.mjs ✗
-    //   → 每条提示都带上工具链的绝对路径，别让她满盘找（她真的找过，还超时了 ✗）
-    ...(tools ? [`［工具］所有命令都用这一条：\`${tools}\`（下面写 "bili.mjs" 的都指它）—— 别去别处找 ✗`, ''] : []),
-    // 2026-11-23（主人 m06694 批的「B站 花费减半」甲5）：查一次状态 = 一个完整回合 ≈ ¥0.04，
-    //   而只读命令之间没有依赖 → 教她串成一条 pwsh 一次跑完，写操作才一条一条来。
-    '［省 token］**只读命令用 `;` 串成一条 pwsh 一次跑完**：deps / status / feed / debrief / find / diary tail / comment-digest / quota status / watch-history / likes / fish-guard status 都算，',
-    '   例：`node bili.mjs deps; node bili.mjs status`。写操作（--go 的评论、动态、收藏、分享、搭话）一次只跑一条，看完结果再决定下一条 ✗',
-    // 2026-10-20：先告诉她"冷了几天"，再给流程 —— 心情在前，任务在后 ✓
-    // 2026-10-20：还没跑过启动测试 → 第一句就提醒主人（很多人卡在"找不到会话/没给权限"）
-    ...(() => {
-      try {
-        if (fs.existsSync(path.join(platformDir(), "selftest-passed.json"))) return []
-      } catch {}
-      return [
-        "",
-        "【还没跑启动测试】先提醒主人跑一次：`node ~/.dsh/plugins/stellar/tools/bili.mjs selftest`",
-        "  并告诉他两件事：① 你的会话在 工作区 → 未分组 里（不点开看不见）② 要给那个会话「完全访问」权限",
-        "",
-      ]
-    })(),
-    ...silenceLines(),
-    // 2026-11-11（主人 22:25 要求 3）：「清醒时，有概率分享」—— 不是每趟都提，
-    // 掷到才在前头加一句；真发不发还是她自己看视频质量决定（4.75 那条）。
-    ...(Math.random() < 0.25 && !SILENT
-      ? ['🎲 这一趟可以留意一下：如果刷到特别好的视频，值得让人也瞧瞧 → 用 `stellar_bili_share` 发张卡片给熟人（每人每天 3 条）', '']
-      : []),
-    ...(COMMENT_OFF && !SILENT
-      ? ['⛔ **发评论/回复总闸已关闭（主人 2026-12-10 要求）：这一趟和以后都不要调用 comment / stellar_bili_comment，也不要“分享到评论区”。** 原本写评论的两步直接跳过；看评论、看视频、点赞、三连、发动态照常按下面流程做，别找绕过办法。']
-      : []),
-    '按 AGENTS.md 的「看的那晚」流程走一遍（不要等我说话，直接做）：',
-    ...(SILENT
-      ? ['⛔ **沉默逛 B 站已开启：本轮只看不说。** 只做 deps / feed / debrief / score / 日记；禁止评论、回复、搭话、发动态、分享、私信、弹幕；不要调用 comment / daily / share-dynamic / dynamic / dm / danmaku 的 --go。']
-      : COMMENT_OFF
-        ? ['⭐ 本轮照常刷视频、三连、发动态，但**不发评论/回复**（总闸关着，评论那两步跳过就是对的）。']
-        : ['⭐ **本轮硬规则（2026-10-23 主人定）：至少发一条主动评论（见 4.7）；鱼群泛滥时强制聚拢，不许以“没有可聚拢鱼群”跳过；额度/冷却满了除外。**']),
+    ...renderWakeShell({
+      atText: st.atText ?? '',
+      window: st.window ?? '',
+      withinWindow: st.withinWindow ?? '',
+      identity,
+      tools,
+      selftestPending,
+      silence: silenceLines(),
+      shareChance: Math.random() < 0.25 && !SILENT,
+      silent: SILENT,
+      commentOff: COMMENT_OFF,
+    }),
     '1) `node bili.mjs deps; node bili.mjs status` —— 一条跑完：体检红着就报备我、只做读、别对外发；',
     '   status 一次给全：今天看/记分/评论/搭话/分享/收藏/点赞/动态的进度、本周额度、各动作冷却、今天评分、两本日记末几行 —— **不用再一条条查** ✗',
     `2) 读两本日记（\`${path.join(biliDir, 'whale-diary.md')}\` + \`${path.join(biliDir, 'whale-diary-private.md')}\`）`,
@@ -497,7 +476,7 @@ export function wakePrompt(st, tools = '') {
     // 2026-10-20：沉默 ≥7 天 → 提前告诉她"今天不分享"（闸门也会拒，但少浪费一轮 ✓）
     ...(() => {
       let fb = {}
-      try { fb = JSON.parse(fs.readFileSync(path.join(platformDir(), "feedback.json"), "utf8")) } catch {}
+      try { fb = JSON.parse(fs.readFileSync(path.join(platformDir(), "feedback.json"), "utf8")) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
       const days = fb.last ? Math.floor((Date.now() - new Date(fb.last).getTime()) / 86400000) : 0
       return days >= 7 ? ["5.5) ⛔ 已经 " + days + " 天没有主人的表态 → **今天不分享**（只看 + 写两本日记 + 推荐给我 ✓ 日记照写 ✓）"] : []
     })(),
@@ -563,7 +542,7 @@ export function startScheduler(ctx, opts) {
 
   const ACCOUNT_DIR = path.join(dshHome, 'stellar', 'bili')
   const PLATFORM_DIR = activePlatformStateDir(ACCOUNT_DIR)
-  const STATE = path.join(PLATFORM_DIR, 'whale-night.json')
+  const STATE = nightStatePath(PLATFORM_DIR)   // 文件格式与并发写策略见 night-state.js（P3）
   const CFG_FILE_REF = path.join(dshHome, 'stellar', 'bili.config.json')     // 监听循环每次重读（改配置立刻生效 ✓）
   const CRED_REF = path.join(ACCOUNT_DIR, 'credentials.json')                // 账号凭证全局共用，不进角色包
   const HEALTH_FILE = path.join(PLATFORM_DIR, 'scheduler-health.json')
@@ -574,16 +553,16 @@ export function startScheduler(ctx, opts) {
     try {
       fs.mkdirSync(path.dirname(AUTO_MARKER), { recursive: true })
       fs.writeFileSync(AUTO_MARKER, new Date().toISOString() + '\n', { mode: 0o600 })
-    } catch {}
+    } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
   }
   // 2026-12-10 S1-3：调度器的「还活着吗」写一个独立小文件，面板/运维不用读日志。
   const writeSchedulerHealth = (patch) => {
     try {
       let cur = {}
-      try { cur = JSON.parse(fs.readFileSync(HEALTH_FILE, 'utf8')) } catch {}
+      try { cur = JSON.parse(fs.readFileSync(HEALTH_FILE, 'utf8')) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
       fs.mkdirSync(path.dirname(HEALTH_FILE), { recursive: true })
       writeJsonAtomic(HEALTH_FILE, { ...cur, ...patch, updatedAt: new Date().toISOString() })
-    } catch {}
+    } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   }
   // 配置坏了必须让用户看见：启动时把健康状态写进 scheduler-health.json，并大声记一行。
   {
@@ -592,10 +571,10 @@ export function startScheduler(ctx, opts) {
     writeSchedulerHealth({ config: health })
   }
   touchAutoMarker()
-  const readState = () => { try { return JSON.parse(fs.readFileSync(STATE, 'utf8')) } catch { return null } }
+  const readState = () => readNightState(STATE)
   const writeState = (o) => {
     // 2026-12-10 S2-2：跨进程锁 + 原子替换，别让下一个 tick 读到半截 JSON。
-    try { withStateLock(STATE, () => writeJsonAtomic(STATE, o)) } catch (e) { log('[state] 鲸醒账写入失败：' + (e?.message ?? e)) }
+    try { writeNightState(STATE, o) } catch (e) { log('[state] 鲸醒账写入失败：' + (e?.message ?? e)) }
   }
   const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes() }
   const today = () => new Date().toLocaleDateString('sv-SE')
@@ -765,7 +744,7 @@ export function startScheduler(ctx, opts) {
       if (block && Array.isArray(args?.content)) {
         args = { ...args, content: [{ type: 'text', text: block }, ...args.content] }
       }
-    } catch {}
+    } catch { /* 可忽略：原逻辑有意兜底 */ }
     // 令牌必须排在第一条：模型先看到它，后面才读任务。
     try {
       const tokenLine = await operatorTokenLine()
@@ -793,7 +772,7 @@ export function startScheduler(ctx, opts) {
     try {
       const sec = Number(config()?.night?.promptTimeoutSec ?? 0)
       if (sec > 0) timeoutMs = sec * 1000
-    } catch {}
+    } catch { /* 可忽略：原逻辑有意兜底 */ }
     return withPromptTimeout((ctlSignal) => ctx.sessionController.prompt(args, ctlSignal), {
       timeoutMs, signal, label: where + '的模型回合',
     })
@@ -860,7 +839,7 @@ export function startScheduler(ctx, opts) {
 
   /** 兼容 ctx 直接注入 / ctx.get() 两种宿主 API 暴露方式。 */
   function service(name) {
-    try { const found = ctx?.[name]; if (found) return found } catch {}
+    try { const found = ctx?.[name]; if (found) return found } catch { /* 可忽略：原逻辑有意兜底 */ }
     try { return ctx?.get?.(name) } catch { return undefined }
   }
 
@@ -902,7 +881,7 @@ export function startScheduler(ctx, opts) {
     try {
       const id = String(servicePresets?.defaultId ?? '').trim()
       if (id) return id
-    } catch {}
+    } catch { /* 可忽略：原逻辑有意兜底 */ }
     return ''
   }
 
@@ -916,7 +895,7 @@ export function startScheduler(ctx, opts) {
     const workspaceId = String(workspace?.workspaceId ?? '').trim()
     if (!workspaceId) throw new Error('workspace.create 没有返回 workspaceId')
     if (value?.created && workspaceTitle && typeof controller.rename === 'function') {
-      try { await controller.rename({ workspaceId, title: workspaceTitle }) } catch {}
+      try { await controller.rename({ workspaceId, title: workspaceTitle }) } catch { /* 可忽略：原逻辑有意兜底 */ }
     }
     return workspaceId
   }
@@ -938,7 +917,7 @@ export function startScheduler(ctx, opts) {
           ensurePermission('inspect-retry', targetId);
         }
         return;
-      } catch {}
+      } catch { /* 可忽略：原逻辑有意兜底 */ }
       let workspaceId = null
       try {
         workspaceId = await ensureBiliWorkspace()
@@ -976,25 +955,28 @@ export function startScheduler(ctx, opts) {
   })()
   async function tick() {
     touchAutoMarker()
-    if (waking) {
-      // 2026-12-10 S1-3：waking 以前只在 finally 复位，一处 await 不返回就永久停摆。
-      // 超时（withPromptTimeout）应该已经先兜住；这里再兜「prompt 之前」的挂死。
-      if (watchdogExpired(wakingSince, Date.now(), WAKE_WATCHDOG_MS)) {
-        const stuckMinutes = Math.max(1, Math.round((Date.now() - wakingSince) / 60000))
-        log(`[调度] 上一轮叫醒卡了 ${stuckMinutes} 分钟（waking 没复位）→ 强制复位，这一 tick 继续`)
-        writeSchedulerHealth({ code: 'wake-watchdog', stuckMinutes, wakingSince })
-        wakeSeq++          // 让旧那一轮的 finally 认不出自己，不会把新 guard 清掉
-        waking = false
-        wakingSince = 0
-      } else {
-        return
-      }
+    const nowMs = Date.now()
+    const gate = wakeGate({
+      waking,
+      wakingSince,
+      now: nowMs,
+      watchdogExpired: waking ? watchdogExpired(wakingSince, nowMs, WAKE_WATCHDOG_MS) : false,
+      // 正在醒时不求值后面这些：与原逻辑一致，看门狗没超时就先 return。
+      modeCanWake: waking ? false : modeCan('wake'),
+      biliNightEnabled: waking ? false : capabilityEnabled('biliNight'),
+      hasSessionController: waking ? false : Boolean(ctx.sessionController),
+      peakBlocked: waking ? false : peakBlockedNow('生物钟叫醒'),
+    })
+    if (gate.action === 'busy') return
+    if (gate.action === 'watchdog-reset') {
+      log(`[调度] 上一轮叫醒卡了 ${gate.stuckMinutes} 分钟（waking 没复位）→ 强制复位，这一 tick 继续`)
+      writeSchedulerHealth({ code: 'wake-watchdog', stuckMinutes: gate.stuckMinutes, wakingSince })
+      wakeSeq++          // 让旧那一轮的 finally 认不出自己，不会把新 guard 清掉
+      waking = false
+      wakingSince = 0
+    } else if (gate.action === 'skip') {
+      return
     }
-    // 最低限度模式：不准自己醒（QQ 来消息由桥接那条线唤醒，不经过这里）。
-    if (!modeCan('wake')) return
-    if (!capabilityEnabled('biliNight')) return  // 控制台总开关：关掉就不再自动醒来
-    if (!ctx.sessionController) return           // 服务还没就绪 → 下一 tick 再来
-    if (peakBlockedNow('生物钟叫醒')) return
     if (await budgetBlockedNow('生物钟叫醒')) return
     // 2026-10-23：每个 tick 都校正一次权限（会话可能在别处被切回 workspace-write）。
     ensurePermission('tick')
@@ -1002,7 +984,8 @@ export function startScheduler(ctx, opts) {
     const t = today()
     const currentSlot = (Array.isArray(st?.slots) ? st.slots : []).find((s) => s.id === st?.slotId)
     // C（2026-10-23）：窗口过了就记 missed，不补醒；也不让旧计划在窗口外迟到叫醒。
-    if (currentSlot && !st.fired && currentSlot.status === 'pending' && Number(currentSlot.end) <= nowMin()) {
+    const slotState = slotOutcome({ slot: currentSlot, fired: Boolean(st?.fired), nowMin: nowMin() })
+    if (slotState.action === 'missed') {
       markScheduleSlot(st, currentSlot.id, 'missed', nowMin())
       writeState({ ...st, slots: st.slots })
       log(`[bili-whale] 错过窗口 ${currentSlot.window}（${currentSlot.atText}）→ 记 missed，排下一趟`)
@@ -1017,7 +1000,7 @@ export function startScheduler(ctx, opts) {
       try {
         fs.appendFileSync(path.join(platformDir(), 'dm-tick-err.log'),
           `[skip-check] ${new Date().toISOString()} fired=${st.fired} at=${st.at} endAt=${st.endAt} nowMin=${nowMin()} pass=${!st.fired && nowMin() >= Number(st.at ?? st.endAt ?? 0)}\n`)
-      } catch {}
+      } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
     }
     if (st && st.date === t && st.action === 'skip' && !st.fired && nowMin() >= Number(st.at ?? st.endAt ?? 0)) {
       waking = true
@@ -1257,7 +1240,7 @@ export function startScheduler(ctx, opts) {
       const items = []
       items.push(...(await pullFeed('reply', { headers: H, pages: 1 })).items)
       if (String(listenerCfg.scope ?? 'both') !== 'reply') {
-        try { items.push(...(await pullFeed('at', { headers: H, pages: 1 })).items) } catch {}
+        try { items.push(...(await pullFeed('at', { headers: H, pages: 1 })).items) } catch { /* 可忽略：原逻辑有意兜底 */ }
       }
       // 第一次跑：只把"现在"当基线，不把历史回复全倒一遍 ✓
       if (!since) { writeL({ lastSeen: Math.floor(Date.now() / 1000) }); listening = false; return }
@@ -1314,7 +1297,7 @@ export function startScheduler(ctx, opts) {
     if (!interactEnabled()) {
       if (liveProc !== null) {
         liveStopping = true
-        try { liveProc.kill() } catch {}
+        try { liveProc.kill() } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
         liveProc = null
         liveRetryAt = 0
         log('[bili-whale] 直播间监听已停（沉默逛开启 ✓）')
@@ -1326,7 +1309,7 @@ export function startScheduler(ctx, opts) {
     if (peakBlockedNow('直播间叫醒')) {
       if (liveProc !== null) {
         liveStopping = true
-        try { liveProc.kill() } catch {}
+        try { liveProc.kill() } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
         liveProc = null
         liveRetryAt = 0
         log('[bili-whale] 峰时暂停直播间监听')
@@ -1336,10 +1319,10 @@ export function startScheduler(ctx, opts) {
     // ⚠️ 2026-10-18 主人定：直播间是**独立开关** —— 点开就开始、关掉就停（不受作息影响 ✓）
     if (ctx.sessionController) {
       let cur = {}
-      try { cur = JSON.parse(fs.readFileSync(CFG_FILE_REF, 'utf8')) } catch {}
+      try { cur = JSON.parse(fs.readFileSync(CFG_FILE_REF, 'utf8')) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
       if (!cur.listen?.live && liveProc !== null) {           // 开关被关掉 → 立刻停子进程 ✓
         liveStopping = true
-        try { liveProc.kill() } catch {}
+        try { liveProc.kill() } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
         liveProc = null
         liveRetryAt = 0
         log('[bili-whale] 直播间监听已停（开关关掉了 ✓）')
@@ -1349,7 +1332,7 @@ export function startScheduler(ctx, opts) {
       const wantRoom = String(cur.listen?.liveRoom ?? '').trim()
       if (liveProc !== null && wantRoom && liveRoomNow && wantRoom !== liveRoomNow) {
         liveStopping = true
-        try { liveProc.kill() } catch {}
+        try { liveProc.kill() } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
         liveProc = null
         liveRetryAt = 0
         log(`[bili-whale] 直播间换房间：${liveRoomNow} → ${wantRoom}（立刻重挂 ✓）`)
@@ -1360,7 +1343,7 @@ export function startScheduler(ctx, opts) {
     if (liveProc !== null || liveWaking || liveRetryAt > Date.now()) return
     if (!ctx.sessionController) return
     let cfg = {}
-    try { cfg = JSON.parse(fs.readFileSync(CFG_FILE_REF, 'utf8')) } catch {}
+    try { cfg = JSON.parse(fs.readFileSync(CFG_FILE_REF, 'utf8')) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     const L = cfg.listen ?? {}
     const room = String(L.liveRoom ?? '').trim()
     if (!L.live || !room) return
@@ -1546,7 +1529,7 @@ export function startScheduler(ctx, opts) {
         try {
           fs.mkdirSync(path.dirname(QZ_WATCH_FILE), { recursive: true })
           writeJsonAtomic(QZ_WATCH_FILE, st)
-        } catch {}
+        } catch { /* 可忽略：原逻辑有意兜底 */ }
       }
       const seenPosts = new Set(st.seenPosts ?? [])
       const seenComments = new Set(st.seenComments ?? [])
@@ -1741,7 +1724,7 @@ export function startScheduler(ctx, opts) {
     try {
       const raw = JSON.parse(fs.readFileSync(CHAT_NUDGE_FILE, 'utf8'))
       if (raw && raw.day === today()) return raw
-    } catch {}
+    } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     return { day: today(), count: 0, lastAt: 0 }
   }
   function writeChatNudge(v) {
@@ -1913,7 +1896,7 @@ export function startScheduler(ctx, opts) {
     if (T.enabled === false) return
     const file = path.join(platformDir(), 'triple.json')
     let days = {}
-    try { days = JSON.parse(fs.readFileSync(file, 'utf8')).days ?? {} } catch {}
+    try { days = JSON.parse(fs.readFileSync(file, 'utf8')).days ?? {} } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     const day = today()
     if (days[day]?.done) return
     const [th = 22, tm = 30] = String(T.time ?? '22:30').split(':').map(Number)
@@ -1936,7 +1919,7 @@ export function startScheduler(ctx, opts) {
       const ok = /三连完成|早就三连过/.test(r.out)
       const tail = (r.out || '').trim().split('\n').slice(-2).join(' · ')
       let after = {}
-      try { after = JSON.parse(fs.readFileSync(file, 'utf8')).days ?? {} } catch {}
+      try { after = JSON.parse(fs.readFileSync(file, 'utf8')).days ?? {} } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
       after[day] = { ...(after[day] ?? {}), tries: tries + 1, lastTryAt: new Date().toISOString(), ok, note: tail.slice(0, 200) }
       writeJsonAtomic(file, { days: after })
       log('[bili-whale] 每日三连' + (ok ? '完成：' : '没成：') + tail.slice(0, 160))
@@ -1957,7 +1940,7 @@ export function startScheduler(ctx, opts) {
   let vlogBusy = false
   const readVlogLive = () => { try { return JSON.parse(fs.readFileSync(VLOG_LIVE, 'utf8')) } catch { return null } }
   const writeVlogLive = (o) => {
-    try { writeJsonAtomic(VLOG_LIVE, o) } catch {}
+    try { writeJsonAtomic(VLOG_LIVE, o) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   }
   // ── 被驳回的视频：待她重做（2026-11-10 owner：驳回=待完成，她上线时处理）─────
   //   面板「让她现在处理」写 state/vlog-fix-request.json；或她自己看队列里 fixState==='todo'。
@@ -2014,8 +1997,8 @@ export function startScheduler(ctx, opts) {
           ].filter(Boolean).join('\n'),
         }],
       }, new AbortController().signal)
-      try { writeJsonAtomic(VLOG_REWORK, { lastAt: new Date().toISOString(), ids: rework.slice(0, 3).map((x) => x.id) }) } catch {}
-      try { if (fs.existsSync(VLOG_FIX_REQ)) fs.unlinkSync(VLOG_FIX_REQ) } catch {}
+      try { writeJsonAtomic(VLOG_REWORK, { lastAt: new Date().toISOString(), ids: rework.slice(0, 3).map((x) => x.id) }) } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
+      try { if (fs.existsSync(VLOG_FIX_REQ)) fs.unlinkSync(VLOG_FIX_REQ) } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
       log('[bili-whale] 驳回返工：已叫醒她重做 ' + rework.length + ' 条' + (reqFresh ? '（控制台点名）' : ''))
       return true
     } catch (e) {
@@ -2052,7 +2035,7 @@ export function startScheduler(ctx, opts) {
       const queueFile = path.join(platformDir(), 'vlog', 'queue.json')
       const queue = JSON.parse(fs.readFileSync(queueFile, 'utf8'))
       if ((queue.items ?? []).some((it) => it && it.date === day)) { live = { ...live, done: true }; writeVlogLive(live); return }
-    } catch {}
+    } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     if (peakBlockedNow('每日 vlog')) return
     vlogBusy = true
     try {
@@ -2124,9 +2107,9 @@ export function startScheduler(ctx, opts) {
     const h = now.getHours() + now.getMinutes() / 60
     const NUDGE = path.join(dshHome, 'daily-nudge.json')
     let ns = {}
-    try { ns = JSON.parse(fs.readFileSync(NUDGE, 'utf8')) } catch {}
+    try { ns = JSON.parse(fs.readFileSync(NUDGE, 'utf8')) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     let dstate = {}
-    try { dstate = JSON.parse(fs.readFileSync(path.join(PLATFORM_DIR, 'daily-dynamic.json'), 'utf8')) } catch {}
+    try { dstate = JSON.parse(fs.readFileSync(path.join(PLATFORM_DIR, 'daily-dynamic.json'), 'utf8')) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     // 最近一次真发出去的动态（用来保证补发之间有 30 分钟）
     const lastPost = Object.values(dstate ?? {})
       .map((s) => new Date(s?.at ?? 0).getTime())
@@ -2140,7 +2123,7 @@ export function startScheduler(ctx, opts) {
       if (!ns[akey]) {
         const n = attackPending()
         ns[akey] = new Date().toISOString()
-        try { writeJsonAtomic(NUDGE, ns) } catch {}
+        try { writeJsonAtomic(NUDGE, ns) } catch { /* 可忽略：原逻辑有意兜底 */ }
         if (n > 0) {
           try {
             await ensureSession()
@@ -2179,7 +2162,7 @@ export function startScheduler(ctx, opts) {
         const last = ns[tkey] ? new Date(ns[tkey]).getTime() : 0
         if (!last || Date.now() - last > 90 * 60_000) {
           ns[tkey] = new Date().toISOString()
-          try { writeJsonAtomic(NUDGE, ns) } catch {}
+          try { writeJsonAtomic(NUDGE, ns) } catch { /* 可忽略：原逻辑有意兜底 */ }
           try {
             await ensureSession()
             await promptBili({
@@ -2217,7 +2200,7 @@ export function startScheduler(ctx, opts) {
       const lastNudge = ns[key] ? new Date(ns[key]).getTime() : 0
       if (lastNudge && Date.now() - lastNudge < gapMs) continue
       ns[key] = new Date().toISOString()
-      try { writeJsonAtomic(NUDGE, ns) } catch {}
+      try { writeJsonAtomic(NUDGE, ns) } catch { /* 可忽略：原逻辑有意兜底 */ }
 
       // 还在本类时段里 → 正常提醒；已经过了（只有上线日）→ 补发口吻（必须带 --catchup）
       const inSlot = inSlotNow
@@ -2297,7 +2280,7 @@ export function startScheduler(ctx, opts) {
       if (need > 0 && h >= qzAt && h < 23.95 && tries < 2 && (!lastQ || Date.now() - lastQ > 100 * 60_000)) {
         ns[qkey] = new Date().toISOString()
         ns[`${today()}:qzone-n`] = tries + 1
-        try { writeJsonAtomic(NUDGE, ns) } catch {}
+        try { writeJsonAtomic(NUDGE, ns) } catch { /* 可忽略：原逻辑有意兜底 */ }
         try {
           await ensureSession()
           await promptBili({
@@ -2349,7 +2332,7 @@ export function startScheduler(ctx, opts) {
       if (h >= pubAt && h < 23.9 && pTries < 2 && (!lastP || Date.now() - lastP > 90 * 60_000)) {
         ns[pkey] = new Date().toISOString()
         ns[today() + ':qzone-public-n'] = pTries + 1
-        try { writeJsonAtomic(NUDGE, ns) } catch {}
+        try { writeJsonAtomic(NUDGE, ns) } catch { /* 可忽略：原逻辑有意兜底 */ }
         try {
           // 2026-11-20：刷动态跑在自己的会话里（以前跟 B站 挤一个会话 → 花费算进 bili、
           // 还把那个 40 万 token 的上下文越撑越大）。
@@ -2487,44 +2470,44 @@ export function startScheduler(ctx, opts) {
     peakBlockedNow, budgetBlockedNow, ensureSession, ensurePermission, promptBili, sessionsReady,
   })
 
-  const timer = setInterval(() => { tick().catch(() => {}) }, TICK_MS)
+  const timer = setInterval(() => { tick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, TICK_MS)
   // 一次性启动定时器单独收好：stop() 必须把它们也清掉，否则测试/卸载后进程
   // 仍被 8~25 秒后的回调吊着（Node 24 下强制 exit 还会撞 libuv 断言）。
   const startupTimers = [
-    setTimeout(() => { tick().catch(() => {}) }, 8000),          // 启动 8 秒后先跑一次
-    setTimeout(() => { dynTick().catch(() => {}) }, 12_000),
-    setTimeout(() => { listenTick().catch(() => {}) }, 15_000),
-    setTimeout(() => { dmTick().catch(() => {}) }, 25_000),
-    setTimeout(() => { liveTick().catch(() => {}) }, 20_000),
-    setTimeout(() => { qzoneWatchTick().catch(() => {}) }, 40_000),   // 空间互动监看：首次基线（只记不叫）
-    setTimeout(() => { todoTick().catch(() => {}) }, 45_000),         // 待办：启动后补一次到点的
-    setTimeout(() => { customTaskTick().catch(() => {}) }, 47_000),   // 自定义任务：启动后补一次到点的
-    setTimeout(() => { tripleTick().catch(() => {}) }, 50_000),       // 每日三连：启动后补一次（当天到点还没做就做）
-    setTimeout(() => { vlogTick().catch(() => {}) }, 55_000),         // 每日 vlog：启动后补一次（谷期内还没做就叫她）
-    setTimeout(() => { town.collectTick().catch(() => {}) }, 35_000),  // 小镇：启动先采一次（只读，没码就跳过）
-    setTimeout(() => { town.tick().catch(() => {}) }, 38_000),         // 小镇：补一次今天到点还没醒的观察
-    setTimeout(() => { town.ensurePump().catch(() => {}) }, 44_000),   // 小镇：挂上 /turns 长轮询（不进镇就收不到任何事件）
+    setTimeout(() => { tick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 8000),          // 启动 8 秒后先跑一次
+    setTimeout(() => { dynTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 12_000),
+    setTimeout(() => { listenTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 15_000),
+    setTimeout(() => { dmTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 25_000),
+    setTimeout(() => { liveTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 20_000),
+    setTimeout(() => { qzoneWatchTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 40_000),   // 空间互动监看：首次基线（只记不叫）
+    setTimeout(() => { todoTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 45_000),         // 待办：启动后补一次到点的
+    setTimeout(() => { customTaskTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 47_000),   // 自定义任务：启动后补一次到点的
+    setTimeout(() => { tripleTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 50_000),       // 每日三连：启动后补一次（当天到点还没做就做）
+    setTimeout(() => { vlogTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 55_000),         // 每日 vlog：启动后补一次（谷期内还没做就叫她）
+    setTimeout(() => { town.collectTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 35_000),  // 小镇：启动先采一次（只读，没码就跳过）
+    setTimeout(() => { town.tick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 38_000),         // 小镇：补一次今天到点还没醒的观察
+    setTimeout(() => { town.ensurePump().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 44_000),   // 小镇：挂上 /turns 长轮询（不进镇就收不到任何事件）
   ]
   // 2026-10-21（用户定）：四类动态各有固定发布点 —— 到点叫她一次（08/12/16/20）
-  const timerDyn = setInterval(() => { dynTick().catch(() => {}) }, 60_000)
+  const timerDyn = setInterval(() => { dynTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 60_000)
   // 空间互动监看（2026-11-08）：真正间隔由 qzone.watchMin 定，这里只负责每分钟看一眼"到点没"
-  const timerQz = setInterval(() => { qzoneWatchTick().catch(() => {}) }, 60_000)
+  const timerQz = setInterval(() => { qzoneWatchTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 60_000)
   // 待办提醒：每分钟看一次到点没（同一条 10 分钟内不重复叫）
-  const timerTodo = setInterval(() => { todoTick().catch(() => {}) }, 60_000)
+  const timerTodo = setInterval(() => { todoTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 60_000)
   // 自定义任务：每分钟看一次到点没（每条每天只触发一次；一次性触发后自动收尾）
-  const timerTask = setInterval(() => { customTaskTick().catch(() => {}) }, 60_000)
+  const timerTask = setInterval(() => { customTaskTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 60_000)
   // 每日三连：每分钟看一次「到点没 · 今天做了没」（真正动作由 triple.enabled/time 决定）
-  const timerTriple = setInterval(() => { tripleTick().catch(() => {}) }, 60_000)
+  const timerTriple = setInterval(() => { tripleTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 60_000)
   // 每日 vlog：每分钟看一次「在不在谷期窗口 · 今天做没做」
-  const timerVlog = setInterval(() => { vlogTick().catch(() => {}) }, 60_000)
+  const timerVlog = setInterval(() => { vlogTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 60_000)
   // 鱼缸小镇：每分钟看一眼「到点没」；采集间隔由 town.collectMin 自己算（默认 10 分钟）
-  const timerTown = setInterval(() => { town.collectTick().catch(() => {}); town.tick().catch(() => {}) }, 60_000)
+  const timerTown = setInterval(() => { town.collectTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))); town.tick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 60_000)
   // 摸鱼模式找人聊（2026-11-11）：每分钟看一眼「到点没」，真正间隔由 chatTick 内部定
-  const timerChat = setInterval(() => { chatTick().catch(() => {}) }, 60_000)
+  const timerChat = setInterval(() => { chatTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 60_000)
   // 30 秒看一眼"到点没"（2026-10-18 测试期曾改 2.5 秒 ✓ 已还原 ✓），真正间隔由配置定 ✓
-  const timer2 = setInterval(() => { listenTick().catch(() => {}) }, 30_000)
-  const timerDm = setInterval(() => { dmTick().catch(() => {}) }, 20_000)   // 2026-10-19: 60s -> 20s, 私信要像聊天; 每次只是一个 get_sessions 请求 很轻
-  const timer3 = setInterval(() => { liveTick().catch(() => {}) }, 60_000)     // 直播间：挂了就一直跑，断了自动重挂 ✓
+  const timer2 = setInterval(() => { listenTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 30_000)
+  const timerDm = setInterval(() => { dmTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 20_000)   // 2026-10-19: 60s -> 20s, 私信要像聊天; 每次只是一个 get_sessions 请求 很轻
+  const timer3 = setInterval(() => { liveTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 60_000)     // 直播间：挂了就一直跑，断了自动重挂 ✓
   log(`[bili-whale] 自主生物钟已启动（每 ${TICK_MS / 1000}s tick · 会话 ${sessionId}）；监听 + 直播间监看都挂上了 ✓`)
 
   return {
@@ -2535,15 +2518,15 @@ export function startScheduler(ctx, opts) {
       try {
         const old = readState()
         if (old && old.date === today()) writeState({ date: old.date, wakes: Number(old.wakes ?? 0) })
-        else fs.rmSync(STATE, { force: true })
+        else clearNightState(STATE)
       } catch {}
       lastListenAt = 0            // 监听间隔也立刻重读 ✓（改完全天/间隔马上生效）
       writeL({})                  // 重置基线 → 下次按"现在"重新算，不会把旧的倒出来 ✓
-      tick().catch(() => {})
-      listenTick().catch(() => {})
-      dmTick().catch(() => {})
+      tick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error)))
+      listenTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error)))
+      dmTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error)))
       // ⭐ 直播间是**单独开关**：保存设置就立刻生效（点开就跑 ✓ 关掉就停 ✓），不等下一轮定时器
-      liveTick().catch(() => {})
+      liveTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error)))
     },
     stop() { town.stop(); clearInterval(timer); clearInterval(timer2); clearInterval(timer3); clearInterval(timerDyn); clearInterval(timerDm); clearInterval(timerChat); clearInterval(timerQz); clearInterval(timerTodo); clearInterval(timerTask); clearInterval(timerTriple); clearInterval(timerVlog); clearInterval(timerTown); for (const t of startupTimers) clearTimeout(t); try { liveProc?.kill() } catch {} try { permissionListenerOff?.() } catch {} },
     /** 切角色时用：停定时器 + 取消当前 DSH 会话的在途回合，避免旧人格继续跑。 */

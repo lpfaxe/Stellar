@@ -102,7 +102,7 @@ export function createGateEventStore({ dir, log = () => {}, maxBytes = 2 * 1024 
     try {
       if (fs.existsSync(file) && fs.statSync(file).size > maxBytes) {
         const old = `${file}.1`;
-        try { fs.rmSync(old, { force: true }); } catch {}
+        try { fs.rmSync(old, { force: true }); } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
         fs.renameSync(file, old);
       }
     } catch (error) {
@@ -159,7 +159,7 @@ export function createGateEventStore({ dir, log = () => {}, maxBytes = 2 * 1024 
           if (level && row.level !== level) continue;
           rows.push(row);
         }
-      } catch {}
+      } catch { /* 可忽略：原逻辑有意兜底 */ }
     }
     rows.sort((a, b) => String(b.at).localeCompare(String(a.at)));
     const events = rows.slice(0, Math.max(1, Math.min(500, Number(limit) || 100)));

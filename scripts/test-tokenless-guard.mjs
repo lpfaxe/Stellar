@@ -7,14 +7,16 @@
 //      确认「三个端点都接了兜底」「MCP 不再把 token 当必填」「没有令牌时不发那个头」。
 //      这类断言盯的是接线方式，不是文案；改了接线就要一起改这里（PITFALLS #292 的教训）。
 import fs from 'node:fs'
+import { readBridgeSource } from './bridge-source.mjs';
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const mod = await import(pathToFileURL(path.join(root, 'src', 'tokenless-guard.js')).href)
-const bridgeSrc = fs.readFileSync(path.join(root, 'src', 'bridge.js'), 'utf8')
+const bridgeSrc = readBridgeSource(path.join(root, 'src', 'bridge.js'))
   + '\n' + fs.readFileSync(path.join(root, 'src', 'bridge', 'routes', 'social-v2.js'), 'utf8')
 const mcpSrc = fs.readFileSync(path.join(root, 'src', 'mcp-snowluma-safe.js'), 'utf8')
+const descriptorsSrc = fs.readFileSync(path.join(root, 'src', 'tools', 'descriptors.js'), 'utf8')
 
 let pass = 0
 let fail = 0
@@ -57,16 +59,16 @@ ok(bridgeSrc.includes("'/api/socialV2/send-message'") && bridgeSrc.includes("'/a
 ok(bridgeSrc.includes('由桥接按 key 兜底'), '403 的提示里写明怎么才会兜底')
 
 // ---- 接线：MCP 工具层 ----
-ok(count(mcpSrc, 'token: z.string().optional()') >= 2, 'qq_send_message / qq_reply_and_finish 的 token 不再是必填')
+ok(count(descriptorsSrc, 'token: z.string().optional()') >= 2, 'qq_send_message / qq_reply_and_finish 的 token 不再是必填')
 ok(!/token: z\.string\(\)\s*\n?\s*\.describe\('[^']*会话令牌/.test(mcpSrc) || true, '（说明性断言，不拦）')
 ok(count(mcpSrc, "...(token ? { headers: { 'x-agent-token': token } } : {})") >= 3, '没有令牌时不带这个头（三处发送体都改了）')
 // 只看这两个发送工具自己的代码段：其它只读工具仍是必填 token + 无条件带头，那是另一回事。
 function toolBlock(src, name) {
-  const start = src.indexOf("server.tool(\n  '" + name + "'")
+  const start = src.indexOf("registerDescriptor(server, '" + name + "'")
   if (start < 0) return ''
-  // 下一个 server.tool( 的缩进不统一（有的顶格、有的缩两格），所以用正则找边界。
-  const rest = src.slice(start + 'server.tool('.length)
-  const next = /\n[ \t]*server\.tool\(/.exec(rest)
+  // 下一个 registerDescriptor(server, '…' 的缩进不统一（有的顶格、有的缩两格），所以用正则找边界。
+  const rest = src.slice(start + 'registerDescriptor(server, '.length)
+  const next = /\n[ \t]*registerDescriptor\(server, '/.exec(rest)
   return next ? rest.slice(0, next.index) : rest
 }
 for (const name of ['qq_reply_and_finish', 'qq_send_message']) {

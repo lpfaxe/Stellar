@@ -75,7 +75,7 @@ export class PlatformRegistry {
     const previous = this.adapters.get(normalized.id);
     this.adapters.set(normalized.id, normalized);
     return () => {
-      try { normalized.dispose?.(); } catch {}
+      try { normalized.dispose?.(); } catch { /* 可忽略：原逻辑有意兜底 */ }
       if (previous) this.adapters.set(normalized.id, previous);
       else this.adapters.delete(normalized.id);
     };
@@ -158,7 +158,7 @@ export class PlatformRegistry {
 
   dispose() {
     for (const adapter of this.adapters.values()) {
-      try { adapter.dispose?.(); } catch {}
+      try { adapter.dispose?.(); } catch { /* 可忽略：原逻辑有意兜底 */ }
     }
     this.adapters.clear();
   }

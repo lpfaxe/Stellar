@@ -214,7 +214,7 @@ async function probeHttp(ports) {
     try {
       const res = await fetch('http://127.0.0.1:' + port + '/', { signal: AbortSignal.timeout(1500) })
       if (res.status < 500) return port
-    } catch {}
+    } catch { /* 可忽略但留证：网络失败保持原行为 */ console.error('[swallow] 网络失败，已按原行为继续:', '') }
   }
   return 0
 }

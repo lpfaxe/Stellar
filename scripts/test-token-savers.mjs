@@ -9,6 +9,7 @@
 //   6. 看视频简报默认额度 3600→2400，附件文件没变就只说「没变」；
 //   7. 全账号每日唤醒上限 25（防极端一天；direct 唤醒不受影响）。
 import fs from 'node:fs';
+import { readBridgeSource } from './bridge-source.mjs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
@@ -23,8 +24,9 @@ function check(cond, label) {
 
 const qzone = read('plugins/stellar/tools/commands/qzone.mjs');
 const scheduler = read('plugins/stellar/lib/scheduler.js');
-const bridge = read('src/bridge.js');
+const bridge = readBridgeSource(path.join(ROOT, 'src', 'bridge.js'));
 const mcp = read('src/mcp-snowluma-safe.js');
+const descriptors = read('src/tools/descriptors.js');
 
 // ── 第 1 项：batch 子命令 ──────────────────────────────────────────────────
 check(/async function publicBatch\(\)/.test(qzone), 'qzone 有 publicBatch()');
@@ -74,7 +76,7 @@ check(preSleepLine.length < 520 && preSleepLine.includes('preSleepWaitSatisfied'
 // ── 第 6 项：看视频简报额度 + 附件缓存 ────────────────────────────────────
 check(/Math\.min\(12000, 3000 \+ want \* 180\) : 2400/.test(mcp), '看视频简报默认 2400 字符');
 check(/const promptFileCache = new Map\(\)/.test(mcp), '提示词附件有指纹缓存');
-check(/again: z\.boolean\(\)\.optional\(\)/.test(mcp), 'stellar_prompt_file 有 again 逃生口');
+check(/again: z\.boolean\(\)\.optional\(\)/.test(descriptors), 'stellar_prompt_file 有 again 逃生口');
 check(/if \(!again && prev && stamp && prev\.stamp === stamp\)/.test(mcp), '文件没变只回一句「没变」');
 check(/stat\.mtimeMs/.test(mcp), '指纹用 mtime+size（改写后立刻失效）');
 

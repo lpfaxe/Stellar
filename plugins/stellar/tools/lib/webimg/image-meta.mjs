@@ -51,7 +51,7 @@ export function readSize(buf, kind = sniffKind(buf)) {
         return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff }
       }
     }
-  } catch { /* 坏图按未知尺寸处理 */ }
+  } catch { /* 坏图按未知尺寸处理 */  /* 可忽略：原逻辑有意兜底 */ }
   return { width: 0, height: 0 }
 }
 

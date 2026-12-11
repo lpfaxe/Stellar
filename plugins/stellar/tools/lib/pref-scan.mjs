@@ -302,27 +302,27 @@ function localInputs() {
   try {
     const history = readWatchHistory({ limit: 200 });
     for (const item of history.items) push(item.title, 'local-watch', 2, { sample: item.title });
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   try {
     const memory = readJson(biliState('bili-memory.json'), null);
     for (const entry of (memory?.entries ?? [])) {
       if (String(entry?.type ?? '') !== 'video') continue;
       push(entry.title, 'local-memory', 1.5, { sample: entry.title });
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   try {
     const fav = readJson(biliState('favorites.json'), null);
     for (const item of (fav?.items ?? [])) {
       // 只取标题：`reason` 是她的整句收藏理由，抽出来的多是「之后想」这类碎片。
       push(item.title, 'local-fav', 2.5, { sample: item.title });
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   try {
     const fb = readJson(biliState('feedback.json'), null);
     for (const event of (fb?.events ?? [])) {
       if (event?.videoTitle) push(event.videoTitle, 'local-feedback', 2, { sample: event.videoTitle });
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   return inputs;
 }
 
@@ -536,7 +536,7 @@ export async function scanPreferences({ sources = ['history', 'favorites', 'loca
     const prefs = cfg.preferences ?? {};
     existing = normalizePreferences({ like: prefs.like ?? [], keywords: prefs.keywords ?? [], weights: prefs.weights ?? {} })
       .entries.map((entry) => entry.label);
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
 
   // 同一条标题可能同时出现在观看历史 / 旧记忆 / 收藏里 —— 不合并的话
   // 「看了一次」会被算成 3 次，噪音词的频次也跟着翻倍（实测「做了个」冲到第二）。

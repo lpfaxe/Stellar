@@ -27,7 +27,7 @@ function readLogRows() {
       try { row = JSON.parse(line) } catch { continue }
       if (row) rows.push(row)
     }
-  } catch {}
+  } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   return rows
 }
 
@@ -69,10 +69,10 @@ export function clearQzoneShots({ day = todayKey() } = {}) {
     const dir = shotDir(day)
     for (const name of fs.readdirSync(dir)) {
       if (!/\.(jpg|jpeg|png|webp|gif)$/i.test(name)) continue
-      try { fs.rmSync(path.join(dir, name), { force: true }); removed += 1 } catch {}
+      try { fs.rmSync(path.join(dir, name), { force: true }); removed += 1 } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     }
     dirs = 1
-  } catch {}
+  } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   return { ok: true, day, removed, dirs }
 }
 

@@ -60,7 +60,8 @@ test('scheduler 接线：超时 + 看门狗 + 健康文件 + 旧 finally 不会�
   assert.match(src, /return withPromptTimeout\(\(ctlSignal\) => ctx\.sessionController\.prompt\(args, ctlSignal\)/);
   assert.match(src, /night\?\.promptTimeoutSec/);
   assert.match(src, /night\?\.wakeWatchdogSec/);
-  assert.match(src, /watchdogExpired\(wakingSince, Date\.now\(\), WAKE_WATCHDOG_MS\)/);
+  assert.match(src, /watchdogExpired\(wakingSince, nowMs, WAKE_WATCHDOG_MS\)/);
+  assert.match(src, /if \(gate\.action === 'watchdog-reset'\)/, '看门狗复位必须走纯函数结果');
   assert.match(src, /scheduler-health\.json/);
   assert.match(src, /writeSchedulerHealth\(\{ code: 'wake-watchdog'/);
   assert.equal((src.match(/if \(wakeSeq === mySeq\) \{ waking = false; wakingSince = 0 \}/g) || []).length, 2, '两处叫醒都要按序号复位');

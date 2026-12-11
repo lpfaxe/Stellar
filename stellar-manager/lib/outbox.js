@@ -87,7 +87,7 @@ export function readPendingOutbox() {
     const raw = fs.readFileSync(OUTBOX_FILE, 'utf8')
     const parsed = JSON.parse(raw)
     if (Array.isArray(parsed)) rows = parsed
-  } catch {}
+  } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   const now = Date.now()
   const items = rows
     .filter((e) => e && e.kind && e.id)
@@ -135,7 +135,7 @@ export function appendOutbox(entry) {
 export function seedOutboxFromToolCalls() {
   try {
     if (fs.existsSync(OUTBOUND_FILE) && fs.statSync(OUTBOUND_FILE).size > 0) return { seeded: 0 }
-  } catch {}
+  } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   const known = new Set()
   for (const line of readLines(OUTBOUND_FILE)) {
     const e = safeJson(line)

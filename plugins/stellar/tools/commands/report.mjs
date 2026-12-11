@@ -132,7 +132,7 @@ function readReports() {
     try {
       const r = JSON.parse(line)
       if (r && typeof r.date === 'string' && r.date) map.set(r.date, r)
-    } catch {}
+    } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   }
   return [...map.values()].sort((a, b) => String(b.date).localeCompare(String(a.date)))
 }

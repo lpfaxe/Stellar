@@ -66,10 +66,10 @@ export function noteRemoteWrite({ action, scope, ip = '', by = 'panel', ok = tru
   if (ok) lastByIp.set(key, Date.now())
   try {
     appendAudit('remote-action', { action: act, by, ok: Boolean(ok), scope: 'public', ip: key, ...extra })
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   try {
     logLine('remote-action ' + act + ' from ' + key + ' -> ' + (ok ? 'ok' : 'rejected'))
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
 }
 
 /** 测试与面板重启后复位用。 */

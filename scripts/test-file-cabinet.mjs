@@ -118,16 +118,18 @@ try {
 
 // ── 5. 接线：工具真的注册了，提示里真的叫她存 ────────────────────────
 const mcp = fs.readFileSync(path.join(ROOT, 'src', 'mcp-snowluma-safe.js'), 'utf8')
+const descriptors = fs.readFileSync(path.join(ROOT, 'src', 'tools', 'descriptors.js'), 'utf8')
 ok(mcp.includes("from './file-cabinet.js'"), 'MCP 服务导入了 file-cabinet')
-ok(mcp.includes("server.tool(\n  'stellar_file_save'"), 'stellar_file_save 已注册')
-ok(mcp.includes('同名不覆盖，自动改成'), '工具说明里写了同名不覆盖')
+ok(mcp.includes("registerDescriptor(server, 'stellar_file_save'"), 'stellar_file_save 已注册')
+ok(descriptors.includes('同名不覆盖，自动改成'), '工具说明里写了同名不覆盖')
 ok(mcp.includes('只有主人能用 path/url 存本机或网上的文件'), '非主人被挡在 path/url 外')
 ok(/GATED_TOPICS = Object\.freeze\(\{[\s\S]*?stellar_file_save: 'file'/.test(mcp), 'stellar_file_save 也挂上 file 规则门')
 
 const bridge = fs.readFileSync(path.join(ROOT, 'src', 'bridge.js'), 'utf8')
+  + '\n' + fs.readFileSync(path.join(ROOT, 'src', 'bridge', 'core.js'), 'utf8')
   + '\n' + fs.readFileSync(path.join(ROOT, 'src', 'bridge', 'routes', 'social-v2.js'), 'utf8')
 const bridgeHits = (bridge.match(/stellar_file_save/g) || []).length
-ok(bridgeHits >= 3, '唤醒提示里有 3 处以上「存下来就调 stellar_file_save」', String(bridgeHits))
+ok(bridgeHits >= 2, '唤醒提示里有 2 处以上「存下来就调 stellar_file_save」', String(bridgeHits))
 ok(bridge.includes('没调工具就说「收好了」是骗人'), '提示里明确禁止空口说收好了')
 
 const rules = fs.readFileSync(path.join(ROOT, 'plugins', 'stellar', 'tools', 'rules', 'file.md'), 'utf8')

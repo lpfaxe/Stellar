@@ -34,13 +34,19 @@ const tests = [
   'test-bili-comment-gate.mjs',
   'test-capability-gate.mjs',
   'test-inbound-claims.mjs',
+  'test-scheduler-pure.mjs',
+  'test-empty-catch.mjs',
   'test-scheduler-watchdog.mjs',
   'test-free-gate-role.mjs',
   'test-config-failsafe.mjs',
   'test-auto-origin.mjs',
   'test-p1-misc.mjs',
   'test-state-store.mjs',
+  'test-night-state.mjs',
   'test-paths-unified.mjs',
+  'test-registry-contract.mjs',
+  'test-tool-descriptors.mjs',
+  'test-extension-api.mjs',
 ];
 
 const t0 = Date.now();

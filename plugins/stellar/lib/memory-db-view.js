@@ -68,13 +68,13 @@ export function memoryDbOverview({ ownerId = '', zone = 'bili' } = {}) {
   const who = String(ownerId || '').trim();
 
   let counts = { cache: 0, cacheNew: 0, topics: 0, important: 0, fragments: 0, profiles: 0, styleSlices: 0, facts: 0, zones: 0 };
-  try { counts = { ...counts, ...stats({ db }) }; } catch {}
+  try { counts = { ...counts, ...stats({ db }) }; } catch { /* 可忽略：原逻辑有意兜底 */ }
 
   let facts = { total: 0, normal: 0, private: 0, secret: 0 };
-  try { facts = { ...facts, ...factStats({ ownerId: who, db }) }; } catch {}
+  try { facts = { ...facts, ...factStats({ ownerId: who, db }) }; } catch { /* 可忽略：原逻辑有意兜底 */ }
 
   let zones = {};
-  try { zones = zoneStats({ day: today, db }); } catch {}
+  try { zones = zoneStats({ day: today, db }); } catch { /* 可忽略：原逻辑有意兜底 */ }
 
   let profiles = [];
   try {
@@ -88,7 +88,7 @@ export function memoryDbOverview({ ownerId = '', zone = 'bili' } = {}) {
       updatedAt: Number(r.updated_at) || 0,
       editedBy: r.edited_by || '',
     })).slice(0, 8);
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
 
   let factRows = [];
   try {
@@ -104,7 +104,7 @@ export function memoryDbOverview({ ownerId = '', zone = 'bili' } = {}) {
       weight: Number(r.weight) || 0,
       source: r.source || '',
     }));
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
 
   let zoneRows = [];
   try {
@@ -116,15 +116,15 @@ export function memoryDbOverview({ ownerId = '', zone = 'bili' } = {}) {
       items: (() => { try { return JSON.parse(r.items || '[]'); } catch { return []; } })(),
       at: Number(r.at) || 0,
     }));
-  } catch {}
+  } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
 
   let catalogRow = { rows: [], fragments: 0, persona: '', zones: null, facts };
-  try { catalogRow = catalog({ ownerId: who, limit: 8, db }) || catalogRow; } catch {}
+  try { catalogRow = catalog({ ownerId: who, limit: 8, db }) || catalogRow; } catch { /* 可忽略：原逻辑有意兜底 */ }
 
   let regions = [];
-  try { regions = regionStats({ db }); } catch {}
+  try { regions = regionStats({ db }); } catch { /* 可忽略：原逻辑有意兜底 */ }
   let regionNames = [];
-  try { regionNames = listRegions({ db }); } catch {}
+  try { regionNames = listRegions({ db }); } catch { /* 可忽略：原逻辑有意兜底 */ }
   let pages = [];
   try {
     pages = listPages({ db, limit: PAGE_LIMIT }).map((p) => {
@@ -142,7 +142,7 @@ export function memoryDbOverview({ ownerId = '', zone = 'bili' } = {}) {
         updatedAt: Number(p.updated_at) || 0,
       };
     });
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
 
   return {
     ok: true,

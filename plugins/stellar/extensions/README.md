@@ -44,6 +44,9 @@ extensions/<id>/
 | `api.bili.run(args)` | 用真 node 跑插件自带 `tools/bili.mjs`，返回 `{ok,out,err}` |
 | `api.qq.readConfig()` | 只读 QQ 配置（写请走设置窗口的受控 API） |
 | `api.registerRoute(method, path, handler)` | 挂到 `/dsh-stellar/ext/<id>/<path>`（只接受本机回环） |
+| `api.registerTool({ name, description, input, handler })` | 注册 `stellar_ext_<id>_<name>` 工具（需在 `permissions.tools` 声明） |
+| `api.registerCard({ id, title, tab, html })` | 注册面板卡 `ext_<id>_<id>`（需在 `permissions.cards` 声明） |
+| `api.registerJob({ id, everyMs, run })` | 注册定时任务 `<id>.<name>`（需在 `permissions.jobs` 声明） |
 | `api.on(event, fn)` / `api.emit(event, payload)` | 事件总线 |
 | `api.crypto.randomUUID()` | 生成 id |
 
@@ -53,6 +56,10 @@ extensions/<id>/
 
 主流程（身份对齐 / 记忆同步 / 设置窗口）只认这个接口，不关心平台是 QQ、B站还是贴吧。
 `tieba` 已经在 `platforms/` 里以 `planned` 占位；接好适配器后把状态改成 `active` 即可。
+
+## 权限与模板
+
+`manifest.permissions` 是硬闸：没声明的工具/卡片/任务在注册时直接失败。完整契约（参数类型、卡片 HTML 清理、失败码、脚手架）见 [`docs/guides/EXTENDING.md`](../../../docs/guides/EXTENDING.md)。模板在 [`_template/`](_template/)，脚手架：`npm run new:extension` / `new:tool` / `new:card`。
 
 ## 现有示例
 

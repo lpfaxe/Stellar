@@ -4,6 +4,7 @@
  * 有就照常跑。真实仓库里 stellar-manager 与 stellar 同级，6 条断言全部生效。
  */
 import fsProbe from 'node:fs';
+import { readBridgeSource } from './bridge-source.mjs';
 import pathProbe from 'node:path';
 import { fileURLToPath as urlProbe } from 'node:url';
 const scriptsDir = pathProbe.dirname(urlProbe(import.meta.url));
@@ -122,7 +123,7 @@ test('非敏感文件直接跳过，不跑 icacls', () => {
 
 test('两处 atomicWrite 都真的接了收紧（源码级钉子）', () => {
   // 只测 state-acl 本身不够：真正的回归是「有人删掉调用点」，那时代码照跑、ACL 照松。
-  const bridge = fs.readFileSync(new URL('../src/bridge.js', import.meta.url), 'utf8');
+const bridge = readBridgeSource(new URL('../src/bridge.js', import.meta.url));
   assert.ok(bridge.includes("import { hardenDir, hardenSensitiveFile, manualDirCommand } from './state-acl.mjs'"),
     'bridge.js 必须导入 hardenSensitiveFile');
   const calls = bridge.match(/hardenSensitiveFile\(file\)/g) ?? [];

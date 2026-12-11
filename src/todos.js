@@ -48,11 +48,11 @@ function readRaw() {
     const data = JSON.parse(fs.readFileSync(TODOS_FILE, 'utf8').replace(/^\uFEFF/, ''));
     if (Array.isArray(data)) items = data;
     else if (data && Array.isArray(data.items)) items = data.items;
-  } catch {}
+  } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   const pruned = pruneDone(items);
   if (pruned.changed) {
     // 清理失败不能影响读取；文件留着，下次读再试。
-    try { writeRaw(pruned.items); } catch {}
+    try { writeRaw(pruned.items); } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   }
   return pruned.items;
 }

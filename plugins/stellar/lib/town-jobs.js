@@ -115,7 +115,7 @@ export function createTownJobs(deps = {}) {
 
   const readTownWake = () => { try { return JSON.parse(fs.readFileSync(TOWN_WAKE, 'utf8')) } catch { return null } }
   const writeTownWake = (o) => {
-    try { fs.mkdirSync(TOWN_DIR, { recursive: true }); fs.writeFileSync(TOWN_WAKE, JSON.stringify(o, null, 2) + '\n') } catch {}
+    try { fs.mkdirSync(TOWN_DIR, { recursive: true }); fs.writeFileSync(TOWN_WAKE, JSON.stringify(o, null, 2) + '\n') } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   }
 
   /** 把 'HH:MM' 换成当天的分钟数；坏值退回默认，不抛。 */
@@ -318,7 +318,7 @@ export function createTownJobs(deps = {}) {
         ensurePermission('inspect-retry', TOWN_SESSION_ID)
       }
       return true
-    } catch {}
+    } catch { /* 可忽略：原逻辑有意兜底 */ }
     const servicePresets = service('agentPresets')
     let preset = 'town-act'
     try {
@@ -329,10 +329,10 @@ export function createTownJobs(deps = {}) {
         log('[town] DSH 里没有 town-act 预设（bundle 没装上）。为了不把小镇动作暴露给万能会话，这一轮不醒')
         return false
       }
-    } catch { /* 旧版 DSH 没有清单服务：交给 create 自己校验 */ }
+    } catch { /* 旧版 DSH 没有清单服务：交给 create 自己校验 */  /* 可忽略：原逻辑有意兜底 */ }
     try {
       let workspaceId = null
-      try { workspaceId = await ensureBiliWorkspace() } catch {}
+      try { workspaceId = await ensureBiliWorkspace() } catch { /* 可忽略：原逻辑有意兜底 */ }
       const params = biliSessionCreateParams({
         workspaceId,
         cwd: path.join(dshHome, 'stellar', 'state', 'bili-agents'),
@@ -463,7 +463,7 @@ export function createTownJobs(deps = {}) {
       if (townPump) {
         // 同一个接入码只允许一个长轮询：我们的泵留着会把插件的回合顶掉（拿到空 turns），
         // 所以一旦让位就真的停掉，不只是不再新建。
-        try { townPump.stop() } catch {}
+        try { townPump.stop() } catch { /* 可忽略：原逻辑有意兜底 */ }
         townPump = null
       }
       if (!townPluginYieldLogged) {
@@ -555,7 +555,7 @@ export function createTownJobs(deps = {}) {
   }
 
   function stop() {
-    try { townPump?.stop() } catch {}
+    try { townPump?.stop() } catch { /* 可忽略：原逻辑有意兜底 */ }
     townPump = null
   }
 

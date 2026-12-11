@@ -48,7 +48,7 @@ const loadFeedback = () => { try { return JSON.parse(fs.readFileSync(FEEDBACK, '
 // 2026-10-20：按 BV 取视频标题（带本地缓存）—— 模块级，供 react 记录时用
 const TITLE_CACHE = biliState('liked-videos.json')
 const loadTitleCache = () => { try { return JSON.parse(fs.readFileSync(TITLE_CACHE, 'utf8')) } catch { return {} } }
-const saveTitleCache = (m) => { try { fs.writeFileSync(TITLE_CACHE, JSON.stringify(m, null, 2)) } catch {} }
+const saveTitleCache = (m) => { try { fs.writeFileSync(TITLE_CACHE, JSON.stringify(m, null, 2)) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') } }
 async function titleOf(bv, cache) {
   if (!bv) return ''
   if (cache[bv]) return cache[bv]
@@ -246,7 +246,7 @@ if (cmd === 'react' && opt.auto) {
         const { createHash } = await import('node:crypto')
         found.push({ kind: 'reply', label: '回复', hash: createHash('sha1').update(lines.join('\n')).digest('hex') })
       }
-    } catch { /* 收件箱失败不影响点赞这一路 */ }
+    } catch { /* 收件箱失败不影响点赞这一路 */  /* 可忽略：原逻辑有意兜底 */ }
     // ② 点赞（--json 里 ownerLiked 是确定数字，比抠文本稳）
     try {
       const js = execFileSync(process.execPath, [here('./likes.mjs'), '--owner', '--json', '--hours', hours], { encoding: 'utf8' })
@@ -268,7 +268,7 @@ if (cmd === 'react' && opt.auto) {
         }
         found.push({ kind: 'like', label: `点赞×${o.ownerLiked}`, count: Number(o.ownerLiked), maxTime, liked })
       }
-    } catch { /* 同上 */ }
+    } catch { /* 同上 */  /* 可忽略：原逻辑有意兜底 */ }
     // ⚠️ 2026-10-20 修（社区+实测）：以前只要 48h 内有赞就记 → 同一个赞每轮都记 ✗
     //   → 沉默永远清零 → 衰减实际要 5 天才开始（设计是 3 天）✗
     //   现在：点赞按 like_time 去重（只有更新的赞才算"新表态"）✓

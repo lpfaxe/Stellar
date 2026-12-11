@@ -78,7 +78,7 @@ export function createPersonaClassifier({ ctx, log = () => {}, tokenBudget = nul
           category: 'other', sessionId: 'persona-classify', model: target.model, usage,
           at: Date.now(), label: '人格卡智能拆分',
         });
-      } catch {}
+      } catch { /* 可忽略：原逻辑有意兜底 */ }
     }
     return text;
   }

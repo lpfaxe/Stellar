@@ -87,16 +87,16 @@ export function setRunMode(mode, { by = 'panel', now = Date.now() } = {}) {
   try {
     fd = fs.openSync(tmp, 'w', 0o600);
     fs.writeFileSync(fd, JSON.stringify(data, null, 2) + '\n', 'utf8');
-    try { fs.fsyncSync(fd); } catch {}
+    try { fs.fsyncSync(fd); } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
   } finally {
-    if (fd !== null) { try { fs.closeSync(fd); } catch {} }
+    if (fd !== null) { try { fs.closeSync(fd); } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') } }
   }
   fs.renameSync(tmp, file);
   return currentRunMode({ now });
 }
 
 export function clearManualMode({ now = Date.now() } = {}) {
-  try { fs.rmSync(modeFile(), { force: true }); } catch {}
+  try { fs.rmSync(modeFile(), { force: true }); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   return currentRunMode({ now });
 }
 

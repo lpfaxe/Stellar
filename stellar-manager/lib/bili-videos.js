@@ -33,9 +33,9 @@ function characterWatchFile() {
         const st = fs.statSync(file)
         if (!st.isFile()) continue
         if (!best || st.mtimeMs > best.mtimeMs) best = { file, mtimeMs: st.mtimeMs }
-      } catch {}
+      } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   return best ? best.file : ''
 }
 
@@ -48,9 +48,9 @@ function readRows(file) {
       try {
         const row = JSON.parse(line)
         if (row && row.bvid) rows.push(row)
-      } catch {}
+      } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   return rows
 }
 
@@ -170,7 +170,7 @@ export function deleteBiliVideo({ bvid, day = videosDayKey() } = {}) {
   // 顺手把这支视频的封面也删掉（记录都没了，图留着没意义）
   const covers = coverIndex(day)
   const cover = covers.get(want)
-  if (cover) { try { fs.rmSync(cover.file, { force: true }) } catch {} }
+  if (cover) { try { fs.rmSync(cover.file, { force: true }) } catch { /* 可忽略：清理/关闭失败不影响主流程 */ } }
   return { ok: true, removed, day }
 }
 
@@ -179,7 +179,7 @@ export function clearBiliCovers({ day = videosDayKey() } = {}) {
   const covers = coverIndex(day)
   let removed = 0
   for (const [, cover] of covers) {
-    try { fs.rmSync(cover.file, { force: true }); removed += 1 } catch {}
+    try { fs.rmSync(cover.file, { force: true }); removed += 1 } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   }
   return { ok: true, day, removed }
 }

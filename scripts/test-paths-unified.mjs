@@ -1,4 +1,4 @@
-// 2026-12-10 S2-3：三处路径解析统一到 src/dsh-paths.js。
+// 2026-12-10 S2-3：三处路径解析统一到 src/core/paths.js（src/dsh-paths.js 只留兼容）。
 // 用一个子进程带临时 DSH_HOME / STELLAR_DATA_DIR，确认工具链和面板认的是同一份。
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -49,7 +49,7 @@ try {
   for (const f of files) {
     const src = fs.readFileSync(f, 'utf8')
     assert.equal(/process\.env\.USERPROFILE\s*\|\|/.test(src), false, f + ' 还在自己推 HOME')
-    assert.match(src, /dsh-paths\.js/, f + ' 没接统一路径模块')
+    assert.match(src, /core\/paths\.js/, f + ' 没接统一路径模块')
   }
   console.log('paths-unified: all checks passed')
 } finally {

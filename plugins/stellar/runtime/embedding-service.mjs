@@ -192,7 +192,7 @@ async function waitOllama(url, timeoutMs = 30000) {
     try {
       const response = await fetch(`${url}/api/tags`, { signal: AbortSignal.timeout(1500) });
       if (response.ok) return true;
-    } catch {}
+    } catch { /* 可忽略但留证：网络失败保持原行为 */ console.error('[swallow] 网络失败，已按原行为继续:', '') }
     await new Promise((resolve) => setTimeout(resolve, 300));
   }
   return false;
@@ -289,9 +289,9 @@ function cleanup() {
   try {
     const current = JSON.parse(fs.readFileSync(DISCOVERY, 'utf8'));
     if (Number(current.port) === PORT && current.token === TOKEN) fs.rmSync(DISCOVERY, { force: true });
-  } catch {}
-  try { fs.rmSync(PID_FILE, { force: true }); } catch {}
-  try { ollamaChild?.kill(); } catch {}
+  } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
+  try { fs.rmSync(PID_FILE, { force: true }); } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
+  try { ollamaChild?.kill(); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
 }
 
 try {
@@ -303,7 +303,7 @@ try {
 
 server.listen(PORT, HOST, () => {
   writeDiscovery();
-  try { fs.writeFileSync(PID_FILE, String(process.pid), { encoding: 'utf8', mode: 0o600 }); } catch {}
+  try { fs.writeFileSync(PID_FILE, String(process.pid), { encoding: 'utf8', mode: 0o600 }); } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
   console.log(`[embedding-runtime] listening http://${HOST}:${PORT} (${CLOUD.endpoint ? 'hybrid' : 'ollama'})`);
 });
 server.on('error', (error) => {

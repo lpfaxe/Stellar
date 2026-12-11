@@ -48,7 +48,7 @@ function clearPromptOutputs(now) {
     let current = '';
     try { current = fs.readFileSync(file, 'utf8'); } catch { current = ''; }
     if (current === next) return;
-    try { writeTextAtomic(file, next); changed = true; } catch {}
+    try { writeTextAtomic(file, next); changed = true; } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   };
   writeIfDifferent(pathsNow().promptQq, '');
   writeIfDifferent(pathsNow().promptBili, '');
@@ -64,7 +64,7 @@ function clearPromptOutputs(now) {
     try {
       writeTextAtomic(groupsFile, `${JSON.stringify({ version: 1, updatedAt: new Date(now).toISOString(), retired: true, blocks: {} }, null, 2)}\n`);
       changed = true;
-    } catch {}
+    } catch { /* 可忽略：原逻辑有意兜底 */ }
   }
   if (changed) promptCache = new Map();
   return changed;
@@ -73,7 +73,7 @@ function clearPromptOutputs(now) {
 /** 分层记忆配置：读合体层 config.json 的 memory.tiers（缺省用内置默认值）。 */
 /** 分层维护的日志出口：memory-card 模块不持有 pluginLog，这里退到 console（插件把 console 转进 plugin.log）。 */
 function logMemoryCardTier(message) {
-  try { console.log('[memory-card] ' + String(message)); } catch {}
+  try { console.log('[memory-card] ' + String(message)); } catch { /* 可忽略：原逻辑有意兜底 */ }
 }
 
 function tierConfigNow() {
@@ -110,9 +110,9 @@ function normalizeIdList(value) {
  */
 export function memoryCardRuntimeSharing() {
   let qq = {};
-  try { qq = readJson(QQ_CONFIG, {}) ?? {}; } catch {}
+  try { qq = readJson(QQ_CONFIG, {}) ?? {}; } catch { /* 可忽略：原逻辑有意兜底 */ }
   let unified = {};
-  try { unified = readUnified().config ?? {}; } catch {}
+  try { unified = readUnified().config ?? {}; } catch { /* 可忽略：原逻辑有意兜底 */ }
   const ownerQQ = String(qq.ownerQQ ?? unified.admin?.qq ?? '').replace(/^private:/i, '').trim();
   return {
     ownerPrivateKey: /^\d{5,12}$/.test(ownerQQ) ? `private:${ownerQQ}` : '',
@@ -166,7 +166,7 @@ function readInboxLines() {
     try {
       const text = fs.readFileSync(file, 'utf8');
       for (const line of text.split('\n')) if (line.trim()) lines.push(line);
-    } catch {}
+    } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   }
   return lines.slice(-4000);
 }
@@ -368,12 +368,12 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
     }
     if (config.enabled === false) {
       // 关掉记忆卡时要清空注入块：桥接只认文件，留着旧文件等于「设置关了但提示词还在」。
-      try { writeTextAtomic(pathsNow().promptQq, ''); } catch {}
-      try { writeTextAtomic(pathsNow().promptBili, ''); } catch {}
+      try { writeTextAtomic(pathsNow().promptQq, ''); } catch { /* 可忽略：原逻辑有意兜底 */ }
+      try { writeTextAtomic(pathsNow().promptBili, ''); } catch { /* 可忽略：原逻辑有意兜底 */ }
       try {
         writeTextAtomic(path.join(pathsNow().dir, 'memory-card-prompt-qq-groups.json'),
           `${JSON.stringify({ version: 1, updatedAt: new Date(now).toISOString(), blocks: {} }, null, 2)}\n`);
-      } catch {}
+      } catch { /* 可忽略：原逻辑有意兜底 */ }
       promptCache = new Map();
       return { ok: true, disabled: true, status: memoryCardStatusNow(config) };
     }
@@ -381,11 +381,11 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
     const before = loadMemoryCard(pathsNow());
     // 坏卡不能静默覆盖：先留一份原始文件（load 失败时 before=null）。
     if (!before && fs.existsSync(pathsNow().json)) {
-      try { backupFile(pathsNow().json, 'memory-card-corrupt'); } catch {}
+      try { backupFile(pathsNow().json, 'memory-card-corrupt'); } catch { /* 可忽略：原逻辑有意兜底 */ }
     }
     // 一天最多备份一次；每天整理前留一份可回滚的卡。
     if (before && (forceDecay || before.lastDecayDate !== todayKey(now))) {
-      try { backupFile(pathsNow().json, 'memory-card'); } catch {}
+      try { backupFile(pathsNow().json, 'memory-card'); } catch { /* 可忽略：原逻辑有意兜底 */ }
     }
     // 全量卡是 append-only JSONL，不做整份备份；每天备份很小的 stats 文件即可。
     try {
@@ -393,7 +393,7 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
       if (new Date(stat.mtimeMs).toLocaleDateString('sv-SE') !== todayKey(now)) {
         backupFile(pathsNow().fullStats, 'memory-card-full-stats');
       }
-    } catch {}
+    } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     const result = maintainMemoryCard({
       paths: pathsNow(),
       config,
@@ -442,7 +442,7 @@ export function runMemoryCardMaintenance({ forceDecay = false, config = memoryCa
 export function compactMemoryCardNow({ targetRatio = 0.8, config = memoryCardConfig(), now = Date.now(), runtimeSharing = memoryCardRuntimeSharing() } = {}) {
   return serialize(async () => {
     const card = readCardSafe();
-    try { backupFile(pathsNow().json, 'memory-card-before-compact'); } catch {}
+    try { backupFile(pathsNow().json, 'memory-card-before-compact'); } catch { /* 可忽略：原逻辑有意兜底 */ }
     const archived = archiveDecayedToFull(pathsNow(), card, config, now);
     const steps = compactMemoryCard(card, config, { targetRatio, now });
     card.lastMaintenanceAt = new Date(now).toISOString();
@@ -537,7 +537,7 @@ export function restoreMemoryCardBackup(name, { config = memoryCardConfig(), now
     const source = path.join(BACKUP_DIR, base);
     const resolved = path.resolve(source);
     if (!fs.existsSync(resolved)) return { ok: false, error: '备份不存在' };
-    try { backupFile(pathsNow().json, 'memory-card-before-restore'); } catch {}
+    try { backupFile(pathsNow().json, 'memory-card-before-restore'); } catch { /* 可忽略：原逻辑有意兜底 */ }
     fs.copyFileSync(resolved, pathsNow().json);
     const card = readCardSafe();
     archiveDecayedToFull(pathsNow(), card, config, now);

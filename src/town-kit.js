@@ -111,7 +111,7 @@ export async function collectTownKit({ day = '', days = LOOKBACK_DAYS, dshHome =
     } catch (e) {
       out.warnings.push('小镇存档读取失败：' + msg(e))
     } finally {
-      try { store.closeTownDb() } catch { /* 连接共享，关不掉不算错 */ }
+      try { store.closeTownDb() } catch { /* 连接共享，关不掉不算错 */  /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     }
   }
 

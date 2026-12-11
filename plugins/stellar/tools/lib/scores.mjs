@@ -22,7 +22,7 @@ export function saveScores(all) {
   try {
     fs.mkdirSync(path.dirname(FILE), { recursive: true })
     fs.writeFileSync(FILE, JSON.stringify(all, null, 2) + '\n')
-  } catch {}
+  } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 }
 
 /** 记一次打分（同 BV 同日取最高） */

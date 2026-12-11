@@ -32,7 +32,7 @@ function configTerms() {
       const s = String(v || '').trim()
       if (s.length >= 2) out.push({ re: new RegExp(s.replace(/[.*+?^${()|[\]\\]/g, '\\$&'), 'g'), why: '主人的真名/昵称' })
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   return out
 }
 
@@ -53,7 +53,7 @@ function contactsTerms() {
       if (!uin && !names.length) continue
       out.push({ uin, names, relation: String(p.relationNote || '').trim() })
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   return out
 }
 

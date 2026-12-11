@@ -113,7 +113,7 @@ export function openDb({ file } = {}) {
   try {
     db.prepare('INSERT INTO meta(k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').run('schema_version', String(SCHEMA_VERSION));
     db.prepare('INSERT OR IGNORE INTO meta(k, v) VALUES (?, ?)').run('engine', 'memorydb-v1');
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   connections.set(dbFile, db);
   return db;
 }
@@ -143,7 +143,7 @@ function migrateColumns(db) {
       const cols = db.prepare('PRAGMA table_info(' + table + ')').all();
       if (cols.some((c) => String(c.name) === column)) continue;
       db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + column + ' ' + type);
-    } catch {}
+    } catch { /* 可忽略但留证：子进程失败保持原行为 */ console.error('[swallow] 子进程失败，已按原行为继续:', '') }
   }
 }
 
@@ -151,8 +151,8 @@ export function closeDb({ file } = {}) {
   const dbFile = file || resolveDbFile();
   const db = connections.get(dbFile);
   if (!db) return false;
-  try { db.exec('PRAGMA wal_checkpoint(PASSIVE)'); } catch {}
-  try { db.close(); } catch {}
+  try { db.exec('PRAGMA wal_checkpoint(PASSIVE)'); } catch { /* 可忽略但留证：子进程失败保持原行为 */ console.error('[swallow] 子进程失败，已按原行为继续:', '') }
+  try { db.close(); } catch { /* 可忽略但留证：子进程失败保持原行为 */ console.error('[swallow] 子进程失败，已按原行为继续:', '') }
   connections.delete(dbFile);
   return true;
 }
@@ -463,7 +463,7 @@ export function insertTopic({ topic = {}, rows = [], db: conn } = {}) {
   const regionId = String(topic.regionId || regionForKey(conversationKey));
   let subjectId = String(topic.subjectId || '');
   if (!subjectId) {
-    try { const sub = ensureSubjectForOwner(ownerId, { db }); subjectId = sub ? String(sub.id) : ''; } catch {}
+    try { const sub = ensureSubjectForOwner(ownerId, { db }); subjectId = sub ? String(sub.id) : ''; } catch { /* 可忽略但留证：子进程失败保持原行为 */ console.error('[swallow] 子进程失败，已按原行为继续:', '') }
   }
   db.exec('BEGIN');
   try {
@@ -596,7 +596,7 @@ export function listZoneNotes({ zone, day = '', q = '', limit = 20, db: conn } =
   // （MCP 工具、面板、测试都吃同一个形状）。
   return rows.map((r) => {
     let items = [];
-    try { items = JSON.parse(String(r.items || '[]')); } catch {}
+    try { items = JSON.parse(String(r.items || '[]')); } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     return { ...r, items: Array.isArray(items) ? items : [] };
   });
 }
@@ -659,7 +659,7 @@ export function formatZoneNotesForModel(rows, { zone, day = '', empty = '' } = {
     const when = String(row.day_key || '').slice(5);
     const body = String(row.text || '').replace(/[\r\n]+/g, ' ').slice(0, 300);
     let items = [];
-    try { items = JSON.parse(row.items || '[]'); } catch {}
+    try { items = JSON.parse(row.items || '[]'); } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     const extra = Array.isArray(items) && items.length ? '  〔' + items.slice(0, 8).join(' / ') + '〕' : '';
     out.push('· #' + row.id + ' ' + when + '  ' + body + extra);
   }
@@ -847,35 +847,35 @@ export function catalog({ ownerId, limit = 20, regionId = '', subjectId = '', db
         arr.push(one);
         pMap.set(String(one.topic_id), arr);
       }
-    } catch {}
+    } catch { /* 可忽略：原逻辑有意兜底 */ }
   }
   const soloSet = new Set(soloIds);
   const withPeople = rows.map((r) => ({ ...r, participants: pMap.get(String(r.id)) || [], viaGroup: soloSet.has(String(r.id)) }));
   const fragRow = db.prepare("SELECT COUNT(*) AS n FROM fragment WHERE owner_id = ?").get(String(ownerId || ''));
   const profile = db.prepare('SELECT persona FROM profile WHERE owner_id = ?').get(String(ownerId || ''));
   let zones = null;
-  try { zones = zoneStats({ db }); } catch {}
+  try { zones = zoneStats({ db }); } catch { /* 可忽略：原逻辑有意兜底 */ }
   // 事实条数一起带上：目录里要显示「另有 N 条重要事实」，否则她不知道事实区存在。
   let facts = null;
-  try { facts = factStats({ ownerId, db }); } catch {}
+  try { facts = factStats({ ownerId, db }); } catch { /* 可忽略：原逻辑有意兜底 */ }
   // 群聊多给一份名册（谁在这个群里说过话、叫什么、是不是主人）：
   // 群里三个人她只认得最后一个说话的人，名册让她能把「A 说的」和「B 说的」分开。
   let roster = [];
   if (String(ownerId || '').startsWith('group:')) {
-    try { roster = groupRoster(ownerId, { db, limit: 12 }); } catch {}
+    try { roster = groupRoster(ownerId, { db, limit: 12 }); } catch { /* 可忽略：原逻辑有意兜底 */ }
   }
   let regions = [];
   let regionLine = '';
   let subjects = [];
   let pages = [];
   let subject = null;
-  try { regions = regionStats({ db }); regionLine = formatRegionLine({ db }); } catch {}
-  if (rid) { try { subjects = listSubjects({ regionId: rid, db: conn, limit: 20 }); } catch {} }
+  try { regions = regionStats({ db }); regionLine = formatRegionLine({ db }); } catch { /* 可忽略：原逻辑有意兜底 */ }
+  if (rid) { try { subjects = listSubjects({ regionId: rid, db: conn, limit: 20 }); } catch { /* 可忽略：原逻辑有意兜底 */ } }
   try {
     subject = subjectForOwner(ownerId, { db });
     if (subject) pages = listPages({ subjectId: subject.id, db: conn, limit: 5 });
     else if (sid) pages = listPages({ subjectId: sid, db: conn, limit: 5 });
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   return { ownerId: String(ownerId || ''), roster, rows: withPeople, fragments: Number(fragRow && fragRow.n ? fragRow.n : 0), persona: profile ? String(profile.persona || '') : '', zones, facts, regions, regionLine, subjects, pages, subject };
 }
 

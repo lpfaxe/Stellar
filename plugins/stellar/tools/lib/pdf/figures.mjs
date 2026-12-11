@@ -15,14 +15,14 @@ async function prune(outDir) {
     const files = [];
     for (const name of names) {
       const file = path.join(outDir, name);
-      try { const st = await fsp.stat(file); files.push({ file, mtimeMs: st.mtimeMs }); } catch {}
+      try { const st = await fsp.stat(file); files.push({ file, mtimeMs: st.mtimeMs }); } catch { /* 可忽略：原逻辑有意兜底 */ }
     }
     files.sort((a, b) => b.mtimeMs - a.mtimeMs);
     const cutoff = Date.now() - MAX_AGE_DAYS * 86400000;
     for (let i = 0; i < files.length; i += 1) {
-      if (i >= MAX_FIGURES || files[i].mtimeMs < cutoff) { try { await fsp.unlink(files[i].file); } catch {} }
+      if (i >= MAX_FIGURES || files[i].mtimeMs < cutoff) { try { await fsp.unlink(files[i].file); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ } }
     }
-  } catch {}
+  } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
 }
 
 function listCaptions(text) {
@@ -82,7 +82,7 @@ export async function findFigure(entry, chapter, label, { stateDir, outDir, star
       await cropPng(tmpPage, outFile, { x: 0, y: 0, w: ocr.width, h: ocr.height }, { maxWidth: 1600 });
     }
   } finally {
-    try { await fsp.unlink(tmpPage); } catch {}
+    try { await fsp.unlink(tmpPage); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   }
   await prune(outDir);
   const st = await fsp.stat(outFile);
@@ -93,7 +93,7 @@ export async function findFigure(entry, chapter, label, { stateDir, outDir, star
     if (buf.length > 24 && buf.toString('ascii', 12, 16) === 'IHDR') {
       width = buf.readUInt32BE(16); height = buf.readUInt32BE(20);
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   return {
     ok: true,
     label: normalized,

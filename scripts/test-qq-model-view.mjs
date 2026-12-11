@@ -153,11 +153,19 @@ test('MCP validates/forwards read watermarks and wait purposes against an isolat
     // live config or user runtime state are copied into this test fixture.
     fixture = await fs.mkdtemp(path.join(ROOT, '.tmp-model-view-test-'));
     await fs.mkdir(path.join(fixture, 'src'));
-    // mcp-snowluma-safe.js 的依赖一直在长（todos / capabilities / user-spend …），
-    // 逐个列文件名必然漏，改成复制 src 下所有 js/mjs（只一层，不带子目录）。
-    await Promise.all((await fs.readdir(path.join(ROOT, 'src')))
-      .filter((name) => /\.(?:js|mjs)$/.test(name))
-      .map((name) => fs.copyFile(path.join(ROOT, 'src', name), path.join(fixture, 'src', name))));
+    // mcp-snowluma-safe.js 的依赖一直在长（todos / capabilities / user-spend / tools / core …），
+    // 逐个列文件名必然漏，改成整棵 src 递归复制（跳过 .tmp 探针目录）。
+    const copyTree = async (srcDir, dstDir) => {
+      await fs.mkdir(dstDir, { recursive: true });
+      for (const entry of await fs.readdir(srcDir, { withFileTypes: true })) {
+        if (entry.name.startsWith('.tmp')) continue;
+        const from = path.join(srcDir, entry.name);
+        const to = path.join(dstDir, entry.name);
+        if (entry.isDirectory()) await copyTree(from, to);
+        else if (entry.isFile() && /\.(?:js|mjs|json|sql)$/.test(entry.name)) await fs.copyFile(from, to);
+      }
+    };
+    await copyTree(path.join(ROOT, 'src'), path.join(fixture, 'src'));
     // capabilities.js 通过 ../plugins/... 复用统一配置层（config → fish-guard → state-paths…），
     // 这些模块互相有相对依赖，整目录复制。注意别用 fs.cp/cpSync：这台机器上会静默崩溃
     // （0xC0000409），改用 readdir + copyFile 逐个复制。

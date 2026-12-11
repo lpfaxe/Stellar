@@ -8,7 +8,7 @@ const { CAPABILITY_BY_ID, listCapabilities, setCapabilityPath } = await pluginIm
 
 export function capabilitiesSnapshot() {
   let mtime = 0
-  try { mtime = fs.statSync(CFG_FILE).mtimeMs } catch {}
+  try { mtime = fs.statSync(CFG_FILE).mtimeMs } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   return { ok: true, groups: listCapabilities(), mtime }
 }
 
@@ -23,6 +23,6 @@ export function saveCapabilities(updates) {
   for (const [id, value] of entries) setCapabilityPath(cfg, id, value === true)
   atomicWriteJson(CFG_FILE, cfg)
   let mtime = 0
-  try { mtime = fs.statSync(CFG_FILE).mtimeMs } catch {}
+  try { mtime = fs.statSync(CFG_FILE).mtimeMs } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   return { ok: true, updated: entries.map(([id, value]) => ({ id, enabled: value === true })), mtime }
 }

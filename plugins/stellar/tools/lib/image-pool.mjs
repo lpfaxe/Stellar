@@ -41,7 +41,7 @@ export function prunePool({ now = new Date() } = {}) {
     if (!entry.isDirectory()) continue;
     if (entry.name === keep) continue;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(entry.name)) continue;
-    try { fs.rmSync(path.join(POOL_ROOT, entry.name), { recursive: true, force: true }); removed += 1; } catch {}
+    try { fs.rmSync(path.join(POOL_ROOT, entry.name), { recursive: true, force: true }); removed += 1; } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   }
   return removed;
 }
@@ -50,7 +50,7 @@ function appendIndex(dir, row) {
   try {
     fs.mkdirSync(dir, { recursive: true });
     fs.appendFileSync(path.join(dir, INDEX), JSON.stringify(row) + '\n', 'utf8');
-  } catch {}
+  } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 }
 
 /**
@@ -98,7 +98,7 @@ export function addImage(file, meta = {}, { now = new Date() } = {}) {
 /** 今天池子里有什么（按加入顺序，最新的在后）。 */
 export function listImages({ now = new Date() } = {}) {
   // 顺手清掉旧日期目录：主人要的是「每天结束就清空」，不靠定时器也能做到。
-  try { prunePool({ now }) } catch {}
+  try { prunePool({ now }) } catch { /* 可忽略但留证：定时器失败保持原行为 */ console.error('[swallow] 定时器失败，已按原行为继续:', '') }
   const dir = poolDayDir(now);
   const rows = [];
   try {
@@ -106,12 +106,12 @@ export function listImages({ now = new Date() } = {}) {
     for (const line of text.split('\n')) {
       const t = line.trim();
       if (!t) continue;
-      try { rows.push(JSON.parse(t)); } catch {}
+      try { rows.push(JSON.parse(t)); } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     }
-  } catch { /* 还没有池子 */ }
+  } catch { /* 还没有池子 */  /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   const alive = [];
   for (const row of rows) {
-    try { if (fs.statSync(row.file).isFile()) alive.push(row); } catch {}
+    try { if (fs.statSync(row.file).isFile()) alive.push(row); } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   }
   const known = new Set(alive.map((r) => r.file));
   try {
@@ -122,7 +122,7 @@ export function listImages({ now = new Date() } = {}) {
       if (!/\.(png|jpe?g|webp|gif)$/i.test(entry.name)) continue;
       alive.push({ file: full, name: entry.name, bytes: fs.statSync(full).size, at: '', origin: 'manual', caption: '', url: '', key: '' });
     }
-  } catch {}
+  } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   return { dir, day: dayKey(now), images: alive };
 }
 
@@ -133,11 +133,11 @@ export function clearPool({ all = false, now = new Date() } = {}) {
     try {
       for (const entry of fs.readdirSync(POOL_ROOT, { withFileTypes: true })) {
         if (!entry.isDirectory()) continue;
-        try { fs.rmSync(path.join(POOL_ROOT, entry.name), { recursive: true, force: true }); removed += 1; } catch {}
+        try { fs.rmSync(path.join(POOL_ROOT, entry.name), { recursive: true, force: true }); removed += 1; } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
       }
-    } catch {}
+    } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
     return removed;
   }
-  try { fs.rmSync(poolDayDir(now), { recursive: true, force: true }); removed = 1; } catch {}
+  try { fs.rmSync(poolDayDir(now), { recursive: true, force: true }); removed = 1; } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   return removed;
 }

@@ -96,10 +96,10 @@ export function createContextTelemetry({
       try {
         const stat = fs.statSync(file);
         if (stat.size > Math.max(1024, Number(maxBytes) || CONTEXT_TELEMETRY_MAX_BYTES)) {
-          try { fs.rmSync(`${file}.1`, { force: true }); } catch {}
+          try { fs.rmSync(`${file}.1`, { force: true }); } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
           fs.renameSync(file, `${file}.1`);
         }
-      } catch {}
+      } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
       const line = JSON.stringify({
         v: CONTEXT_TELEMETRY_VERSION,
         ts: now(),

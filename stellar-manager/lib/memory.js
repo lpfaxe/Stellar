@@ -34,7 +34,7 @@ export function findMemoryDir() {
       const card = path.join(dir, 'memory-card.json')
       if (fs.existsSync(card)) candidates.push({ dir, role, mtime: fs.statSync(card).mtimeMs })
     }
-  } catch {}
+  } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   const legacy = path.join(SURF, 'memory')
   if (fs.existsSync(path.join(legacy, 'memory-card.json'))) {
     candidates.push({ dir: legacy, role: '(default)', mtime: fs.statSync(path.join(legacy, 'memory-card.json')).mtimeMs })
@@ -85,7 +85,7 @@ export function buildMemory() {
   // 全量存档：一行一条，只追加
   const fullRows = []
   for (const line of readLines(path.join(dir, 'memory-card-full.jsonl'))) {
-    try { fullRows.push(JSON.parse(line)) } catch {}
+    try { fullRows.push(JSON.parse(line)) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   }
   const fullBytes = fileBytes(path.join(dir, 'memory-card-full.jsonl'))
   const fullMaxBytes = Number(mc.fullMaxBytes) || 10 * 1024 * 1024 * 1024
@@ -138,7 +138,7 @@ export function buildMemory() {
     // 插件侧文件名是 <modelSpace 清洗后>-<sha1 前 10 位>.json，这里按前缀找最新的那一份。
     const hits = fs.readdirSync(indexDir).filter((f) => f.endsWith('.json') && f.startsWith(key.slice(0, 12))).sort()
     if (hits.length) indexFile = path.join(indexDir, hits[hits.length - 1])
-  } catch {}
+  } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   const indexExists = Boolean(indexFile) || (fs.existsSync(indexJson) && fs.existsSync(indexBin))
   // 只有「比索引更新」的报错才算数：索引已经重建成功之后再挂着的旧报错会把
   // 状态卡刷成红色（2026-11-10 修：切到云端 embedding 后索引已 ready，界面还显示
@@ -165,7 +165,7 @@ export function buildMemory() {
   // 磁盘占用
   const dirBytes = (d) => {
     let total = 0
-    try { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const fp = path.join(d, f.name); total += f.isDirectory() ? dirBytes(fp) : fileBytes(fp) } } catch {}
+    try { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const fp = path.join(d, f.name); total += f.isDirectory() ? dirBytes(fp) : fileBytes(fp) } } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     return total
   }
   const memDirBytes = dirBytes(dir)

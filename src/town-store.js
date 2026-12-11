@@ -76,10 +76,10 @@ export function openTownDb({ file, dir } = {}) {
 }
 
 export function closeTownDb({ file } = {}) {
-  if (!file) { for (const [k, db] of connections) { try { db.close(); } catch {} connections.delete(k); } return true; }
+  if (!file) { for (const [k, db] of connections) { try { db.close(); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ } connections.delete(k); } return true; }
   const db = connections.get(file);
   if (!db) return false;
-  try { db.close(); } catch {}
+  try { db.close(); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   connections.delete(file);
   return true;
 }

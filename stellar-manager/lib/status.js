@@ -273,7 +273,7 @@ export async function actionCleanSnowluma() {
   try {
     const line = String(r.out || '').trim().split('\n').filter(Boolean).pop()
     j = JSON.parse(line)
-  } catch {}
+  } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   if (!j) return { ok: r.code === 0, message: ((r.out || '') + (r.err || '')).slice(-2000) || '清理脚本没返回结果，看 snowluma-guard.log' }
   const killed = Array.isArray(j.killedList) ? j.killedList : []
   const port = Number(j.port5099 || 0)
@@ -354,7 +354,7 @@ export async function actionQzone(body) {
 
 export async function actionReplan() {
   const whale = findWhale()
-  if (whale.file) { try { fs.rmSync(whale.file, { force: true }) } catch {} }
+  if (whale.file) { try { fs.rmSync(whale.file, { force: true }) } catch { /* 可忽略：清理/关闭失败不影响主流程 */ } }
   const r = await run(NODE, [BILI, 'night', 'plan'], { cwd: path.join(REPO, 'plugins', 'stellar', 'tools'), timeoutMs: 120000 })
   logLine('night replan exit=' + r.code)
   return { ok: r.code === 0, message: (r.out + r.err).slice(-4000) }

@@ -3,6 +3,7 @@
 // ②「进行中的话题」别被一周前的地狱笑话占着，只留最新的。
 // 这里只做静态契约 + 纯函数断言，不发 QQ、不启动桥接、不碰生产 state。
 import assert from 'node:assert/strict';
+import { readBridgeSource } from './bridge-source.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -11,8 +12,9 @@ import { buildStickerFile, buildStickerContext } from '../src/sticker-lib.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const bridgeSource = read('src/bridge.js');
+const bridgeSource = readBridgeSource(path.join(ROOT, 'src', 'bridge.js'));
 const mcpSource = read('src/mcp-snowluma-safe.js');
+const descriptorsSource = read('src/tools/descriptors.js');
 const presetSource = read('dsh/agent-presets/qq-chat-v2/agent.cordis.yml');
 const stickerSource = read('src/sticker-lib.js');
 
@@ -93,7 +95,7 @@ test('预设里声明了模型侧三个例外工具，并指向附件文件', ()
 test('小镇规则也走按需文件，不在唤醒里背整段', () => {
   const i = mcpSource.indexOf("'stellar_prompt_file'");
   const seg = mcpSource.slice(i, i + 4200);
-  assert.match(seg, /z\.enum\(\['stickers', 'snapshot', 'town'\]\)/, 'file 枚举要含 town');
+  assert.match(descriptorsSource, /z\.enum\(\['stickers', 'snapshot', 'town'\]\)/, 'file 枚举要含 town');
   assert.match(mcpSource, /PROMPT_ATTACHMENT_FILES = \{ stickers: 'stickers\.md', town: 'town\.md' \}/, 'town 映射到 town.md');
   const bridge = bridgeSource;
   assert.match(bridge, /promptDir: PROMPT_DIR/, '桥接要把 promptDir 传给小镇提示');

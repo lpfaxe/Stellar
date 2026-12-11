@@ -9,12 +9,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findNodeExe } from '../../../src/node-path.js';
-import { HOME as CENTRAL_HOME, DSH_HOME as CENTRAL_DSH_HOME, STELLAR_DIR as CENTRAL_STELLAR_DIR } from '../../../src/dsh-paths.js';
+import { HOME as CENTRAL_HOME, DSH_HOME as CENTRAL_DSH_HOME, STELLAR_DIR as CENTRAL_STELLAR_DIR } from '../../../src/core/paths.js';
 
 export { findNodeExe };
 
 export const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// 2026-12-10 S2-3：统一走 src/dsh-paths.js（HOME 解析失败会抛错，不再落到 CWD）。
+// 2026-12-10 S2-3：统一走 src/core/paths.js（HOME 解析失败会抛错，不再落到 CWD）。
 export const HOME = CENTRAL_HOME;
 export const DSH_HOME = CENTRAL_DSH_HOME;
 export const STATE_DIR = CENTRAL_STELLAR_DIR;
@@ -90,7 +90,7 @@ export const EXTENSIONS_DIR = path.join(PLUGIN_ROOT, 'extensions');
 
 export function ensureDirs() {
   for (const dir of [STATE_DIR, BACKUP_DIR, MEMORY_DIR, MEMORY_DIR, QQ_STATE_DIR, BILI_DIR]) {
-    try { fs.mkdirSync(dir, { recursive: true }); } catch {}
+    try { fs.mkdirSync(dir, { recursive: true }); } catch { /* 可忽略：原逻辑有意兜底 */ }
   }
 }
 
@@ -103,6 +103,6 @@ export function maskPath(input) {
     if (DSH_HOME) text = text.split(DSH_HOME).join('$DSH_HOME');
     if (HOME) text = text.split(HOME).join('%USERPROFILE%');
     text = text.replace(/[A-Za-z]:\\Users\\[^\\/]+/g, '%USERPROFILE%');
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   return text;
 }

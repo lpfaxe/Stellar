@@ -105,7 +105,7 @@ export async function syncTownChatBinding(input = {}) {
     const status = Number(res?.status) || 0;
     if (status < 200 || status >= 300) {
       let message = '';
-      try { message = (await res.text()).slice(0, 300); } catch {}
+      try { message = (await res.text()).slice(0, 300); } catch { /* 可忽略：原逻辑有意兜底 */ }
       const record = { ok: false, sid, at: now, status, error: message || `HTTP ${status}` };
       writeChatBind(stellarDir, record);
       log(`[town-chat-sync] 绑定失败（HTTP ${status}）：${record.error}`);

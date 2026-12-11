@@ -176,9 +176,9 @@ assert.ok(bridge.includes('learnerBudgetBlock'), '黑话学习没有接「其他
 assert.ok(bridge.includes('当日 token 额度'), '唤醒提示词没有把「近 24h 花费」改成当日额度');
 assert.ok(bridge.includes('5000 字'), '唤醒提示词没有覆盖「5000 字长文」场景');
 assert.ok(bridge.includes('拆成 10 条'), '唤醒提示词没有明确拒绝「拆成 10 条」');
-const mcp = fs.readFileSync(new URL('../src/mcp-snowluma-safe.js', import.meta.url), 'utf8');
-assert.ok(mcp.includes('一次最多 8 条'), 'MCP 发送工具描述没有写一次最多 8 条');
-assert.ok(mcp.includes('不要拆成 10 条'), 'MCP 发送工具描述没有覆盖长文拆 10 条');
+const descriptors = fs.readFileSync(new URL('../src/tools/descriptors.js', import.meta.url), 'utf8');
+assert.ok(descriptors.includes('一次最多 8 条'), 'MCP 发送工具描述没有写一次最多 8 条');
+assert.ok(descriptors.includes('不要拆成 10 条'), 'MCP 发送工具描述没有覆盖长文拆 10 条');
 const preset = fs.readFileSync(new URL('../dsh/agent-presets/qq-chat-v2/agent.cordis.yml', import.meta.url), 'utf8');
 assert.ok(preset.includes('5000 字长文不要逐条搬运'), 'reserved2 preset 没有覆盖长文/拆 10 条');
 const scheduler = fs.readFileSync(new URL('../plugins/stellar/lib/scheduler.js', import.meta.url), 'utf8');

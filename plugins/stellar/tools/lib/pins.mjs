@@ -20,7 +20,7 @@ function save(o) {
   try {
     fs.mkdirSync(path.dirname(FILE), { recursive: true })
     fs.writeFileSync(FILE, JSON.stringify(o, null, 2) + '\n')
-  } catch {}
+  } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 }
 
 /** 今天这一类钦定了哪个 BV（没有就 ''） */

@@ -92,7 +92,7 @@ function readInboxLines() {
     try {
       const text = fs.readFileSync(file, 'utf8');
       for (const line of text.split('\n')) if (line.trim()) lines.push(line);
-    } catch {}
+    } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   }
   return lines.slice(-4000);
 }

@@ -34,9 +34,9 @@ function readLines(file) {
   try {
     for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
       if (!line.trim()) continue
-      try { out.push(JSON.parse(line)) } catch (e) {}
+      try { out.push(JSON.parse(line)) } catch (e) { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', String(e?.message || e).slice(0, 200)) }
     }
-  } catch (e) {}
+  } catch (e) { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', String(e?.message || e).slice(0, 200)) }
   return out
 }
 
@@ -75,7 +75,7 @@ function readMemoryJobs() {
   } catch (e) {
     return { ok: false, reason: 'read-failed', info, error: String((e && e.message) || e) }
   } finally {
-    try { if (db) db.close() } catch (e) {}
+    try { if (db) db.close() } catch (e) { /* 可忽略：清理/关闭失败不影响主流程 */ }
   }
 }
 

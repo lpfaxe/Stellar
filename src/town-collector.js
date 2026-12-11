@@ -93,7 +93,7 @@ export async function collectTownOnce({ client, db, now = Date.now(), withImpres
     pruneImpressions({ beforeMs: nowMs - 30 * 86400000, max: IMPRESSION_MAX, db: conn });
   } catch (err) { result.errors.push('prune: ' + String((err && err.message) || err).slice(0, 120)); }
 
-  try { result.stats = townStats({ db: conn }); } catch {}
+  try { result.stats = townStats({ db: conn }); } catch { /* 可忽略：原逻辑有意兜底 */ }
   result.ok = result.errors.length === 0;
   return result;
 }

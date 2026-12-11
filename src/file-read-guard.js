@@ -17,7 +17,7 @@ export const FILE_READ_DENY_RE = /^(?:\.credentials.*|credentials\.json|owner-cr
 export function fileReadRoots({ workspaceRoot, stellarRoot, dshHome }) {
   const roots = [];
   const push = (label, dir) => {
-    try { roots.push({ label, dir: fsSync.realpathSync(dir) }); } catch { /* 不存在就跳过 */ }
+    try { roots.push({ label, dir: fsSync.realpathSync(dir) }); } catch { /* 不存在就跳过 */  /* 可忽略：原逻辑有意兜底 */ }
   };
   push('工作区', workspaceRoot);
   push('stellar', stellarRoot);

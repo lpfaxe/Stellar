@@ -208,7 +208,7 @@ export function startMemoryDbTimer({ log = () => {}, readConfig = null, asker = 
   const cfgReader = typeof readConfig === 'function' ? readConfig : () => ({});
   const run = () => {
     let cfg = {};
-    try { cfg = cfgReader() || {}; } catch {}
+    try { cfg = cfgReader() || {}; } catch { /* 可忽略：原逻辑有意兜底 */ }
     tick(log, cfg, asker).catch(() => {});
   };
   initial = setTimeout(run, FIRST_DELAY_MS);

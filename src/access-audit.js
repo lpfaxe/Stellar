@@ -12,7 +12,7 @@ export function auditAccessBlock(stateDir, reason, info = {}) {
     const file = path.join(stateDir, 'access-audit.jsonl')
     try {
       if (fs.statSync(file).size > 2 * 1024 * 1024) fs.renameSync(file, file + '.1')
-    } catch {}
+    } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     const line = JSON.stringify({
       at: new Date().toISOString(),
       reason: String(reason || 'blocked'),

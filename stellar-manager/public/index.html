@@ -114,7 +114,7 @@
     <div class="appr-list" id="approvalsList"></div>
     <div class="attention-empty" id="approvalsEmpty"><b>没有待批</b><span>有非主人请求发说说、评论、生图之类的动作时，会显示在这里。</span></div>
   </section>
-  <section class="card mood-card" id="moodCard" data-tab="overview">
+  <section class="card mood-card" id="moodCard" data-tab="overview" data-card-module="/js/cards/mood-card.js">
     <h2>她的心情 <span class="hint">影子模式 · 只记录，不改提示词</span></h2>
     <p class="muted">这是「语气」不是「态度」：数值只决定她说话时松不松，不改事实判断、不会冷落谁。现在这一版只画曲线，一个字都没进提示词——先跑几天看曲线合不合理，再决定要不要开注入。</p>
     <div class="mood-head">
@@ -390,7 +390,7 @@
     <p class="muted">她在 QQ 里听到「后天提醒我买东西」会记在这里；你也能替她加。到点调度器先叫醒她，她再用 QQ 提醒「提醒谁」里那个人。过期未提醒的会标红；<b>已完成超过 7 天的会自动清掉</b>，没做完的、已取消的不会动。</p>
   </section>
 
-  <section class="card" id="customTaskCard" data-tab="her">
+  <section class="card" id="customTaskCard" data-tab="her" data-card-module="/js/cards/custom-task-card.js">
     <h2>她的任务 <span class="hint">你排给她的：每天 / 每周几 / 一次性，到点叫醒她去做</span></h2>
     <div class="row wrap">
       <b id="ctSummary" class="todo-summary">读取中…</b>
@@ -1150,7 +1150,6 @@
 <script src="/js/status.js"></script>
 <script src="/js/report.js"></script>
 <script src="/js/todos.js"></script>
-<script src="/js/custom-tasks.js"></script>
 <script src="/js/approvals-panel.js"></script>
 <script src="/js/dynamics.js"></script>
 <script src="/js/daily-tasks.js"></script>
@@ -1184,7 +1183,7 @@
 <script src="/js/notepad.js"></script>
 <script src="/js/tool-health.js"></script>
 <script src="/js/update-check.js"></script>
-<script src="/js/mood-panel.js"></script>
+<script type="module" src="/js/cards.js"></script>
 <script src="/js/widgets.js"></script>
 <script src="/js/boot.js"></script>
 </body>

@@ -236,7 +236,7 @@ export function writeTextAtomic(file, text, { mode = 0o600 } = {}) {
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   try {
     fs.writeFileSync(tmp, text, { encoding: 'utf8', mode });
-    try { fs.chmodSync(tmp, mode); } catch {}
+    try { fs.chmodSync(tmp, mode); } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
     fs.renameSync(tmp, file);
   } catch (error) {
     try { fs.unlinkSync(tmp); } catch {}

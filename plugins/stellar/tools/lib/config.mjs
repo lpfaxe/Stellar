@@ -198,12 +198,12 @@ export function config() {
   try {
     const stat = fs.statSync(configPath)
     key = `${stat.mtimeMs}:${stat.size}`
-  } catch { /* 没有用户配置 */ }
+  } catch { /* 没有用户配置 */  /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   if (cache && key === cacheKey) return cache
   const health = configHealth()
   let user = {}
   if (health.ok) {
-    try { user = JSON.parse(fs.readFileSync(configPath, 'utf8')) } catch { /* 已由 configHealth 判过；这里保持默认 */ }
+    try { user = JSON.parse(fs.readFileSync(configPath, 'utf8')) } catch { /* 已由 configHealth 判过；这里保持默认 */  /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   }
   if (!health.ok) {
     cache = { ...FAILSAFE }
@@ -215,7 +215,7 @@ export function config() {
     cache.__configFile = configPath
     if (warnedParseError !== health.error) {
       warnedParseError = health.error
-      try { console.error('[config] ' + health.code + '：' + health.error + ' —— ' + health.hint) } catch {}
+      try { console.error('[config] ' + health.code + '：' + health.error + ' —— ' + health.hint) } catch { /* 可忽略：原逻辑有意兜底 */ }
     }
   } else {
     cache = merge(DEFAULTS, user)
@@ -233,7 +233,7 @@ export function config() {
   // ★只把**有值**的键并进去：写成 `{ videoTargetPerDay: lim.videoTargetPerDay }` 时
   //   lim 里没有这个键，merge 会拿 undefined 盖掉配置值（PITFALLS #314）。
   let mode = 'normal'
-  try { mode = currentRunMode({ config: user }).mode } catch { /* 读不到状态就按正常模式 */ }
+  try { mode = currentRunMode({ config: user }).mode } catch { /* 读不到状态就按正常模式 */  /* 可忽略：原逻辑有意兜底 */ }
   if (mode !== 'normal' && !process.env.STELLAR_NO_MODE_LIMITS) {
     const lim = modeLimits(mode)
     const over = {}

@@ -82,8 +82,8 @@ ok(!/act\('visit'/.test(scheduler) && !/act\('play'/.test(scheduler) && !/act\('
 ok(!scheduler.includes("client.act("), '调度器完全不调用 act()');
 
 // 5. 定时器挂载 / 停止 / 退休
-ok(schedulerFile.includes('town.collectTick().catch(() => {}) }, 35_000'), '启动后 35s 跑第一次采集');
-ok(schedulerFile.includes('town.tick().catch(() => {}) }, 38_000'), '启动后 38s 跑第一次唤醒检查');
+ok(schedulerFile.includes("town.collectTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 35_000"), '启动后 35s 跑第一次采集');
+ok(schedulerFile.includes("town.tick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 38_000"), '启动后 38s 跑第一次唤醒检查');
 ok(/setInterval\(\(\) => \{\s*town[\s\S]{0,200}?\}, 60_000\)/.test(scheduler), '每分钟一个独立的小镇定时器（采集+唤醒）');
 ok(scheduler.includes('clearInterval(timerTown)'), 'stop() 会清掉小镇定时器');
 ok(/retire[\s\S]{0,400}town\.sessionId/.test(schedulerFile), 'retire() 会收掉影子会话');

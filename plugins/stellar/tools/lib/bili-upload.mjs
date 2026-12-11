@@ -39,7 +39,7 @@ async function jfetch(url, init = {}) {
   const res = await fetch(url, init)
   const text = await res.text()
   let json = null
-  try { json = JSON.parse(text) } catch {}
+  try { json = JSON.parse(text) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   return { status: res.status, json, text: text.slice(0, 400) }
 }
 
@@ -86,7 +86,7 @@ export async function uploadParts(cred, pre, file, { onProgress } = {}) {
     if (!put.ok) throw new Error('第 ' + partNumber + '/' + total + ' 片上传失败：HTTP ' + put.status)
     const bodyText = await put.text()
     let etag = ''
-    try { etag = String(JSON.parse(bodyText)?.etag || '') } catch {}
+    try { etag = String(JSON.parse(bodyText)?.etag || '') } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     if (!etag) etag = crypto.createHash('md5').update(chunk).digest('hex')
     parts.push({ partNumber, etag })
     onProgress?.(partNumber, total)

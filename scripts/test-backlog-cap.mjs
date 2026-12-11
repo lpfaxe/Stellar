@@ -1,9 +1,10 @@
 // Phase 3：启动补唤醒必须限量，且默认从 5 降到 3；防止重启后一次叫醒太多冷会话。
 import assert from 'node:assert/strict';
+import { readBridgeSource } from './bridge-source.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+const bridge = readBridgeSource(path.resolve('src/bridge.js'));
 assert.ok(bridge.includes('backlogMaxSessions: 3'), '默认 backlogMaxSessions 必须是 3');
 assert.ok(bridge.includes('backlogMaxSessions'), 'backlog 上限必须可配置');
 assert.ok(!bridge.includes('all.sort((a, b) => b.unread - a.unread).slice(0, 5)'), '旧的硬编码 5 必须移除');

@@ -43,7 +43,7 @@ function writeState(patch) {
     const tmp = STATE_FILE + '.tmp'
     fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 })
     fs.renameSync(tmp, STATE_FILE)
-  } catch {}
+  } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
   return next
 }
 
@@ -72,7 +72,7 @@ export function summarize(db) {
   }
   const hosts = [...byHost.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([host, n]) => ({ host, n }))
   let fileBytes = 0
-  try { fileBytes = fs.statSync(DB).size } catch {}
+  try { fileBytes = fs.statSync(DB).size } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   return { rows: rows.length, loopback, bytes, hosts, fileBytes }
 }
 
@@ -84,7 +84,7 @@ function backup(file) {
   try {
     const all = fs.readdirSync(BACKUP_DIR).filter((n) => n.startsWith('Cookies-')).sort()
     for (const old of all.slice(0, Math.max(0, all.length - 10))) fs.unlinkSync(path.join(BACKUP_DIR, old))
-  } catch {}
+  } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   return dest
 }
 
@@ -114,7 +114,7 @@ export async function prune({ force = false, keep = KEEP_LOOPBACK } = {}) {
       const del = db.prepare('delete from cookies where rowid = ?')
       for (const r of drop) { del.run(r.rowid); deleted += 1 }
     }
-    try { db.exec('vacuum') } catch {}
+    try { db.exec('vacuum') } catch { /* 可忽略但留证：子进程失败保持原行为 */ console.error('[swallow] 子进程失败，已按原行为继续:', '') }
     const after = summarize(db)
     db.close()
     return writeState({

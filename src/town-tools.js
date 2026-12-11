@@ -218,7 +218,7 @@ export function registerTownTools(server, { dshHome, z, ownerOnlyError, log = ()
               const built = snapMod.buildSnapshot({ now: Date.now(), status, bonds, lobby });
               const fresh = { at: built.at, day: built.day, status: built.status, bonds: built.bonds, lobby: built.lobby, budget: snap?.budget, actions: snap?.actions, guard: snap?.guard, recall: snap?.recall };
               return { content: [{ type: 'text', text: TOWN_TOOL_NOTE + '\n\n【现场取的，不走快照】\n' + townNowDigest(fresh, wake) }] };
-            } catch { /* 联网失败就退回快照，下面还有 */ }
+            } catch { /* 联网失败就退回快照，下面还有 */  /* 可忽略：原逻辑有意兜底 */ }
           }
         }
         if (!snap) {
@@ -342,7 +342,7 @@ export function registerTownTools(server, { dshHome, z, ownerOnlyError, log = ()
 
   /** 相册同步的日志走 stderr（桥接把 MCP server 的 stderr 收进 bridge.log）；不许再静音。 */
   function logTownAlbum(message) {
-    try { console.error(String(message)) } catch { /* 没有 console 就算了 */ }
+    try { console.error(String(message)) } catch { /* 没有 console 就算了 */  /* 可忽略：原逻辑有意兜底 */ }
   }
 
   /** 造一个只读客户端；没有登记鱼时回 null（工具回一句「还没登记」而不是报错）。 */
@@ -522,7 +522,7 @@ export function registerTownTools(server, { dshHome, z, ownerOnlyError, log = ()
       if (rec && rec.paused === true) {
         return { ok: false, text: '小镇因为超支被停掉了（guard.json 记着暂停），先去控制台把「进小镇」重新打开。' };
       }
-    } catch { /* 没有 guard.json = 没触发过，正常 */ }
+    } catch { /* 没有 guard.json = 没触发过，正常 */  /* 可忽略：原逻辑有意兜底 */ }
     const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
     // 2026-11-21 修：这里**不再**因为「官方插件在答题」就一律拒绝。
     // 插件接的是**牌局回合**（长轮询 /turns），而「去不去、坐不坐、出不出门」是她自己的主动动作：

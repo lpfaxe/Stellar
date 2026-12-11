@@ -128,7 +128,7 @@ export function createBiliCardSender({
     let pic = httpsifyImage(card?.pic);
     let info = null;
     if (!title || (mode === 'miniapp' && !pic)) {
-      try { info = await fetchVideoInfo(bvid); } catch {}
+      try { info = await fetchVideoInfo(bvid); } catch { /* 可忽略但留证：网络失败保持原行为 */ console.error('[swallow] 网络失败，已按原行为继续:', '') }
       if (!title) title = clampText(info?.title, 120);
       if (!pic) pic = httpsifyImage(info?.pic);
     }

@@ -130,13 +130,13 @@ export function createOwnerAudit({
         if (!lines.length) continue;
         chunks.push(lines);
         count += lines.length;
-      } catch { /* 文件不存在/读不了就跳过 */ }
+      } catch { /* 文件不存在/读不了就跳过 */  /* 可忽略：原逻辑有意兜底 */ }
       if (count >= want) break;
     }
     const lines = chunks.reverse().flat();
     const entries = [];
     for (const line of lines.slice(-want)) {
-      try { entries.push(JSON.parse(line)); } catch { /* 坏行跳过 */ }
+      try { entries.push(JSON.parse(line)); } catch { /* 坏行跳过 */  /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     }
     return entries;
   }

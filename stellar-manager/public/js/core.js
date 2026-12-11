@@ -10,7 +10,7 @@ function switchTab(name) {
   if (name === 'ops') name = 'developer';
   if (TABS.indexOf(name) < 0) name = 'overview';
   state.tab = name;
-  try { localStorage.setItem('stellar-tab', name); } catch (e) {}
+  try { localStorage.setItem('stellar-tab', name); } catch (e) { /* 可忽略：原逻辑有意兜底 */ }
   document.querySelectorAll('main > section.card').forEach(function (card) {
     card.classList.toggle('active', card.dataset.tab === name);
   });
@@ -29,11 +29,11 @@ try {
   state.tab = localStorage.getItem('stellar-tab') || localStorage.getItem('surfcore-tab') || 'overview';
   if (state.tab === 'ops') state.tab = 'developer';
   if (localStorage.getItem('surfcore-tab')) localStorage.removeItem('surfcore-tab');
-} catch (e) {}
+} catch (e) { /* 可忽略：原逻辑有意兜底 */ }
 try {
   var qTab = new URLSearchParams(location.search).get('tab');
   if (qTab) state.tab = qTab === 'ops' ? 'developer' : qTab;
-} catch (e) {}
+} catch (e) { /* 可忽略：原逻辑有意兜底 */ }
 function setMsg(node, text, ok) {
   node.textContent = text || '';
   node.className = 'msg' + (ok === true ? ' ok' : ok === false ? ' bad' : '');

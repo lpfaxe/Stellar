@@ -3171,6 +3171,20 @@ body.unslop #tabbar button { position:relative; }
 /* 花费页头像：背景图要铺满圆形，不漏边 */
 .peer-avatar { background-size: cover; background-position: center; background-repeat: no-repeat; }
 
+/* 早上自动联网：字段一格一格排，窄屏自动落成一列 */
+.nsc-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:12px 14px; margin:12px 0; }
+.nsc-grid label { font-size:12px; color:var(--muted); }
+.nsc-grid label.nsc-line { flex-direction:row; align-items:center; gap:8px; color:var(--text); font-size:13px; }
+.nsc-grid input, .nsc-grid select { width:100%; }
+.nsc-grid label.nsc-line input { width:auto; }
+.nsc-grid label.nsc-span { grid-column:1/-1; }
+.nsc-grid input:disabled, .nsc-grid select:disabled { opacity:.45; cursor:not-allowed; }
+.nsc-state { margin-top:10px; font-size:13px; line-height:1.75; color:var(--text-2); }
+.nsc-state b { color:var(--text); font-weight:600; }
+.nsc-state .nsc-bad { color:#ff8b8b; }
+.nsc-state .nsc-ok { color:#59d18c; }
+.nsc-out { margin-top:10px; max-height:260px; overflow:auto; padding:10px 12px; border-radius:var(--radius-sm); background:rgba(0,0,0,.32); border:1px solid var(--line-soft); font-size:12px; line-height:1.6; white-space:pre-wrap; word-break:break-all; }
+
 /* ── 她的心情（影子模式，2026-12-10） ──────────────────────────────────
    一屏一个亮元素：只有「心情数值」用主色，曲线其余两维压到 30% 透明。
    颜色全部走 :root 令牌，浅色主题自动跟随。 */
@@ -3201,3 +3215,17 @@ body.unslop #tabbar button { position:relative; }
   .mood-field input { width:64px; }
 }
 
+
+/* P2：卡片清单横幅与扩展卡（失败可见、可重试） */
+.cards-error { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:0 0 14px; padding:10px 14px; border:1px solid var(--bad); border-radius:10px; background:color-mix(in srgb, var(--bad) 12%, var(--card-2)); color:var(--text); font-size:13px; }
+.cards-error[hidden] { display:none; }
+.cards-error .cards-error-text { flex:1 1 320px; min-width:0; color:var(--bad); }
+.ext-card { border-style:dashed; }
+.ext-card > h2 { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+.ext-card > h2 .hint { font-weight:400; font-size:12px; color:var(--muted); }
+.ext-card-body { margin-top:10px; color:var(--text-2); font-size:13px; line-height:1.6; }
+.ext-card-body > :first-child { margin-top:0; }
+.ext-card-body > :last-child { margin-bottom:0; }
+.ext-card-body table { border-collapse:collapse; width:100%; }
+.ext-card-body th, .ext-card-body td { padding:5px 8px; border-bottom:1px solid var(--line); text-align:left; }
+.ext-card-body pre { overflow:auto; padding:10px; border-radius:8px; background:var(--card-2); border:1px solid var(--line); }

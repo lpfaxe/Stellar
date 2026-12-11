@@ -68,7 +68,7 @@ function localOcrFile(filePath, { width = 2200, maxPages = 30, timeoutMs = 12000
       '-MaxPages', String(Math.max(1, Math.min(200, maxPages)))
     ], { timeout: timeoutMs, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
     let raw = '';
-    try { raw = fs.readFileSync(outPath, 'utf8'); } catch { }
+    try { raw = fs.readFileSync(outPath, 'utf8'); } catch {  /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     if (!raw) {
       const reason = run.error?.code === 'ETIMEDOUT'
         ? 'OCR 超时'
@@ -81,7 +81,7 @@ function localOcrFile(filePath, { width = 2200, maxPages = 30, timeoutMs = 12000
     const note = parsed.ok ? '' : parsed.error;
     return { ok: parsed.ok, text: parsed.text, pages: parsed.pages, ms: Date.now() - started, note, provider: 'local' };
   } finally {
-    try { fs.rmSync(dir, { recursive: true, force: true }); } catch { }
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch {  /* 可忽略：清理/关闭失败不影响主流程 */ }
   }
 }
 

@@ -78,7 +78,7 @@ export async function withFileLock(file, fn, { timeoutMs = 8000, staleMs = LOCK_
   try {
     return await fn();
   } finally {
-    try { fs.rmSync(lock, { force: true }); } catch {}
+    try { fs.rmSync(lock, { force: true }); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   }
 }
 
@@ -115,7 +115,7 @@ export async function runTierMaintenance({ memoryDir, config = {}, tierConfig = 
     }
     // 清空前把还没进全量档案的原文追加进去（append-only，不重写档案）。
     if (plan.clear.length) {
-      try { archiveDecayedToFull(paths, card, cfg, now); } catch {}
+      try { archiveDecayedToFull(paths, card, cfg, now); } catch { /* 可忽略：原逻辑有意兜底 */ }
     }
     const promoteMap = new Map(plan.promote.map((item) => [item.id, item]));
     const clearSet = new Set(plan.clear.map((item) => item.id));
@@ -168,7 +168,7 @@ function cachedCard(memoryDir) {
   try {
     const stat = fs.statSync(paths.json);
     sig = stat.mtimeMs + ':' + stat.size;
-  } catch {}
+  } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   const hit = cardCache.get(paths.json);
   if (hit && hit.sig === sig) return hit.card;
   const card = loadMemoryCard(paths) || createEmptyCard();

@@ -23,7 +23,7 @@ const worker = await import('../src/memory-worker.js');
 const db = dbmod.openDb({});
 const NOW = Date.now();
 const DAY = dbmod.dayKey(NOW);
-const OWNER = '3025145099';
+const OWNER = '3025145051';
 let seq = 0;
 
 function makeTopic(title, text) {

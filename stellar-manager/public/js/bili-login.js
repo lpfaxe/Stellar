@@ -191,7 +191,9 @@ function blPollOnce() {
     }
   }).catch(function () {
     // 网络抖动不立刻放弃：下一次轮询还会继续；二维码过期由服务端返回。
-  }).finally(function () {
+  
+  /* 可忽略但留证：网络失败保持原行为 */ console.error('[swallow] 网络失败，已按原行为继续:', '')
+}).finally(function () {
     BILI_LOGIN.polling = false;
   });
 }
@@ -208,7 +210,7 @@ function blCancel() {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ id: id }),
     timeoutMs: 10000,
-  }).catch(function () {});
+  }).catch(function () { /* 可忽略：原逻辑有意兜底 */ });
 }
 
 (function blBind() {

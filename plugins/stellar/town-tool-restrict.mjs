@@ -71,7 +71,7 @@ export function apply(ctx) {
     try {
       ctx.tools.restrict({ deny: [toolName] })
       hidden += 1
-    } catch {}
+    } catch { /* 可忽略：原逻辑有意兜底 */ }
   }
   console.log(`[town-tool-restrict] 已从影子会话隐藏 ${hidden}/${HIDDEN_TOOLS.length} 个工具`)
 

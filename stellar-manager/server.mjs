@@ -9,6 +9,7 @@ import { applySecurity, clientIp, crossSite, currentToken, gate, handleLogin, ha
 import { addPrefix, clearPrefixes, isAllowedRemote, readAllow, removePrefix } from './lib/remote-allow.js'
 import { actionCleanSnowluma, actionKeepalive, actionQzone, actionReplan, actionStartBridge, actionStartSnowluma, actionStop, applyPatch, buildJsonlLog, buildStatus, invalidateStatus, readLog, statusCacheStats, summarizeConfig } from './lib/status.js'
 import { buildCost, buildUsageRanges } from './lib/cost.js'
+import { buildCardsManifest } from './lib/cards.js'
 import { addMemoryItem, buildLexicon, buildMemory, buildMemoryTiers, buildStickers, clearMemoryTier, memoryItem, queueMemoryForget, updateMemoryItem } from './lib/memory.js'
 import { buildAgentState } from './lib/her.js'
 import { actionReportRequest, readReports } from './lib/report.js'
@@ -192,6 +193,18 @@ const server = http.createServer(async (req, res) => {
       const cost = await buildCost()
       cost.ranges = buildUsageRanges()
       return sendJson(res, 200, cost)
+    }
+    if (url.pathname === '/api/cards') {
+      try {
+        return sendJson(res, 200, buildCardsManifest())
+      } catch (error) {
+        return sendJson(res, 500, {
+          ok: false,
+          code: 'CARDS_MANIFEST_FAILED',
+          error: '卡片清单读取失败：' + String(error?.message ?? error),
+          hint: '检查 stellar-manager/public/index.html 与 ~/.dsh/stellar/extensions/registry.json；改完点「重试」',
+        })
+      }
     }
     if (url.pathname === '/api/agent') return sendJson(res, 200, buildAgentState())
     if (url.pathname === '/api/memory/tiers') return sendJson(res, 200, buildMemoryTiers({

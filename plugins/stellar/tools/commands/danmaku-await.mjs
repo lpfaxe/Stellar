@@ -12,7 +12,7 @@
 // 启动时会用 gethistory 补一遍"我上任监听退出到这次启动之间"漏掉的弹幕。
 import { accountBili, biliState, biliStateDir } from '../lib/state-paths.mjs'
 import { readCredentialsFile } from '../../../../src/bili-credentials.js'
-import { updateJson } from '../../../../src/state-store.js'
+import { updateJson } from '../../../../src/core/state-store.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
@@ -74,7 +74,7 @@ const saveState = (ts, extraId) => {
       recentIds: [...recentIds].slice(-50),
       recentTexts: [...recentTexts].slice(-20),
     }))
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
 }
 
 const cookieHeader = `SESSDATA=${cred.sessdata}; bili_jct=${cred.bili_jct}; buvid3=${cred.buvid3}`
@@ -92,7 +92,7 @@ try {
   const u = navNow.data?.uname
   if (u && !SELF_NAMES.includes(String(u))) SELF_NAMES.push(String(u))
   log(`自身账号: ${u ?? '?'} (mid ${navNow.data?.mid ?? '?'})  识别名: ${SELF_NAMES.join(' / ')}`)
-} catch {}
+} catch { /* 可忽略：原逻辑有意兜底 */ }
 
 // --seed：把"当前历史里的全部弹幕"标记为已处理，之后只回新消息。
 // 用途：监听断过一段时间后重启，避免把积压的旧弹幕一条条当成新的来叫醒 agent

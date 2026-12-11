@@ -1,5 +1,6 @@
 // 2026-11-01 验收报告 A–D 的回归：结构化 403 / 密钥打码 / 目的历史不串文案 / 超时 code 必填。
 import assert from 'node:assert/strict';
+import { readBridgeSource } from './bridge-source.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -44,7 +45,7 @@ const ok = (cond, label, extra = '') => {
 
 // 3) 桥接接线：A / B / D 的关键分支必须存在
 {
-  const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+  const bridge = readBridgeSource(path.resolve('src/bridge.js'));
   ok(bridge.includes("url.pathname === '/api/notify/owner'"), 'notify/owner 进入 agent-token 白名单');
   ok(bridge.includes("url.pathname === '/api/notice/timeout'"), 'notice/timeout 进入白名单');
   ok(bridge.includes("code: 'CONSOLE_ONLY'"), '外层通用 403 带 code/hint');

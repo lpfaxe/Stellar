@@ -72,12 +72,12 @@ async function downloadCandidate(c) {
   if (!got?.file) return null
   let info = null
   try { info = inspectImageFile(got.file) } catch { info = null }
-  if (!info?.ok) { try { fs.rmSync(got.file, { force: true }) } catch {} ; return null }
+  if (!info?.ok) { try { fs.rmSync(got.file, { force: true }) } catch { /* 可忽略：清理/关闭失败不影响主流程 */ } ; return null }
   return { ...c, ...info, file: got.file, bytes: info.bytes }
 }
 
 function cleanup(list) {
-  for (const it of list) { try { fs.rmSync(it.file, { force: true }) } catch {} }
+  for (const it of list) { try { fs.rmSync(it.file, { force: true }) } catch { /* 可忽略：清理/关闭失败不影响主流程 */ } }
 }
 
 /**
@@ -111,7 +111,7 @@ export async function searchProduct(input = {}, { n = 3, timeoutMs = 90000, prel
     const got = await downloadCandidate(c)
     if (!got) continue
     const check = acceptableImage(got, { minSide: 600, minBytes: 20000, ratioMin: 0.4, ratioMax: 2.6 })
-    if (!check.ok) { try { fs.rmSync(got.file, { force: true }) } catch {} ; continue }
+    if (!check.ok) { try { fs.rmSync(got.file, { force: true }) } catch { /* 可忽略：清理/关闭失败不影响主流程 */ } ; continue }
     downloaded.push(got)
   }
   if (!downloaded.length) {

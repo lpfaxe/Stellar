@@ -23,7 +23,7 @@ import { assertInteractEnabled } from '../lib/interact.mjs'
 import { hasKindSignal } from '../lib/kind-signals.mjs'
 import { ownerOf, findVideoDynamic, createForward, verifyForward } from '../lib/forward.mjs'
 import { gate } from '../lib/quota-gate.mjs'
-import { updateJson } from '../../../../src/state-store.js'
+import { updateJson } from '../../../../src/core/state-store.js'
 import { pinOf, clearPin } from '../lib/pins.mjs'
 import { readCredentialsStrict } from '../../../../src/bili-credentials.js'
 
@@ -95,7 +95,7 @@ const PINNED = pinOf(KIND)
 // ── 状态（先读，补发要用）──────────────────────────────────────
 function loadState() {
   let j = {}
-  try { j = JSON.parse(fs.readFileSync(STATE, 'utf8')) } catch {}
+  try { j = JSON.parse(fs.readFileSync(STATE, 'utf8')) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   if (j && j.date && !j.best && !j.game && !j.anime && !j.gaming) return { best: j }
   return j ?? {}
 }
@@ -247,7 +247,7 @@ if (n < K.minLen || n > K.maxLen) {
     const cfg = JSON.parse(fs.readFileSync(path.join(HOME, '.dsh', 'stellar', 'bili.config.json'), 'utf8'))
     ownerName = String(cfg?.owner?.name ?? '').trim()
     ownerTitle = String(cfg?.persona?.ownerTitle ?? '').trim()
-  } catch {}
+  } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   if (ownerName && BODY.includes('@' + ownerName)) {
     console.error(`✗ 这条动态是**推给所有人**的 —— 不要 @ ${ownerName} ✗`)
     process.exit(7)
@@ -313,7 +313,7 @@ function nodeExe() {
     path.join(HOME, '.dsh', 'dsh-runtimes', 'dsh-primary-runtime', 'dependencies', 'node', 'bin', 'node.exe'),
     process.execPath,
   ]
-  for (const c of cands) { try { if (c && fs.existsSync(c)) return c } catch {} }
+  for (const c of cands) { try { if (c && fs.existsSync(c)) return c } catch { /* 可忽略但留证：子进程失败保持原行为 */ console.error('[swallow] 子进程失败，已按原行为继续:', '') } }
   return process.execPath
 }
 const NODE = nodeExe()
@@ -324,7 +324,7 @@ let avDyn = null
 try {
   const up = await ownerOf(bv)
   if (up) avDyn = await findVideoDynamic(bv, up)
-} catch {}
+} catch { /* 可忽略：原逻辑有意兜底 */ }
 if (avDyn) console.log(`  卡片：找到这条视频的动态（${avDyn.id}），发成**转发**→ 可点视频卡片 ✓`)
 else console.log('  卡片：没找到这条视频的 AV 动态 → 退回"文字 + 链接"')
 
@@ -384,7 +384,7 @@ updateJson(STATE, (cur) => {
   const base = cur && typeof cur === 'object' ? cur : {}
   return { ...base, ...st, [KIND]: st[KIND] }
 })
-try { clearPin(KIND) } catch {}
+try { clearPin(KIND) } catch { /* 可忽略：原逻辑有意兜底 */ }
 
 if (KIND === 'game') advanceRotation(meta.game)
 if (dynId) {
@@ -392,7 +392,7 @@ if (dynId) {
     const cred = readCredentialsStrict(accountBili('credentials.json'))
     const r = await rememberKind(cred, dynId, KIND)
     if (r?.ok) console.log(`  ✓ 已记住这条动态（评论 oid=${r.oid}）—— 以后回评自动记「${K.label}动态回复」账`)
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
 }
 
 try {
@@ -400,5 +400,5 @@ try {
     at, kind: 'daily-dynamic', target: `BV:${bv}`,
     note: `${K.n}类（${K.label}）动态：${BODY.slice(0, 50)}`,
   }) + '\n')
-} catch {}
+} catch { /* 可忽略：原逻辑有意兜底 */ }
 console.log(`\n✓ 今天这类动态发出去了${dynId ? '（dyn=' + dynId + '）' : ''} —— 同类今天不能再发 ✓`)

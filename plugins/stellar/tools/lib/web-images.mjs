@@ -38,7 +38,7 @@ export function pruneDays({ now = Date.now(), keep } = {}) {
     if (!e.isDirectory()) continue
     if (!/^\d{4}-\d{2}-\d{2}$/.test(e.name)) continue
     if (e.name === keepDay) continue
-    try { fs.rmSync(path.join(root, e.name), { recursive: true, force: true }); removed += 1 } catch {}
+    try { fs.rmSync(path.join(root, e.name), { recursive: true, force: true }); removed += 1 } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   }
   return removed
 }
@@ -47,7 +47,7 @@ function appendIndex(entry, now = Date.now()) {
   try {
     fs.mkdirSync(dayDir(now), { recursive: true })
     fs.appendFileSync(indexFile(now), JSON.stringify({ at: Date.now(), ...entry }) + '\n', 'utf8')
-  } catch {}
+  } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 }
 
 /** 读今天的索引（只保留仍存在的文件）。 */
@@ -110,11 +110,11 @@ export function listWebImages({ now = Date.now() } = {}) {
     indexed.set(String(r.name), r)
   }
   let files = []
-  try { files = fs.readdirSync(dir).filter((n) => /\.(jpg|jpeg|png|webp|gif|avif)$/i.test(n)) } catch {}
+  try { files = fs.readdirSync(dir).filter((n) => /\.(jpg|jpeg|png|webp|gif|avif)$/i.test(n)) } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   const images = files.filter((n) => !deleted.has(n)).map((n) => {
     const meta = indexed.get(n) || {}
     let bytes = 0
-    try { bytes = fs.statSync(path.join(dir, n)).size } catch {}
+    try { bytes = fs.statSync(path.join(dir, n)).size } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     return {
       name: n,
       bytes,

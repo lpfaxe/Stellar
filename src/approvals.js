@@ -98,13 +98,13 @@ export function withLock(fn) {
   try {
     return fn();
   } finally {
-    try { fs.closeSync(fd); } catch {}
+    try { fs.closeSync(fd); } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     try {
       const holder = fs.readFileSync(LOCK_FILE, 'utf8').trim();
       if (holder === token) fs.unlinkSync(LOCK_FILE);
       else if (holder) audit('lock-mismatch', { expected: token, holder: holder.slice(0, 80) });
       else if (Date.now() - fs.statSync(LOCK_FILE).mtimeMs < 2000) fs.unlinkSync(LOCK_FILE);
-    } catch {}
+    } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   }
 }
 
@@ -180,7 +180,7 @@ export function storeHealth() {
     const dir = path.dirname(APPROVALS_FILE)
     const prefix = path.basename(APPROVALS_FILE) + '.corrupt-'
     out.corruptBackups = fs.readdirSync(dir).filter((n) => n.startsWith(prefix)).sort().slice(-5)
-  } catch {}
+  } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   if (out.corruptBackups.length) {
     out.ok = false
     out.code = 'APPROVALS_STORE_CORRUPT'
@@ -205,9 +205,9 @@ export function audit(event, info = {}) {
     fs.appendFileSync(APPROVALS_AUDIT, line, 'utf8');
     const st = fs.statSync(APPROVALS_AUDIT);
     if (st.size > 2 * 1024 * 1024) {
-      try { fs.renameSync(APPROVALS_AUDIT, APPROVALS_AUDIT + '.1'); } catch {}
+      try { fs.renameSync(APPROVALS_AUDIT, APPROVALS_AUDIT + '.1'); } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     }
-  } catch {}
+  } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 }
 
 function isExpired(rec, now = Date.now()) {

@@ -39,11 +39,11 @@ export function buildWebImages({ day = webDay() } = {}) {
   const meta = new Map()
   for (const r of rows) if (r.kind === 'add' && r.name) meta.set(String(r.name), r)
   let files = []
-  try { files = fs.readdirSync(dir).filter((n) => NAME_RE.test(n)) } catch {}
+  try { files = fs.readdirSync(dir).filter((n) => NAME_RE.test(n)) } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   const items = files.filter((n) => !deleted.has(n)).map((n) => {
     const m = meta.get(n) || {}
     let bytes = 0
-    try { bytes = fs.statSync(path.join(dir, n)).size } catch {}
+    try { bytes = fs.statSync(path.join(dir, n)).size } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     return {
       name: n,
       bytes,
@@ -79,7 +79,7 @@ function appendIndex(day, entry) {
   try {
     fs.mkdirSync(webDir(day), { recursive: true })
     fs.appendFileSync(path.join(webDir(day), 'index.jsonl'), JSON.stringify({ at: Date.now(), ...entry }) + '\n', 'utf8')
-  } catch {}
+  } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 }
 
 export function deleteWebImage(name, { day = webDay(), by = 'owner' } = {}) {

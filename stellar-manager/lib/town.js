@@ -54,7 +54,7 @@ function readJsonSafe(file, dflt) {
 
 function openRead(file) {
   const db = new DatabaseSync(file, { readOnly: true })
-  try { db.exec('PRAGMA busy_timeout=2000') } catch {}
+  try { db.exec('PRAGMA busy_timeout=2000') } catch { /* 可忽略但留证：子进程失败保持原行为 */ console.error('[swallow] 子进程失败，已按原行为继续:', '') }
   return db
 }
 
@@ -79,7 +79,7 @@ export function listTownNotes({ limit = 80 } = {}) {
     }
   } catch (e) {
     return { ok: false, notes: [], reason: String(e && e.message || e) }
-  } finally { try { db?.close() } catch {} }
+  } finally { try { db?.close() } catch { /* 可忽略：清理/关闭失败不影响主流程 */ } }
 }
 
 export function listTownImpressions() {
@@ -89,7 +89,7 @@ export function listTownImpressions() {
     db = openRead(DB_FILE)
     const rows = db.prepare('SELECT fish_id, name, line, updated_at FROM town_impression ORDER BY updated_at DESC LIMIT 20').all()
     return rows.map((r) => ({ fishId: String(r.fish_id || ''), name: String(r.name || ''), line: String(r.line || ''), updatedAt: Number(r.updated_at) || 0 }))
-  } catch { return [] } finally { try { db?.close() } catch {} }
+  } catch { return [] } finally { try { db?.close() } catch { /* 可忽略：清理/关闭失败不影响主流程 */ } }
 }
 
 export function listTownDays({ limit = 14 } = {}) {
@@ -99,7 +99,7 @@ export function listTownDays({ limit = 14 } = {}) {
     db = openRead(DB_FILE)
     const rows = db.prepare('SELECT day, line, at FROM town_day ORDER BY day DESC LIMIT ?').all(Math.max(1, Math.min(60, Number(limit) || 14)))
     return rows.map((r) => ({ day: String(r.day || ''), line: String(r.line || ''), at: Number(r.at) || 0 }))
-  } catch { return [] } finally { try { db?.close() } catch {} }
+  } catch { return [] } finally { try { db?.close() } catch { /* 可忽略：清理/关闭失败不影响主流程 */ } }
 }
 
 // ── 相册镜像（2026-11-22）─────────────────────────────────────────────
@@ -218,7 +218,7 @@ export function buildTown() {
         impressions: countTable(db, 'SELECT COUNT(*) AS c FROM town_impression'),
         days: countTable(db, 'SELECT COUNT(*) AS c FROM town_day'),
       }
-    } catch {} finally { try { db?.close() } catch {} }
+    } catch { /* 可忽略：清理/关闭失败不影响主流程 */ } finally { try { db?.close() } catch { /* 可忽略：清理/关闭失败不影响主流程 */ } }
   }
   return {
     ok: true,

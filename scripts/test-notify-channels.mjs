@@ -1,5 +1,6 @@
 // 通知通道回归：桌面 toast 脚本不能再用反斜杠转义；QQ 推送只能走控制台专用端点。
 import assert from 'node:assert/strict';
+import { readBridgeSource } from './bridge-source.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildDesktopToastScript } from '../plugins/stellar/tools/lib/desktop-toast.mjs';
@@ -17,7 +18,7 @@ assert.ok(notify.includes('/api/notify/owner'), 'QQ 推送必须走专用端点'
 assert.ok(notify.includes("stdio: ['ignore', 'ignore', 'pipe']"), '桌面通知必须捕获 stderr');
 assert.ok(notify.includes('桌面通知仅支持 Windows'), '非 Windows 不能假装成功');
 
-const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+const bridge = readBridgeSource(path.resolve('src/bridge.js'));
 const store = fs.readFileSync(path.resolve('plugins/stellar/lib/store.js'), 'utf8');
 const client = fs.readFileSync(path.resolve('plugins/stellar/lib/client.js'), 'utf8');
 const plugin = fs.readFileSync(path.resolve('plugins/stellar/lib/index.js'), 'utf8');

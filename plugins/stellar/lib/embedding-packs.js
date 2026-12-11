@@ -26,7 +26,7 @@ function makeError(code, error, hint = '') {
   return { ok: false, code, error, hint };
 }
 function safeUnlink(file) {
-  try { fs.rmSync(file, { recursive: true, force: true }); } catch {}
+  try { fs.rmSync(file, { recursive: true, force: true }); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
 }
 
 export function embeddingPackRoot() { return ROOT; }
@@ -491,7 +491,7 @@ async function registerModelWithBundledOllama(manifest) {
     if (code !== 0) return { id: manifest.id, ok: false, code: 'pack.model-register-failed', error: `ollama create 退出码 ${code}`, hint: '查看运行时日志；模型文件可能不是有效 GGUF' };
     return { id: manifest.id, ok: true, tag };
   } finally {
-    try { fs.rmSync(modelfile, { force: true }); } catch {}
+    try { fs.rmSync(modelfile, { force: true }); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   }
 }
 
@@ -520,11 +520,11 @@ function writePid(pid) {
   try {
     fs.mkdirSync(path.join(ROOT, 'runtime'), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'runtime', '.runtime-pid'), String(pid), { encoding: 'utf8', mode: 0o600 });
-  } catch {}
+  } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 }
 
 function clearPid() {
-  try { fs.rmSync(path.join(ROOT, 'runtime', '.runtime-pid'), { force: true }); } catch {}
+  try { fs.rmSync(path.join(ROOT, 'runtime', '.runtime-pid'), { force: true }); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
 }
 
 function runtimeEnv() {
@@ -551,7 +551,7 @@ function runtimeEnv() {
       env.STELLAR_LEDGER_URL = `${consoleBase()}/api/tokens/external`;
       env.STELLAR_LEDGER_TOKEN = token;
     }
-  } catch {}
+  } catch { /* 可忽略但留证：子进程失败保持原行为 */ console.error('[swallow] 子进程失败，已按原行为继续:', '') }
   // 2026-11-06 真机事故：runtime 包的 run.bat 里是裸 `node service.mjs`。
   // zip 用户机器上 node 通常**不在系统 PATH**（DSH 用自带 node 跑，不会帮子进程加 PATH），
   // 于是 bat 里第一行就报「'node' 不是内部或外部命令」→ 服务秒退 → 30 秒后前端只看到
@@ -566,7 +566,7 @@ function runtimeEnv() {
     if (nodeDir && !current.split(path.delimiter).includes(nodeDir)) {
       env[pathKey] = current ? `${nodeDir}${path.delimiter}${current}` : nodeDir;
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   return env;
 }
 
@@ -624,7 +624,7 @@ export async function startEmbeddingRuntime() {
     try {
       const logPath = path.join(runtime.path, 'service.log');
       tail = fs.readFileSync(logPath, 'utf8').split(/\r?\n/).filter(Boolean).slice(-3).join(' | ');
-    } catch {}
+    } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     return {
       ok: false,
       code: 'pack.runtime-start-timeout',

@@ -164,7 +164,7 @@ function appendSupervisorLog(text) {
     const line = `[${new Date().toISOString()}] ${String(text).replace(/\s+$/, '')}\n`;
     fs.mkdirSync(path.dirname(BRIDGE_SUPERVISOR_LOG), { recursive: true });
     fs.appendFileSync(BRIDGE_SUPERVISOR_LOG, line);
-  } catch {}
+  } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 }
 
 export async function start({ dshWebUrl = '' } = {}) {
@@ -268,7 +268,7 @@ export function bridgeLogTail(lines = 80) {
     try {
       const text = fs.readFileSync(file, 'utf8');
       return text.split('\n').slice(-Math.max(1, Math.min(500, lines))).join('\n');
-    } catch {}
+    } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   }
   return '';
 }

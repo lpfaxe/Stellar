@@ -5,11 +5,15 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
+import * as shimStore from '../src/state-store.js'
 import {
   readJson, writeJsonAtomic, withStateLock, updateJson, sleepSync,
-} from '../src/state-store.js'
+} from '../src/core/state-store.js'
 
-const store = new URL('../src/state-store.js', import.meta.url)
+const store = new URL('../src/core/state-store.js', import.meta.url)
+assert.equal(shimStore.writeJsonAtomic, writeJsonAtomic, '兼容入口必须指向 core 实现')
+assert.equal(shimStore.updateJson, updateJson, '兼容入口必须指向 core 实现')
+
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stellar-state-'))
 const file = path.join(dir, 'ledger.json')
 

@@ -5,6 +5,7 @@
 // 覆盖：各种链接形态（带/不带协议、www/m、b23.tv 短链）、独立 BV 号、去重、
 //       剥链接后的最小清理、纯链接被丢、allow=true 不剥、消息段里保留图片段。
 import path from 'node:path'
+import { readBridgeSource } from './bridge-source.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -108,7 +109,7 @@ ok(!/\n/.test(g.GROUP_LINK_HINT), '提示语是单行（要塞进工具响应）
 
 /* 14. 接线：桥接真的用了它（防止只写模块不接线） */
 const fs = await import('node:fs')
-const bridge = fs.readFileSync(path.join(root, 'src', 'bridge.js'), 'utf8')
+const bridge = readBridgeSource(path.join(root, 'src', 'bridge.js'))
 ok(bridge.includes("from './group-link-guard.js'"), 'bridge.js 引入了 group-link-guard')
 ok(bridge.includes('allowBiliLinksInGroups'), '桥接读 allowBiliLinksInGroups 开关')
 ok(bridge.includes('GROUP_BILI_LINK'), '纯链接被拒时带 GROUP_BILI_LINK 错误码')

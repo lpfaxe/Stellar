@@ -178,6 +178,6 @@ export async function pollBiliLogin(id) {
 export function cancelBiliLogin(id) {
   const key = String(id || '').trim()
   if (!/^qr_[0-9a-f-]{36}$/i.test(key)) return { ok: false, message: '扫码会话 id 不合法' }
-  try { cancelQrLogin(key) } catch {}
+  try { cancelQrLogin(key) } catch { /* 可忽略：原逻辑有意兜底 */ }
   return { ok: true }
 }

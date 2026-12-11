@@ -1,5 +1,6 @@
 // 群分层：小群/大群判定、手动覆盖、阈值、触发跳过。
 import assert from 'node:assert/strict';
+import { readBridgeSource } from './bridge-source.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_GROUP_POLICY, groupTier, normalizeGroupPolicy, shouldSkipTriggerForTier } from '../src/group-policy.js';
@@ -22,7 +23,7 @@ assert.equal(shouldSkipTriggerForTier('atMention', 'large'), false);
 assert.equal(shouldSkipTriggerForTier('nameMention', 'large'), false);
 assert.equal(shouldSkipTriggerForTier('question', 'small'), false);
 
-const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+const bridge = readBridgeSource(path.resolve('src/bridge.js'));
 assert.ok(bridge.includes('groupProfile(key, st)'), 'bridge 必须接群画像');
 assert.ok(bridge.includes('if (!large && tr.question'), '大群必须跳过普通 question');
 assert.ok(bridge.includes('const m = /^group:(\\d+)$/'), '群 key 正则必须能匹配 group:数字');

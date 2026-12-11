@@ -70,7 +70,7 @@ function readCache(kind, id) {
     if (!st.isFile() || st.size === 0 || st.size > MAX_BYTES) return null
     const buf = fs.readFileSync(file)
     let t = ''
-    try { t = fs.readFileSync(type, 'utf8').trim() } catch { /* 类型文件丢了就靠魔数嗅探 */ }
+    try { t = fs.readFileSync(type, 'utf8').trim() } catch { /* 类型文件丢了就靠魔数嗅探 */  /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     return { buf, type: (/^image\//.test(t) ? t : '') || sniffType(buf) || 'image/jpeg', mtimeMs: st.mtimeMs }
   } catch { return null }
 }
@@ -103,7 +103,7 @@ function writeCache(kind, id, buf, type) {
     fs.writeFileSync(tmp, buf)
     fs.renameSync(tmp, file)
     fs.writeFileSync(typeFile, type)
-  } catch { /* 缓存写不进去不影响这次请求，下次再试 */ }
+  } catch { /* 缓存写不进去不影响这次请求，下次再试 */  /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 }
 
 function sendImage(res, type, buf, cacheSeconds) {

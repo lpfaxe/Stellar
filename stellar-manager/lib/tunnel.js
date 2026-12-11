@@ -93,7 +93,7 @@ export function clearNamedTunnel() {
   tunnel.token = ''
   tunnel.mode = 'quick'
   tunnel.hostname = ''
-  try { fs.rmSync(TUNNEL_TOKEN_FILE, { force: true }) } catch {}
+  try { fs.rmSync(TUNNEL_TOKEN_FILE, { force: true }) } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   saveTunnelState()
   return { ok: true, message: '已切回快速隧道（地址每次重启会变）', tunnel: tunnelState() }
 }
@@ -102,7 +102,7 @@ export function saveTunnelState() {
   try {
     fs.mkdirSync(path.dirname(TUNNEL_FILE), { recursive: true })
     fs.writeFileSync(TUNNEL_FILE, JSON.stringify({ enabled: tunnel.enabled, url: tunnel.url, at: tunnel.at, pid: tunnel.pid, mode: tunnel.mode, hostname: tunnel.hostname }, null, 2) + '\n')
-  } catch {}
+  } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 }
 
 export function readTunnelLogUrl() {
@@ -147,7 +147,7 @@ export function spawnTunnel() {
       ...(named ? { env: { ...process.env, TUNNEL_TOKEN: tunnel.token } } : {}),
     })
     child.unref()
-    try { fs.closeSync(fd) } catch {}
+    try { fs.closeSync(fd) } catch { /* 可忽略但留证：网络失败保持原行为 */ console.error('[swallow] 网络失败，已按原行为继续:', '') }
     tunnel.pid = child.pid || 0
     tunnel.url = named && tunnel.hostname ? 'https://' + tunnel.hostname : ''
     tunnel.at = Date.now()
@@ -234,7 +234,7 @@ async function notifyOwnerUrl(url) {
 export function stopTunnel() {
   tunnel.enabled = false
   if (pidAlive(tunnel.pid)) {
-    try { spawn('taskkill.exe', ['/PID', String(tunnel.pid), '/F'], { windowsHide: true, stdio: 'ignore' }) } catch {}
+    try { spawn('taskkill.exe', ['/PID', String(tunnel.pid), '/F'], { windowsHide: true, stdio: 'ignore' }) } catch { /* 可忽略但留证：子进程失败保持原行为 */ console.error('[swallow] 子进程失败，已按原行为继续:', '') }
   }
   tunnel.pid = 0
   tunnel.url = ''
@@ -280,7 +280,7 @@ export function ensureTunnel() {
     const recovered = fresh && fresh !== tunnel.url && /Registered tunnel connection/i.test(tail.slice(-2000))
     if (revoked && !recovered) {
       logLine('快速隧道被回收（Tunnel not found），换一条新的')
-      try { spawn('taskkill.exe', ['/PID', String(tunnel.pid), '/F'], { windowsHide: true, stdio: 'ignore' }) } catch {}
+      try { spawn('taskkill.exe', ['/PID', String(tunnel.pid), '/F'], { windowsHide: true, stdio: 'ignore' }) } catch { /* 可忽略但留证：子进程失败保持原行为 */ console.error('[swallow] 子进程失败，已按原行为继续:', '') }
       tunnel.pid = 0
       tunnel.url = ''
       if (spawnTunnel()) setTimeout(() => refreshTunnelUrl(), 9000).unref?.()
@@ -298,7 +298,7 @@ export function resumeTunnel() {
     // 旧状态里还写着 enabled=true：把残留进程收掉，并把状态改成关闭，避免下次又读到。
     const pid = Number(st.pid || 0)
     if (pidAlive(pid)) {
-      try { spawn('taskkill.exe', ['/PID', String(pid), '/F'], { windowsHide: true, stdio: 'ignore' }) } catch {}
+      try { spawn('taskkill.exe', ['/PID', String(pid), '/F'], { windowsHide: true, stdio: 'ignore' }) } catch { /* 可忽略但留证：子进程失败保持原行为 */ console.error('[swallow] 子进程失败，已按原行为继续:', '') }
     }
     tunnel.enabled = false
     tunnel.pid = 0

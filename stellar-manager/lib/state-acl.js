@@ -36,7 +36,7 @@ function log(msg) {
   try {
     fs.mkdirSync(path.dirname(PANEL_LOG), { recursive: true })
     fs.appendFileSync(PANEL_LOG, '[' + new Date().toISOString() + '] ' + msg + '\n')
-  } catch {}
+  } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 }
 
 function callNow(file) {

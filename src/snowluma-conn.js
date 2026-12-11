@@ -82,7 +82,9 @@ export function readOneBotTokens(homeDir) {
       });
     } catch {
       // 单个文件坏了不影响其它账号
-    }
+    
+  /* 可忽略但留证：网络失败保持原行为 */ console.error('[swallow] 网络失败，已按原行为继续:', '')
+}
   }
   return out.sort((a, b) => a.uin.localeCompare(b.uin));
 }

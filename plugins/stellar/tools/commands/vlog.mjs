@@ -448,14 +448,14 @@ async function cmdReflect(argv) {
       const got = await fetchComments({ aid, want: 8, sort: 'hot' })
       samples.comments = (got.list || []).slice(0, 6).map((c) => ({ like: num(c.like, 0), text: String(c.message || '').slice(0, 120) }))
     }
-  } catch {}
+  } catch { /* 可忽略但留证：网络失败保持原行为 */ console.error('[swallow] 网络失败，已按原行为继续:', '') }
   try {
     const dr = await fetch('https://api.bilibili.com/x/v1/dm/list.so?oid=' + (aid || '') + '&type=1', { headers })
     if (dr.ok) {
       const xml = await dr.text()
       samples.danmaku = Array.from(xml.matchAll(/<d[^>]*>([^<]{1,80})<\/d>/g)).slice(-200).map((m) => m[1]).slice(0, 20)
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   const row = {
     at: nowIso(), id: target.id, bvid, title: target.title,
     view: num(st.view, 0), like: num(st.like, 0), coin: num(st.coin, 0), favorite: num(st.favorite, 0),

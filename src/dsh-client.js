@@ -57,7 +57,9 @@ export function discoverDshLaunchToken() {
         if (match) return match[1];
       } catch {
         // 单个日志文件可能正被 DSH 占用/轮转，跳过继续看更早的日志。
-      }
+      
+  /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '')
+}
     }
   }
   return '';

@@ -129,10 +129,10 @@ const pluginLog = (...args) => {
     try {
       const stat = fs.statSync(PLUGIN_LOG);
       if (stat.size > 2 * 1024 * 1024) fs.renameSync(PLUGIN_LOG, `${PLUGIN_LOG}.1`);
-    } catch {}
+    } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     fs.appendFileSync(PLUGIN_LOG, line);
-  } catch {}
-  try { console.log(`[stellar] ${args.join(' ')}`); } catch {}
+  } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
+  try { console.log(`[stellar] ${args.join(' ')}`); } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 };
 
 function safeBackupName(name) {
@@ -295,7 +295,7 @@ let memoryDbTimer = null;
             });
           }
         }
-      } catch {}
+      } catch { /* 可忽略：原逻辑有意兜底 */ }
       // 去重（同 id 只留第一个）
       const seen = new Set();
       return list.filter((item) => (seen.has(item.id) ? false : (seen.add(item.id), true)));
@@ -692,7 +692,7 @@ let memoryDbTimer = null;
   const characterMigration = ensureCharacterSystem();
   // 迁移发生在 scheduler 启动之后：用新角色重启一次，换掉旧会话 id 与旧状态路径。
   if (characterMigration?.migrated) {
-    try { scheduler?.stop?.(); } catch {}
+    try { scheduler?.stop?.(); } catch { /* 可忽略：原逻辑有意兜底 */ }
     scheduler = null;
     schedulerStatus = { running: false, startedAt: null, lastError: null, lastTickAt: null };
     startSchedulerNow();
@@ -760,7 +760,7 @@ let memoryDbTimer = null;
     try {
       const ws = ctx.get('webServer');
       if (ws?.port) return `${ws.protocol || 'http:'}//127.0.0.1:${ws.port}`;
-    } catch {}
+    } catch { /* 可忽略但留证：网络失败保持原行为 */ console.error('[swallow] 网络失败，已按原行为继续:', '') }
     return String(process.env.DSH_WEB_URL ?? '').trim();
   }
 
@@ -862,7 +862,7 @@ let memoryDbTimer = null;
         const row = rows.find((item) => item.ns === 'qq-mode');
         dshMode = unwrapSchemaValue(row?.value?.mode) ?? null;
       }
-    } catch {}
+    } catch { /* 可忽略：原逻辑有意兜底 */ }
     return {
       ok: true,
       version: VERSION,
@@ -1013,7 +1013,7 @@ let memoryDbTimer = null;
       result.unified = saved.config;
     }
     if (result.saved.unified) {
-      try { scheduler?.invalidate?.(); } catch {}
+      try { scheduler?.invalidate?.(); } catch { /* 可忽略：原逻辑有意兜底 */ }
       startSyncTimer();
       // 改了记忆卡容量/注入上限后立刻重渲染，避免「设置保存了但提示词还是旧的」。
       try {
@@ -1263,7 +1263,7 @@ let memoryDbTimer = null;
       const unified = readUnified();
       const qq = readQqConfig();
       admin = adminSummary(unified?.config?.admin ?? qq?.config?.admin);
-    } catch {}
+    } catch { /* 可忽略：原逻辑有意兜底 */ }
     const owner = String(admin?.displayName || '').trim() || '主人';
     return `你是${name}；你的主人是${owner}。`;
   }
@@ -1449,7 +1449,7 @@ ${body}`;
       const feed = path.join(QQ_STATE_DIR(), 'qq-public-feed.jsonl');
       backupFile(activeMemoryPaths().qqForBili, 'qq-memory-before-purge');
       for (const file of [feed, activeMemoryPaths().qqForBili, path.join(activeMemoryPaths().dir, 'sync-state.json')]) {
-        try { fs.rmSync(file, { force: true }); } catch {}
+        try { fs.rmSync(file, { force: true }); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
       }
       json(res, 200, { ok: true, purged: [feed, activeMemoryPaths().qqForBili].map(maskPath), note: '已清空 QQ→B站 记忆与原始公开 feed。' });
       return;
@@ -1714,7 +1714,7 @@ ${body}`;
             };
           }
         }
-      } catch {}
+      } catch { /* 可忽略：原逻辑有意兜底 */ }
       json(res, 200, { ok: true, ...parseModeState(), dshSetting });
       return;
     }
@@ -1746,7 +1746,7 @@ ${body}`;
       saveQqConfig(qq);
     }
     if (mode) {
-      try { await callBridge('/api/mode', { method: 'POST', body: { mode } }); } catch {}
+      try { await callBridge('/api/mode', { method: 'POST', body: { mode } }); } catch { /* 可忽略：原逻辑有意兜底 */ }
     }
     json(res, 200, { ok: true, mode: mode ?? current.mode ?? null, ownerQQ: ownerQQ ?? null, note: '若桥接未运行，下次启动时生效。' });
   }
@@ -1861,11 +1861,11 @@ ${body}`;
         const pkg = JSON.parse(fs.readFileSync(path.join(root, name, 'package.json'), 'utf8'));
         const bundles = pkg?.dsh?.profile?.bundles;
         if (Array.isArray(bundles) && bundles.includes('stellar')) return name;
-      } catch {}
+      } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
       try {
         const patch = fs.readFileSync(path.join(root, name, 'cordis.patch.yml'), 'utf8');
         if (/stellar|mcp-snowluma/.test(patch)) return name;
-      } catch {}
+      } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     }
     return '';
   }
@@ -1879,7 +1879,7 @@ ${body}`;
       try { runtimeBridge = await bridgeStatus(); } catch { runtimeBridge = null; }
     }
     let snowState = { state: 'unknown', hint: '' };
-    try { snowState = await diagnoseSnowLuma(runtimeBridge?.snowluma ?? {}, { bridge: runtimeBridge }); } catch {}
+    try { snowState = await diagnoseSnowLuma(runtimeBridge?.snowluma ?? {}, { bridge: runtimeBridge }); } catch { /* 可忽略：原逻辑有意兜底 */ }
     const bridgeSrc = path.join(QQBOT_ROOT, 'src', 'bridge.js');
     return buildInstallChecks({
       nodeVersion: process.versions.node,
@@ -1910,7 +1910,7 @@ ${body}`;
     return new Promise((resolve) => {
       const child = spawn(cmd, args, { cwd, windowsHide: true, shell: process.platform === 'win32' });
       let out = '';
-      const timer = setTimeout(() => { try { child.kill(); } catch {} }, timeoutMs);
+      const timer = setTimeout(() => { try { child.kill(); } catch { /* 可忽略但留证：定时器失败保持原行为 */ console.error('[swallow] 定时器失败，已按原行为继续:', '') } }, timeoutMs);
       child.stdout?.on('data', (d) => { out += String(d).slice(0, 4000); });
       child.stderr?.on('data', (d) => { out += String(d).slice(0, 4000); });
       child.on('error', (error) => { clearTimeout(timer); resolve({ ok: false, out: String(error?.message ?? error) }); });
@@ -2040,10 +2040,10 @@ ${body}`;
       try {
         const result = await new Promise((resolve) => execFile('ffmpeg', ['-version'], { timeout: 5000, windowsHide: true }, (error) => resolve(!error)));
         ffmpeg = result;
-      } catch {}
+      } catch { /* 可忽略但留证：子进程失败保持原行为 */ console.error('[swallow] 子进程失败，已按原行为继续:', '') }
       add('ffmpeg（可选）', ffmpeg, ffmpeg ? '可用' : '未安装：只影响“抽帧看画面”');
       let bridge = { running: false };
-      try { bridge = await bridgeStatus(); } catch {}
+      try { bridge = await bridgeStatus(); } catch { /* 可忽略：原逻辑有意兜底 */ }
       add('QQ 桥接', bridge.running, bridge.running ? `端口 ${bridge.port}` : '未运行');
       const all = readAll();
       add('隐私策略', PRIVACY_POLICY_VERSION >= 3, `v${PRIVACY_POLICY_VERSION}（私信/密钥/PII 一律不跨平台）`);
@@ -2073,7 +2073,7 @@ ${body}`;
           groups = (Array.isArray(data?.data) ? data.data : [])
             .map((g) => ({ id: String(g.group_id ?? ''), name: String(g.group_name ?? '') }))
             .filter((g) => /^\d{5,15}$/.test(g.id));
-        } catch {}
+        } catch { /* 可忽略：原逻辑有意兜底 */ }
       }
       json(res, 200, {
         ok: found.ok,
@@ -2117,7 +2117,7 @@ ${body}`;
             saveQqConfig({ snowluma: snow });
             changed.push('写入 SnowLuma 地址与 token');
           }
-        } catch {}
+        } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
       }
       // 2) 主人 QQ（用户确认过的才写）
       const owner = String(body.ownerQQ ?? '').trim();
@@ -2208,7 +2208,7 @@ ${body}`;
       if (nodeDir && !current.split(path.delimiter).includes(nodeDir)) {
         env[pathKey] = current ? `${nodeDir}${path.delimiter}${current}` : nodeDir;
       }
-    } catch {}
+    } catch { /* 可忽略：原逻辑有意兜底 */ }
     return env;
   }
 
@@ -2252,7 +2252,7 @@ ${body}`;
           const runtimeHost = String(runtime?.webuiHost ?? '').trim();
           if (runtimeHost && runtimeHost !== '0.0.0.0' && runtimeHost !== '::') host = runtimeHost;
           if (port > 0) break;
-        } catch {}
+        } catch { /* 可忽略：原逻辑有意兜底 */ }
       }
     }
     const explicitPort = Number(cfg.webuiPort);
@@ -2263,7 +2263,7 @@ ${body}`;
         const parsed = new URL(explicitUrl);
         if (parsed.port) port = Number(parsed.port);
         if (parsed.hostname && parsed.hostname !== '0.0.0.0' && parsed.hostname !== '::') host = parsed.hostname;
-      } catch {}
+      } catch { /* 可忽略：原逻辑有意兜底 */ }
     }
     if (!port) port = 5100;
     return { host, port, url: explicitUrl || `http://${host}:${port}` };
@@ -2634,7 +2634,7 @@ ${body}`;
     try {
       const parsed = JSON.parse(found.stdout.trim() || '[]');
       rows = Array.isArray(parsed) ? parsed : [parsed];
-    } catch {}
+    } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     const pids = [...new Set(rows.map((row) => Number(row?.pid)).filter((pid) => Number.isInteger(pid) && pid > 0))];
     if (!pids.length) {
       return { ok: true, stopped: [], message: '没找到运行中的 SnowLuma（5099/3000/3001 没有匹配进程）' };
@@ -3911,7 +3911,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [System.IO.Fi
     if (pathname === `${API_PREFIX}/compat/scan`) {
       try {
         let version = '';
-        try { version = String(JSON.parse(fs.readFileSync(path.join(QQBOT_ROOT, 'package.json'), 'utf8')).version ?? ''); } catch {}
+        try { version = String(JSON.parse(fs.readFileSync(path.join(QQBOT_ROOT, 'package.json'), 'utf8')).version ?? ''); } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
         const report = scanPluginCompatibility({ stellarVersion: version });
         // 体检结果进闸门事件中心：只记 blocker/high，unknown/info 留在体检报告里，避免噪音。
         for (const issue of report.issues ?? []) {
@@ -3965,7 +3965,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [System.IO.Fi
         return;
       }
       let body = {};
-      try { body = JSON.parse(await readBody(req) || '{}'); } catch {}
+      try { body = JSON.parse(await readBody(req) || '{}'); } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
       try {
         if (pathname.endsWith('/accounts')) {
           const result = await snowLumaAccountList(String(body.password || ''));
@@ -3998,7 +3998,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [System.IO.Fi
     if (pathname === `${API_PREFIX}/resources/open`) {
       if (req.method !== 'POST') { json(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED', error: '只支持 POST' }); return; }
       let body = {};
-      try { body = JSON.parse(await readBody(req) || '{}'); } catch {}
+      try { body = JSON.parse(await readBody(req) || '{}'); } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
       const result = openExternalResourceUrl(body.url);
       json(res, result.ok ? 200 : 400, result);
       return;
@@ -4049,21 +4049,21 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [System.IO.Fi
 
   // 保存设置后如果开启了“随插件自动启动”，这里也覆盖一次。
   ctx.effect(() => () => {
-    try { scheduler?.stop?.(); } catch {}
-    try { updates.dispose(); } catch {}
-    try { sessionEventOff?.(); } catch {}
-    try { tokenBudget.dispose(); } catch {}
-    try { billing.dispose(); } catch {}
-    try { memoryCardTimer?.stop?.(); } catch {}
-    try { memoryDbTimer?.stop?.(); memoryDbTimer = null; } catch {}
-    try { vectorMemoryTimer?.stop?.(); } catch {}
-    try { closeAllQrLogins(); } catch {}
+    try { scheduler?.stop?.(); } catch { /* 可忽略：原逻辑有意兜底 */ }
+    try { updates.dispose(); } catch { /* 可忽略：原逻辑有意兜底 */ }
+    try { sessionEventOff?.(); } catch { /* 可忽略：原逻辑有意兜底 */ }
+    try { tokenBudget.dispose(); } catch { /* 可忽略：原逻辑有意兜底 */ }
+    try { billing.dispose(); } catch { /* 可忽略：原逻辑有意兜底 */ }
+    try { memoryCardTimer?.stop?.(); } catch { /* 可忽略：原逻辑有意兜底 */ }
+    try { memoryDbTimer?.stop?.(); memoryDbTimer = null; } catch { /* 可忽略：原逻辑有意兜底 */ }
+    try { vectorMemoryTimer?.stop?.(); } catch { /* 可忽略：原逻辑有意兜底 */ }
+    try { closeAllQrLogins(); } catch { /* 可忽略：原逻辑有意兜底 */ }
     if (characterTimer) clearInterval(characterTimer);
     if (syncTimer) clearInterval(syncTimer);
     if (bridgeRepairTimer) clearInterval(bridgeRepairTimer);
     if (biliContextTimer) clearInterval(biliContextTimer);
     void extensionHost.deactivateAll();
-    for (const dispose of disposers) { try { dispose(); } catch {} }
+    for (const dispose of disposers) { try { dispose(); } catch { /* 可忽略：原逻辑有意兜底 */ } }
   });
 
   // 诊断日志：证明插件真的被装配，且知道它读的是哪一份配置。

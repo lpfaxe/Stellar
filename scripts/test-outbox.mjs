@@ -1,5 +1,6 @@
 // 出站 outbox：连接失败暂存、上线补发、去重、策略失败不入队。
 import assert from 'node:assert/strict';
+import { readBridgeSource } from './bridge-source.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -70,7 +71,7 @@ try {
   policy.push('private', '789', 'policy');
   const p = await policy.flush('test');
   assert.equal(p.left, 0, '策略失败不能留在队列里反复撞');
-  const bridge = fs.readFileSync('src/bridge.js', 'utf8');
+const bridge = readBridgeSource(path.resolve('src/bridge.js'));
   assert.ok(bridge.includes("createOutbox({") && bridge.includes("flush(`account-online:${source}`)"),
     'bridge 必须在账号上线边沿补发');
   assert.ok(bridge.includes("outbox.flush('timer')") && bridge.includes('/api/console/outbox'),

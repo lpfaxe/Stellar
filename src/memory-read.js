@@ -64,7 +64,7 @@ function noteError(error, log) {
   const now = Date.now();
   if (!log || now - lastErrorAt < 10 * 60 * 1000) return;
   lastErrorAt = now;
-  try { log('记忆库读取失败（本轮回退旧记忆卡）：' + (error?.message ?? error)); } catch {}
+  try { log('记忆库读取失败（本轮回退旧记忆卡）：' + (error?.message ?? error)); } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
 }
 
 function keyOf(ownerId) {

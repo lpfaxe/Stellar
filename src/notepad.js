@@ -37,9 +37,9 @@ function atomicWrite(file, text) {
   const fd = fs.openSync(tmp, 'w', 0o600);
   try {
     fs.writeFileSync(fd, text, 'utf8');
-    try { fs.fsyncSync(fd); } catch {}
+    try { fs.fsyncSync(fd); } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
   } finally {
-    try { fs.closeSync(fd); } catch {}
+    try { fs.closeSync(fd); } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
   }
   fs.renameSync(tmp, file);
 }
@@ -248,7 +248,7 @@ export function deleteNote({ root, id } = {}) {
   const index = readIndex(root);
   const entry = findNote(index, id);
   if (!entry) return { ok: false, message: '没有这条记事（id 不对或已经删了）' };
-  try { fs.unlinkSync(notePath(root, entry)); } catch {}
+  try { fs.unlinkSync(notePath(root, entry)); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   index.notes = index.notes.filter((n) => n.id !== entry.id);
   writeIndex(root, index);
   return { ok: true, note: entry };

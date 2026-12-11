@@ -1,10 +1,11 @@
 // 模型设置契约：设置页 → 宿主代理 → 桥接；保存只是请求，selectModel 回执才算应用。
 import assert from 'node:assert/strict';
+import { readBridgeSource } from './bridge-source.mjs';
 import fs from 'node:fs';
 
 const client = fs.readFileSync('plugins/stellar/lib/client.js', 'utf8');
 const index = fs.readFileSync('plugins/stellar/lib/index.js', 'utf8');
-const bridge = fs.readFileSync('src/bridge.js', 'utf8');
+const bridge = readBridgeSource(new URL('../src/bridge.js', import.meta.url));
 
 assert.match(client, /api\("\/dsh\/model"\)/, '设置页必须请求宿主 /dsh/model');
 assert.match(client, /api\("\/dsh\/effort"/, '设置页必须请求宿主 /dsh/effort');

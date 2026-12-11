@@ -91,7 +91,7 @@ export function townGuideText({ stellarDir, mode = 'normal' } = {}) {
   try {
     // town 是「她每天做什么」的旋钮，和 vlog/triple 一样放在 bili.config.json（不是主配置）。
     let townCfg = null;
-    try { townCfg = JSON.parse(fs.readFileSync(path.join(stellarDir, 'bili.config.json'), 'utf8'))?.town; } catch {}
+    try { townCfg = JSON.parse(fs.readFileSync(path.join(stellarDir, 'bili.config.json'), 'utf8'))?.town; } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     if (townCfg && townCfg.enabled === false) return '';
     const digest = townDigestLine(stellarDir);
     return [
@@ -120,12 +120,12 @@ function writeTownGuide(promptDir, text) {
     const file = path.join(dir, 'town.md');
     try {
       if (fs.readFileSync(file, 'utf8') === text) return;
-    } catch {}
+    } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     fs.mkdirSync(dir, { recursive: true });
     const tmp = file + '.tmp-' + process.pid;
     fs.writeFileSync(tmp, text, 'utf8');
     fs.renameSync(tmp, file);
-  } catch {}
+  } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 }
 
 /** 返回要拼进唤醒提示的短指针（含结尾空行）；小镇关着时返回空串。 */

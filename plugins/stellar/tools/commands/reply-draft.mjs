@@ -76,7 +76,7 @@ if (cmd === 'add') {
     const notifier = path.join(path.dirname(fileURLToPath(import.meta.url)), 'notify.mjs')
     execFile(process.execPath, [notifier, summary, '--title', '待审回复'],
       { windowsHide: true, timeout: 60000 }, () => {})
-  } catch {}
+  } catch { /* 可忽略但留证：子进程失败保持原行为 */ console.error('[swallow] 子进程失败，已按原行为继续:', '') }
   process.exit(0)
 }
 

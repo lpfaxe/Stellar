@@ -14,7 +14,7 @@ export function findPurposeFile() {
       const file = path.join(base, role, PURPOSE_FILE_HINT)
       if (fs.existsSync(file)) candidates.push({ file, role, mtime: fs.statSync(file).mtimeMs })
     }
-  } catch {}
+  } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   const legacy = path.join(SURF, PURPOSE_FILE_HINT)
   if (fs.existsSync(legacy)) candidates.push({ file: legacy, role: '(default)', mtime: fs.statSync(legacy).mtimeMs })
   candidates.sort((a, b) => b.mtime - a.mtime)

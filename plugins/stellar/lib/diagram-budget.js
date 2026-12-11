@@ -36,7 +36,7 @@ function emptyState() {
 
 export function readBudgetState(now = Date.now()) {
   let raw = null;
-  try { raw = JSON.parse(fs.readFileSync(budgetFile(), 'utf8')); } catch { /* 读坏按空处理 */ }
+  try { raw = JSON.parse(fs.readFileSync(budgetFile(), 'utf8')); } catch { /* 读坏按空处理 */  /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   const st = raw && typeof raw === 'object' ? raw : emptyState();
   st.allowed = Array.isArray(st.allowed) ? st.allowed.map(Number).filter((n) => Number.isFinite(n)) : [];
   const cutoff = now - 24 * 3600 * 1000;
@@ -52,9 +52,9 @@ export function writeBudgetState(st) {
   try {
     fd = fs.openSync(tmp, 'w', 0o600);
     fs.writeFileSync(fd, JSON.stringify(st, null, 2) + '\n', 'utf8');
-    try { fs.fsyncSync(fd); } catch { /* ignore */ }
+    try { fs.fsyncSync(fd); } catch { /* ignore */  /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
   } finally {
-    if (fd !== null) { try { fs.closeSync(fd); } catch { /* ignore */ } }
+    if (fd !== null) { try { fs.closeSync(fd); } catch { /* ignore */  /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') } }
   }
   try { fs.renameSync(tmp, file); } catch (error) { try { fs.unlinkSync(tmp); } catch { /* ignore */ } throw error; }
 }

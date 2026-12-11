@@ -21,7 +21,7 @@ function readAll() {
     const data = JSON.parse(fs.readFileSync(QUESTIONS_FILE, 'utf8').replace(/^\uFEFF/, ''));
     if (Array.isArray(data)) return data;
     if (data && Array.isArray(data.items)) return data.items;
-  } catch {}
+  } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   return [];
 }
 

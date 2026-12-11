@@ -190,7 +190,7 @@ export async function ocrPages(filePath, { fromPage = 1, maxPages = 1, width = 1
     if (data.error) throw new PdfError('PDF_OCR_FAILED', 'OCR 失败：' + data.error, '确认 PDF 没有加密；必要时把那一页截图发来');
     return { pages: Array.isArray(data.pages) ? data.pages : [], pageCount: Number(data.pageCount) || 0 };
   } finally {
-    try { fs.unlinkSync(out); } catch {}
+    try { fs.unlinkSync(out); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   }
 }
 
@@ -229,7 +229,7 @@ export async function readPageText(entry, page, { stateDir, forceOcr = false, oc
   const dir = pdfCacheDir(stateDir, entry.key);
   const textFile = pageFile(dir, page, '.txt');
   if (!forceOcr && provider !== 'deepseek') {
-    try { if (fs.existsSync(textFile)) return { page, text: fs.readFileSync(textFile, 'utf8'), source: 'cache', provider: 'local' }; } catch {}
+    try { if (fs.existsSync(textFile)) return { page, text: fs.readFileSync(textFile, 'utf8'), source: 'cache', provider: 'local' }; } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   }
   if (provider === 'deepseek') {
     const official = await officialPage(entry, page, { stateDir });

@@ -77,6 +77,18 @@ export const CORE_TOWN_ALLOW = {
     "if (!['stickers', 'snapshot', 'town'].includes(wanted))",
     "file 只能是 stickers、snapshot 或 town。"
   ],
+  // 2026-12-11 P1：工具描述符从 MCP 抽出来后，小镇相关的说明/枚举搬到了 descriptors。
+  // 这里只允许这几条说明性文本；小镇逻辑仍然只经 registerTownTools 接线。
+  'src/tools/descriptors.js': [
+    'group / town',
+    'drawing / files / memory / notepad / pdf / town',
+    '小镇的完整规则与近况',
+    "z.enum(['stickers', 'snapshot', 'town'])"
+  ],
+  // 2026-12-11 P2：扩展卡片的页签名里有 town，它不是小镇逻辑；扩展仍由 ExtensionHost 管。
+  'plugins/stellar/lib/extensions.js': [
+    "const EXT_CARD_TABS = new Set(['overview', 'her', 'people', 'memory', 'town', 'settings', 'developer'])"
+  ],
   'src/toolbox.js': [
     "town: '鱼缸小镇：规则与近况文件、此刻/大厅/回顾/相册'",
     'town: [',
@@ -100,9 +112,9 @@ export const CORE_TOWN_ALLOW = {
     '实现整块在 ./town-jobs.js',
     '拆除：删 town-jobs.js + 这三行',
     'const town = createTownJobs({',
-    'town.collectTick().catch(() => {}) }, 35_000)',
-    'town.tick().catch(() => {}) }, 38_000)',
-    'town.ensurePump().catch(() => {}) }, 44_000)',
+    "town.collectTick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 35_000)",
+    "town.tick().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 38_000)",
+    "town.ensurePump().catch((error) => log('[调度] 定时器任务失败：' + String(error?.message || error))) }, 44_000)",
     '鱼缸小镇：每分钟看一眼',
     'const timerTown = setInterval(',
     'stop() { town.stop();',
@@ -243,6 +255,7 @@ CORE_TOWN_ALLOW['stellar-manager/server.mjs'] = [
   '这张照片已经不在了（相册按 60 张 / 120MB 轮换）',
   "x.id === 'town'"
 ];
+CORE_TOWN_ALLOW['stellar-manager/lib/cards.js'] = ["const TABS = new Set(['overview', 'her', 'people', 'memory', 'town', 'settings', 'developer'])"];
 CORE_TOWN_ALLOW['stellar-manager/public/js/core.js'] = ["'town'", 'memory', 'TABS'];
 CORE_TOWN_ALLOW['stellar-manager/public/js/boot.js'] = ["state.tab === 'town'", 'loadTown'];
 CORE_TOWN_ALLOW['stellar-manager/public/style.css'] = ['#townHeadCard', '.town-album', '小镇相册（2026-11-22）'];

@@ -1,6 +1,8 @@
 // Exercise MCP callbacks with a fake transport: no network, config or stdio server.
 import assert from 'node:assert/strict';
+import { TOOL_DESCRIPTORS } from '../src/tools/descriptors.js';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { test } from 'node:test';
@@ -48,6 +50,8 @@ async function loadWebTools({ safeFetch, webSearch }) {
     connect() {}
   }
   vm.runInNewContext(source, {
+    TOOL_DESCRIPTORS,
+    os,
     ...extra,
     safeFetch,
     webSearch,
@@ -136,6 +140,8 @@ async function loadSnowlumaTools(fetchImpl, fixtureConfig = null, httpImpl = nul
     await bindModule(autoBound, '../src/' + spec.replace(/^\.\//, ''));
   }
   vm.runInNewContext(source, {
+    TOOL_DESCRIPTORS,
+    os,
     ...autoBound,
     McpServer,
     StdioServerTransport: class {},

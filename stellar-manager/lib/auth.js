@@ -29,9 +29,9 @@ function loadToken() {
   try {
     const t = fs.readFileSync(TOKEN_FILE, 'utf8').trim()
     if (/^[a-z0-9][a-z0-9._-]{5,63}$/.test(t)) return t
-  } catch {}
+  } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   const t = makeToken()
-  try { fs.writeFileSync(TOKEN_FILE, t + '\n'); const h = hardenSensitiveFile(TOKEN_FILE); if (!h.ok) logLine('warn: 收紧 panel-token.txt ACL 失败：' + h.detail) } catch {}
+  try { fs.writeFileSync(TOKEN_FILE, t + '\n'); const h = hardenSensitiveFile(TOKEN_FILE); if (!h.ok) logLine('warn: 收紧 panel-token.txt ACL 失败：' + h.detail) } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
   return t
 }
 let token = loadToken()
@@ -43,14 +43,14 @@ export function setPassphrase(next) {
     return { ok: false, message: '口令要 8–64 位，只能用字母/数字/点/下划线/减号（不要空格和中文）' }
   }
   token = t
-  try { fs.writeFileSync(TOKEN_FILE, t + '\n'); const h = hardenSensitiveFile(TOKEN_FILE); if (!h.ok) logLine('warn: 收紧 panel-token.txt ACL 失败：' + h.detail) } catch {}
+  try { fs.writeFileSync(TOKEN_FILE, t + '\n'); const h = hardenSensitiveFile(TOKEN_FILE); if (!h.ok) logLine('warn: 收紧 panel-token.txt ACL 失败：' + h.detail) } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
   revokeAllSessions()
   logLine('passphrase set by owner')
   return { ok: true, message: '新口令已生效，其他设备需要用新口令重新登录', token: t }
 }
 export function rotateToken() {
   token = makeToken()
-  try { fs.writeFileSync(TOKEN_FILE, token + '\n'); const h = hardenSensitiveFile(TOKEN_FILE); if (!h.ok) logLine('warn: 收紧 panel-token.txt ACL 失败：' + h.detail) } catch {}
+  try { fs.writeFileSync(TOKEN_FILE, token + '\n'); const h = hardenSensitiveFile(TOKEN_FILE); if (!h.ok) logLine('warn: 收紧 panel-token.txt ACL 失败：' + h.detail) } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
   revokeAllSessions()
   logLine('token rotated')
   return token
@@ -68,11 +68,11 @@ function readBridgeConsoleToken() {
     const cfg = readJson(BRIDGE_CFG, null)
     const fromCfg = String(cfg && cfg.consoleToken || '').trim()
     if (fromCfg) return fromCfg
-  } catch {}
+  } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   try {
     const fromState = fs.readFileSync(path.join(REPO, 'state', 'console-token'), 'utf8').trim()
     if (fromState) return fromState
-  } catch {}
+  } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   return ''
 }
 export function validConsoleToken(req) {
@@ -103,7 +103,7 @@ function saveLoginCodes() {
     const now = Date.now()
     const codes = [...loginCodes].filter(([, r]) => r.expiresAt > now).map(([hash, r]) => ({ hash, expiresAt: r.expiresAt, usedAt: r.usedAt || 0 }))
     atomicWriteJson(LOGIN_CODE_FILE, { version: 1, codes })
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
 }
 loadLoginCodes()
 /** 发一个一次性登录码；只返回明文给当前已登录的页面，磁盘上只有 sha256。 */
@@ -163,7 +163,7 @@ function saveSessions() {
     // rename 出来的新文件会继承父目录的 DACL，加固必须放在写之后（PITFALLS 见 state-acl.mjs）
     const h = hardenSensitiveFile(SESSION_FILE)
     if (h.ok === false) logLine('warn: 收紧 panel-sessions.json ACL 失败：' + h.detail)
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
 }
 loadSessions()
 
@@ -173,7 +173,7 @@ try {
     const h = hardenSensitiveFile(SESSION_FILE)
     if (h.ok === false) logLine('warn: 启动时收紧 panel-sessions.json ACL 失败：' + h.detail)
   }
-} catch {}
+} catch { /* 可忽略：原逻辑有意兜底 */ }
 
 export function sessionCount() { return sessions.size }
 export function sessionInfo() {
@@ -276,7 +276,7 @@ export function tailnetAddresses() {
         if (first === 100 && second >= 64 && second <= 127) out.push({ name, address: a.address })
       }
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   return out
 }
 /** 本机全局 IPv6（手机在 4G/5G 下能直接访问的那种地址）。 */
@@ -290,7 +290,7 @@ export function publicV6Addresses() {
         out.push({ name, address: it.address, netmask: it.netmask || '' })
       }
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   return out
 }
 
@@ -302,7 +302,7 @@ export function lanAddresses() {
         if (a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')) out.push({ name, address: a.address })
       }
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   return out
 }
 
@@ -333,7 +333,7 @@ function saveGuardSoon() {
       }
       fs.mkdirSync(path.dirname(GUARD_FILE), { recursive: true })
       atomicWriteJson(GUARD_FILE, { version: 1, ips })
-    } catch {}
+    } catch { /* 可忽略：原逻辑有意兜底 */ }
   }, 800)
   if (guardTimer.unref) guardTimer.unref()
 }

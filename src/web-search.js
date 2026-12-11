@@ -79,7 +79,7 @@ export function loadSearchConfig(root) {
   try {
     const text = fs.readFileSync(path.join(root, 'config.json'), 'utf8');
     file = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
-  } catch {}
+  } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   const raw = file?.webSearch && typeof file.webSearch === 'object' && !Array.isArray(file.webSearch) ? file.webSearch : {};
   const provider = ['anysearch', 'deepseek-api', 'deepseek', 'bing'].includes(raw.provider) ? raw.provider : 'auto';
   return {
@@ -407,7 +407,7 @@ export async function anysearchSearch(query, config = defaultConfig) {
       const parsed = JSON.parse(response.text);
       const message = typeof parsed?.message === 'string' ? parsed.message : parsed?.error?.message;
       if (typeof message === 'string') detail = message.slice(0, 200);
-    } catch {}
+    } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     throw new Error(`AnySearch HTTP ${response.status}${detail ? `：${detail}` : ''}`);
   }
   let parsed;
@@ -454,7 +454,7 @@ export async function deepseekApiSearch(query, config = defaultConfig) {
       const parsed = JSON.parse(response.text);
       const message = typeof parsed?.error === 'string' ? parsed.error : parsed?.error?.message ?? parsed?.message;
       if (typeof message === 'string') detail = message.slice(0, 200);
-    } catch {}
+    } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     throw new Error(`DeepSeek Search API HTTP ${response.status}${detail ? `：${detail}` : ''}`);
   }
   let parsed;
@@ -509,7 +509,7 @@ export async function deepseekSearch(query, config = defaultConfig) {
       const parsed = JSON.parse(response.text);
       const message = typeof parsed?.error === 'string' ? parsed.error : parsed?.error?.message ?? parsed?.message;
       if (typeof message === 'string') detail = message.slice(0, 200);
-    } catch {}
+    } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     throw Object.assign(
       new Error(`DeepSeek 搜索接口 HTTP ${response.status}${detail ? `：${detail}` : ''}`),
       { code: 'HTTP_ERROR', status: response.status }

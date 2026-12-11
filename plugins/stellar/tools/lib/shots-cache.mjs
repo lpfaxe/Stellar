@@ -19,7 +19,7 @@ const SHOT_DIRS = ['video', 'covers', 'subs'];
 
 function normalizeConfig() {
   let raw = {};
-  try { raw = config()?.shots ?? {}; } catch {}
+  try { raw = config()?.shots ?? {}; } catch { /* 可忽略：原逻辑有意兜底 */ }
   const configured = String(raw.dir ?? '').trim();
   const root = configured
     ? (path.isAbsolute(configured) ? configured : path.resolve(DSH_HOME, configured))
@@ -55,9 +55,9 @@ function collectFiles(dir) {
         const st = fs.lstatSync(full);
         if (!st.isFile()) continue;
         out.push({ full, size: st.size, mtime: st.mtimeMs });
-      } catch {}
+      } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   return out;
 }
 
@@ -133,7 +133,7 @@ export function pruneShots({
         errors.push({ file: full, error: String(error?.message ?? error) });
       }
     }
-  } catch {}
+  } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
 
   // 4) 重新统计（清理后）
   for (const sub of SHOT_DIRS) {

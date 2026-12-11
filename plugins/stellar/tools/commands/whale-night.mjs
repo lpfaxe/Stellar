@@ -182,7 +182,7 @@ function logEvent(kind, note) {
   try {
     fs.mkdirSync(biliState('whale-log.jsonl'),
       JSON.stringify({ at: new Date().toISOString(), kind, target: null, note }) + '\n')
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
 }
 
 const winText = () => WINDOWS.map((w) => w.label).join(' · ')

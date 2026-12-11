@@ -29,15 +29,15 @@ let n = 0;
 const ok = (name) => { n++; console.log('  ✓ ' + name); };
 
 // 1) 地址构造与识别
-assert.equal(panelAvatarUrl('friend', '2474013999'), '/api/avatar?uin=2474013999');
-assert.equal(panelAvatarUrl('group', 1139485999), '/api/avatar?gid=1139485999');
+assert.equal(panelAvatarUrl('friend', '2474013276'), '/api/avatar?uin=2474013276');
+assert.equal(panelAvatarUrl('group', 1139485270), '/api/avatar?gid=1139485270');
 assert.equal(panelAvatarUrl('friend', 'abc'), '');
 assert.equal(panelAvatarUrl('friend', ''), '');
 ok('panelAvatarUrl：好友/群/坏号');
 
-assert.equal(sameOriginAvatar('https://q1.qlogo.cn/g?b=qq&nk=2474013999&s=100'), '/api/avatar?uin=2474013999');
+assert.equal(sameOriginAvatar('https://q1.qlogo.cn/g?b=qq&nk=2474013276&s=100'), '/api/avatar?uin=2474013276');
 assert.equal(sameOriginAvatar('https://q1.qlogo.cn/g?b=qq&nk=10001&s=100&x=1'), '/api/avatar?uin=10001');
-assert.equal(sameOriginAvatar('https://p.qlogo.cn/gh/1139485999/1139485999/100'), '/api/avatar?gid=1139485999');
+assert.equal(sameOriginAvatar('https://p.qlogo.cn/gh/1139485270/1139485270/100'), '/api/avatar?gid=1139485270');
 assert.equal(sameOriginAvatar('/api/avatar?uin=12345'), '/api/avatar?uin=12345');
 assert.equal(sameOriginAvatar('https://example.com/a.png'), 'https://example.com/a.png');
 assert.equal(sameOriginAvatar(''), '');
@@ -47,13 +47,13 @@ ok('sameOriginAvatar：qlogo→同源、同源透传、外站不改');
 const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 const cacheDir = path.join(surf, 'state', 'avatar-cache');
 fs.mkdirSync(cacheDir, { recursive: true });
-fs.writeFileSync(path.join(cacheDir, 'friend-2474013999'), png);
-fs.writeFileSync(path.join(cacheDir, 'friend-2474013999.type'), 'image/png');
+fs.writeFileSync(path.join(cacheDir, 'friend-2474013276'), png);
+fs.writeFileSync(path.join(cacheDir, 'friend-2474013276.type'), 'image/png');
 const req = {};
 let head = null;
 let body = null;
 const res = { writeHead: (code, h) => { head = { code, h }; }, end: (b) => { body = b; } };
-await serveAvatar(req, res, { searchParams: new URLSearchParams('uin=2474013999') });
+await serveAvatar(req, res, { searchParams: new URLSearchParams('uin=2474013276') });
 assert.equal(head.code, 200);
 assert.equal(head.h['content-type'], 'image/png');
 assert.equal(head.h['content-length'], png.length);

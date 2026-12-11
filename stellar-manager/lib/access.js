@@ -43,7 +43,7 @@ export function recentBlocked(limit = 10) {
           key: String(e.key || ''),
           userId: String(e.userId || ''),
         })
-      } catch {}
+      } catch { /* 可忽略：原逻辑有意兜底 */ }
     }
     return out
   } catch {
@@ -115,7 +115,7 @@ export async function saveAccess(body = {}) {
     throw new Error('连不上桥接：' + (e?.message || e))
   }
   let data = null
-  try { data = await res.json() } catch {}
+  try { data = await res.json() } catch { /* 可忽略：原逻辑有意兜底 */ }
   if (!res.ok || !data || data.ok === false) {
     throw new Error((data && (data.error || data.message)) || ('桥接返回 HTTP ' + res.status))
   }

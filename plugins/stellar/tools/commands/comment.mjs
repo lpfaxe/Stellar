@@ -82,7 +82,7 @@ const MINE_RAW = (() => {
 const MINE = !!MINE_RAW
 const REPLIED = biliState('replied.json')
 const loadReplied = () => { try { return JSON.parse(fs.readFileSync(REPLIED, 'utf8')) } catch { return { byUid: {} } } }
-const saveReplied = (o) => { try { fs.mkdirSync(path.dirname(REPLIED), { recursive: true }); fs.writeFileSync(REPLIED, JSON.stringify(o, null, 2) + '\n') } catch {} }
+const saveReplied = (o) => { try { fs.mkdirSync(path.dirname(REPLIED), { recursive: true }); fs.writeFileSync(REPLIED, JSON.stringify(o, null, 2) + '\n') } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') } }
 // 查出"被回复的那个人"是谁（reply/reply 里 rpid === parent 的那条的作者）
 // 2026-10-21：type 参数化 —— 动态评论是 type=11，不能写死 1 ✗
 async function parentAuthor(aid, rootRpid, parentRpid, replyType = 1) {
@@ -331,7 +331,7 @@ if (AUTO && !SHARE && fishCfg.enabled && !hadThread) {
   // 2026-10-23：把这次检查结果记进 fish-guard.json 的 fishGuardLog；
   // 即使“鱼太多没发”，设置页也能看到原因（B站 鱼群保护记录）。
   if (fishPlan?.ok) {
-    try { recordFishGuardCheck({ state: fishState, plan: fishPlan, oid, bvid, source: 'comment' }) } catch {}
+    try { recordFishGuardCheck({ state: fishState, plan: fishPlan, oid, bvid, source: 'comment' }) } catch { /* 可忽略：原逻辑有意兜底 */ }
   }
   if (fishPlan.ok) {
     console.log(`\n[鱼群保护] ${fishGuardStatusText(fishPlan)}`)
@@ -422,7 +422,7 @@ if (GATE && parent && !TA && !FISH_GATHER && (String(type) === '11' || String(ty
       const label = { best: '最高分视频', game: '游戏 AI 二创', anime: '动漫', gaming: '游戏区' }[k] ?? k
       console.log(`  [动态] 这条评论在**你自己那条「${label}」动态**底下 → 记「${label}动态回复」那本账 ✓`)
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
 }
 if (!DYN_KIND && MINE) DYN_KIND = MINE_RAW === 'game' ? 'game' : 'best'
 const GATE_KIND = parent ? (TA ? 'ta' : FISH_GATHER ? 'comment' : DYN_KIND ? 'mine:' + DYN_KIND : 'reply') : 'comment'
@@ -435,7 +435,7 @@ if (GATE) {
     try {
       const who = await parentAuthor(oid, root, parent, type)
       toMid = who?.mid ?? ''
-    } catch {}
+    } catch { /* 可忽略：原逻辑有意兜底 */ }
   }
   const g = checkFree({ kind: GATE_KIND, upMid, bvid, parent: parent ? String(parent) : '', toMid })
   console.log(`\n[自由发言闸] ${g.text}`)
@@ -527,7 +527,7 @@ if (out.code === 0) {
   }
   // 2026-10-21：如果这是待审队列里"已批准"的那条，回完标成 replied ✓
   if (ATTACK && ATTACK.status === 'approved') {
-    try { setAttackStatus(ATTACK.seq, 'replied'); console.log(`  [待审] #${ATTACK.seq} 已回，标记 replied ✓`) } catch {}
+    try { setAttackStatus(ATTACK.seq, 'replied'); console.log(`  [待审] #${ATTACK.seq} 已回，标记 replied ✓`) } catch { /* 可忽略：原逻辑有意兜底 */ }
   }
   // once-per-person：记一笔"回过谁"，下次判重用
   if (ONCE && parent && root) {

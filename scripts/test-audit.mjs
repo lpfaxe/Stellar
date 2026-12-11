@@ -251,6 +251,8 @@ const tests = [
   // （2026-10-24 用户要求；只碰临时 DSH_HOME，不启停真实桥接）。
   'test-platform-start.mjs',
   // B站 会话权限：workspace-write 在 C:\Users\Mieksido 起不了命令 → 自动切 danger-full-access。
+  'test-scheduler-pure.mjs',
+  'test-empty-catch.mjs',
   'test-scheduler-permission.mjs',
   // B站生物钟会话归组：新会话 workspaceId，旧版无工作区服务才退回专用 cwd。
   'test-bili-workspace.mjs',
@@ -489,6 +491,12 @@ const tests = [
   'test-bili-wake-budget.mjs',
   // 2026-12-04 全项目安全审计修复回归：控制台鉴权/防爆破/穿越、桥接与 MCP 鉴权/SSRF、插件注入与出站隐私闸。
   'test-security-audit-20261204.mjs',
+  // P0 注册表契约（2026-12-11）：79 工具 / 18 能力 / 41 张公开面板卡 / 34 个写工具声明。
+  'test-registry-contract.mjs',
+  'test-tool-descriptors.mjs',
+  // P3：调度器经 night-state.js 读写鲸醒账，不再自己 readFileSync。
+  'test-night-state.mjs',
+  'test-extension-api.mjs',
 ];
 let failed = 0;
 for (const test of tests) {

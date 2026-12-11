@@ -8,6 +8,7 @@
 // 覆盖：真实 Qzone 卡形状、B站小程序卡、XML 卡、裸链接、mqqapi base64 解码、
 //       feed 渲染（正文/图/评论/链接）、token 绝不进文本、两条接线（forward.js / bridge.js）。
 import fs from 'node:fs'
+import { readBridgeSource } from './bridge-source.mjs';
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -229,7 +230,7 @@ ok(!out.messages[0].text.includes(FAKE_TOKEN), '转发文本不漏 token')
 ok(out.messages[1].text === '你之前说的那个', '同一转发里别的消息不受影响')
 
 /* 9. 接线：两边真的共用这一个模块 */
-const bridgeSrc = fs.readFileSync(path.join(root, 'src', 'bridge.js'), 'utf8')
+const bridgeSrc = readBridgeSource(path.join(root, 'src', 'bridge.js'))
 ok(bridgeSrc.includes("from './qq-card.js'"), 'bridge.js 引入了 qq-card')
 ok(!/function parseArkCard\(/.test(bridgeSrc), 'bridge.js 不再自己养一份 parseArkCard')
 ok(bridgeSrc.includes('cardTextFromSegmentData(d.data ?? d.json ?? d)'), 'bridge 的 json 段走共用渲染')

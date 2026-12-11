@@ -1,6 +1,7 @@
 // 记忆卡「接线」静态回归：核心模块单测通过，不代表桥接/调度器/控制台真的用上了它。
 // 这里只读源码断言关键接线，不启动服务、不写真实数据。
 import assert from 'node:assert/strict';
+import { readBridgeSource } from './bridge-source.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 
-const bridge = read('src/bridge.js') + '\n' + read('src/bridge/routes/social-v2.js');
+const bridge = readBridgeSource(path.join(root, 'src', 'bridge.js'));
 const scheduler = read('plugins/stellar/lib/scheduler.js');
 const index = read('plugins/stellar/lib/index.js');
 const client = read('plugins/stellar/lib/client.js');

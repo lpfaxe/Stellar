@@ -65,7 +65,7 @@ async function resolveRealDns(hostname) {
       const list = await withTimeout(query(hostname), 3000, 'DNS 复核 ' + hostname);
       if (Array.isArray(list)) ips.push(...list.map((item) => String(item || '')));
     } catch {
-      // 复核失败按「没有真实解析」处理：不放行本机映射。
+      // 复核失败按「没有真实解析」处理：不放行本机映射。可忽略：DNS 复核失败本身就是保守结果。
     }
   }
   REAL_DNS_CACHE.set(hostname, { ips, at: Date.now() });

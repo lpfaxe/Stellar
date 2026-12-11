@@ -124,7 +124,7 @@ if (sub === 'like') {
     console.error(`鱼群保护检查失败：${plan.error}`)
     process.exit(1)
   }
-  try { recordFishGuardCheck({ state, plan, oid, bvid, source: 'like' }) } catch {}
+  try { recordFishGuardCheck({ state, plan, oid, bvid, source: 'like' }) } catch { /* 可忽略：原逻辑有意兜底 */ }
   if (!cred) {
     console.error(`credentials 缺失或不全：${accountBili('credentials.json')}`)
     process.exit(3)

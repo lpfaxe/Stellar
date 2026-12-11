@@ -240,7 +240,7 @@ function groupModeEnabled() {
       if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1)
       const groups = JSON.parse(text)?.allow?.groups
       if (Array.isArray(groups) && groups.length > 0) return true
-    } catch {}
+    } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   }
   return false
 }

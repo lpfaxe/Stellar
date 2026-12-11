@@ -24,10 +24,13 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // 2) 源码拆分契约：路由已迁入 src/bridge/routes/social-v2.js，bridge.js 走派发
 {
   const bridgeSrc = fs.readFileSync(path.join(ROOT, 'src', 'bridge.js'), 'utf8');
+  const consoleSrc = fs.readFileSync(path.join(ROOT, 'src', 'bridge', 'console-server.js'), 'utf8');
   const routeSrc = fs.readFileSync(path.join(ROOT, 'src', 'bridge', 'routes', 'social-v2.js'), 'utf8');
+  assert.match(bridgeSrc, /from '\.\/bridge\/console-server\.js'/, 'bridge.js 必须导入控制台服务模块');
   assert.match(bridgeSrc, /from '\.\/bridge\/routes\/social-v2\.js'/, 'bridge.js 必须导入 social-v2 路由模块');
-  assert.match(bridgeSrc, /await handleSocialV2Routes\(req, res, url, socialV2RouteCtx\)/, 'bridge.js 必须委托 handleSocialV2Routes');
+  assert.match(consoleSrc, /await handleSocialV2Routes\(req, res, url, socialV2RouteCtx\)/, 'console-server.js 必须委托 handleSocialV2Routes');
   assert.ok(!bridgeSrc.includes("if (req.method === 'GET' && url.pathname === '/api/socialV2/config')"), 'bridge.js 不得再保留重复的 /api/socialV2/* 内联处理块');
+  assert.ok(!consoleSrc.includes("if (req.method === 'GET' && url.pathname === '/api/socialV2/config')"), 'console-server.js 不得再保留重复的 /api/socialV2/* 内联处理块');
   for (const p of ['/api/socialV2/config', '/api/socialV2/activity', '/api/socialV2/wait', '/api/socialV2/send-message', '/api/socialV2/slang/submit']) {
     assert.ok(routeSrc.includes(p), `social-v2.js 必须包含 ${p}`);
   }

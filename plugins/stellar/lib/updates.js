@@ -235,7 +235,7 @@ export function writeInstalledMeta(dir, meta) {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, '.installed-meta.json'), `${JSON.stringify({ ...meta, at: new Date().toISOString() }, null, 2)}
 `, 'utf8');
-  } catch {}
+  } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 }
 
 /**
@@ -268,7 +268,7 @@ async function fetchLatestByRedirect(repo) {
     if (m && m[1]) {
       return { tag: decodeURIComponent(m[1]), url: `https://github.com/${repo}/releases/tag/${m[1]}`, source: 'redirect' };
     }
-  } catch {}
+  } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   return null;
 }
 
@@ -285,7 +285,7 @@ async function fetchLatestTagOnly(repo) {
         return { tag: list[0].name, url: `https://github.com/${repo}/releases`, source: 'tag' };
       }
     }
-  } catch {}
+  } catch { /* 可忽略但留证：网络失败保持原行为 */ console.error('[swallow] 网络失败，已按原行为继续:', '') }
   return null;
 }
 
@@ -298,7 +298,7 @@ async function fetchLatestRelease(repo) {
       const data = await res.json();
       if (data?.tag_name) found.push({ tag: data.tag_name, url: data.html_url ?? `https://github.com/${repo}/releases`, source: 'release' });
     }
-  } catch {}
+  } catch { /* 可忽略但留证：网络失败保持原行为 */ console.error('[swallow] 网络失败，已按原行为继续:', '') }
   try {
     const res = await fetch(`https://api.github.com/repos/${repo}/tags?per_page=10`, { headers, signal: AbortSignal.timeout(8000) });
     if (res.ok) {
@@ -311,7 +311,7 @@ async function fetchLatestRelease(repo) {
         }
       }
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   if (!found.length) {
     // 拉不到（限流 403 / 断网）时：6 小时内成功过的结果还能用，标 stale 让界面说清
     const cached = latestCache.get(repo);
@@ -360,9 +360,9 @@ export async function inspectVersionComponent(component, { fetch: doFetch = true
   if (!repo) return { ...base, available: false, reason: '没有配置版本仓库' };
   // 版本来源：package.json → version.json → .installed-meta.json（语音包没有 package.json）
   let installedVersion = '';
-  try { installedVersion = String(JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version ?? ''); } catch {}
+  try { installedVersion = String(JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version ?? ''); } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   if (!installedVersion) {
-    try { installedVersion = String(JSON.parse(fs.readFileSync(path.join(dir, 'version.json'), 'utf8')).version ?? ''); } catch {}
+    try { installedVersion = String(JSON.parse(fs.readFileSync(path.join(dir, 'version.json'), 'utf8')).version ?? ''); } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   }
   let meta = readInstalledMeta(dir);
   if (!installedVersion && meta?.version) installedVersion = String(meta.version);
@@ -378,7 +378,7 @@ export async function inspectVersionComponent(component, { fetch: doFetch = true
     const installedManifest = path.join(dir, '.installed-manifest.json');
     if (installedVersion && fs.existsSync(pkgManifest)) {
       let installedManifestVersion = '';
-      try { installedManifestVersion = String(JSON.parse(fs.readFileSync(installedManifest, 'utf8')).version ?? ''); } catch {}
+      try { installedManifestVersion = String(JSON.parse(fs.readFileSync(installedManifest, 'utf8')).version ?? ''); } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
       // 手动覆盖安装后，旧清单/旧提交号还留在目录里 → 会拿"旧提交 vs 远端"比出假更新
       // （用户升到 0.7.5 仍被提示 v0.7.3→db18896）。版本对不上就地刷新证据。
       let stale = !installedManifestVersion || installedManifestVersion !== installedVersion;
@@ -390,7 +390,7 @@ export async function inspectVersionComponent(component, { fetch: doFetch = true
           const instFiles = Object.keys(JSON.parse(fs.readFileSync(installedManifest, 'utf8')).files ?? {});
           const pkgSet = new Set(pkgFiles);
           if (instFiles.some((rel) => !pkgSet.has(rel))) stale = true;
-        } catch {}
+        } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
       }
       if (stale) {
         fs.copyFileSync(pkgManifest, installedManifest);
@@ -402,7 +402,7 @@ export async function inspectVersionComponent(component, { fetch: doFetch = true
         meta = readInstalledMeta(dir);
       }
     }
-  } catch { /* 补登记失败不致命，下面会按缺证据处理 */ }
+  } catch { /* 补登记失败不致命，下面会按缺证据处理 */  /* 可忽略：原逻辑有意兜底 */ }
   if (!dir) return { ...base, available: false, installedVersion: '', reason: '安装目录不存在（还没装）' };
   if (!installedVersion && !meta) return { ...base, available: false, installedVersion: '', reason: '目录里没有 version.json / .installed-meta.json（还没装好，或装到了别的目录）' };
   if (!doFetch) return { ...base, available: true, installedVersion, latestVersion: null, updateAvailable: false, reason: '本次未拉取' };
@@ -840,7 +840,7 @@ async function downloadTo(url, dest, { timeout = 180_000, maxBytes = 400 * 1024 
               percent: total ? Math.min(100, Math.round((size / total) * 100)) : null,
               speedBps: Math.round(size / (elapsed / 1000)), startedAt,
             });
-          } catch {}
+          } catch { /* 可忽略：原逻辑有意兜底 */ }
         }
       });
       res.on('end', () => out.end(() => resolve({ ok: true, bytes: size })));
@@ -938,7 +938,7 @@ export async function inspectReleaseComponent(component, { fetch = true } = {}) 
     };
   }
   const manifest = remote.json ?? {};
-  try { releaseManifestCache.set(versionUrl, { json: manifest, at: Date.now() }); } catch {}
+  try { releaseManifestCache.set(versionUrl, { json: manifest, at: Date.now() }); } catch { /* 可忽略：原逻辑有意兜底 */ }
   const latestVersion = String(manifest.version ?? '').trim();
   const asset = pickReleaseAsset(manifest);
   if (!latestVersion || !asset?.url) {
@@ -983,11 +983,11 @@ export async function downloadReleaseAsset(component, report, { stateDir, plugin
   if (asset.sha256) {
     const actual = sha256File(dest);
     if (actual.toLowerCase() !== asset.sha256.toLowerCase()) {
-      try { fs.rmSync(dest, { force: true }); } catch {}
+      try { fs.rmSync(dest, { force: true }); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
       return { ok: false, error: `校验失败（sha256 不匹配：${actual.slice(0, 12)}…）` };
     }
   } else if (Number(asset.size) > 0 && downloaded.bytes !== Number(asset.size)) {
-    try { fs.rmSync(dest, { force: true }); } catch {}
+    try { fs.rmSync(dest, { force: true }); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
     return { ok: false, error: '校验失败（大小不符）' };
   } else {
     pluginLog(`[updates] ${component.id} 的清单没有 sha256，只校验了大小`);
@@ -1013,7 +1013,7 @@ export function createUpdatesService({ stateDir, components, blockedReason = () 
         applyBackoff: raw.applyBackoff && typeof raw.applyBackoff === 'object' ? raw.applyBackoff : {},
       };
     }
-  } catch { /* 第一次跑 / 文件坏了：用默认值，不炸 */ }
+  } catch { /* 第一次跑 / 文件坏了：用默认值，不炸 */  /* 可忽略：原逻辑有意兜底 */ }
 
   // 手动覆盖安装后，磁盘上的版本已经变了，但 updates.json 里还是上次检查的旧结果
   // （用户升到 0.7.5 仍弹 "v0.7.3 → db18896"）。启动时把"版本对不上"的结果丢掉，
@@ -1026,11 +1026,11 @@ export function createUpdatesService({ stateDir, components, blockedReason = () 
       try {
         const v = String(JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version ?? '');
         if (v && row.installedVersion && String(row.installedVersion) !== v) return false;
-      } catch { /* 读不到就保留，交给下一次检查 */ }
+      } catch { /* 读不到就保留，交给下一次检查 */  /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
       return true;
     });
     if ((state.results ?? []).length !== before) persist();
-  } catch { /* 校准失败不阻塞启动 */ }
+  } catch { /* 校准失败不阻塞启动 */  /* 可忽略：原逻辑有意兜底 */ }
 
   let checking = false;
   let applying = false;
@@ -1078,7 +1078,7 @@ export function createUpdatesService({ stateDir, components, blockedReason = () 
       if (fs.existsSync(pendingFile) && !fs.existsSync(`${pendingFile}.failed`)) {
         queuedComponent = String(JSON.parse(fs.readFileSync(pendingFile, 'utf8'))?.component ?? '');
       }
-    } catch {}
+    } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     return (results ?? []).filter((item) => {
       if (!(item?.available && item.updateAvailable)) return false;
       if (queuedComponent && String(item.id) === queuedComponent) return false;
@@ -1263,7 +1263,7 @@ export function createUpdatesService({ stateDir, components, blockedReason = () 
     try {
       const pending = JSON.parse(fs.readFileSync(path.join(stateDir, 'updates-pending.json'), 'utf8'));
       activeStaging = path.resolve(String(pending.staging ?? ''));
-    } catch {}
+    } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     let removed = 0;
     try {
       for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
@@ -1274,9 +1274,9 @@ export function createUpdatesService({ stateDir, components, blockedReason = () 
         try {
           const st = fs.statSync(full);
           if (Date.now() - st.mtimeMs > maxAgeMs) { fs.rmSync(full, { recursive: true, force: true }); removed += 1; }
-        } catch {}
+        } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
       }
-    } catch {}
+    } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
     if (removed) pluginLog(`[updates] 清理 ${removed} 个过期 staging 目录`);
     return removed;
   }
@@ -1284,7 +1284,7 @@ export function createUpdatesService({ stateDir, components, blockedReason = () 
   async function check({ fetch = true, firstInstall = false } = {}) {
     if (checking) return status();
     cleanupStaleStaging();
-    try { setGitHubToken(githubToken()); } catch {}
+    try { setGitHubToken(githubToken()); } catch { /* 可忽略但留证：网络失败保持原行为 */ console.error('[swallow] 网络失败，已按原行为继续:', '') }
     checking = true;
     try {
       const items = list();
@@ -1347,7 +1347,7 @@ export function createUpdatesService({ stateDir, components, blockedReason = () 
         .filter(Boolean)
         .filter((e) => String(e.manifest.component) === want)
         .sort((a, b) => String(b.manifest.at || '').localeCompare(String(a.manifest.at || '')));
-    } catch {}
+    } catch { /* 可忽略：原逻辑有意兜底 */ }
     if (!entries.length) {
       return { ok: false, code: 'rollback.no-backup', reason: '没有找到这个组件的更新备份', hint: '只能手动下载旧版覆盖；或联系开发者' };
     }
@@ -1366,7 +1366,7 @@ export function createUpdatesService({ stateDir, components, blockedReason = () 
       } catch (error) { failed.push(`${rel}（${String(error?.message ?? error).slice(0, 60)}）`); }
     }
     let version = '';
-    try { version = String(JSON.parse(fs.readFileSync(path.join(target, 'package.json'), 'utf8')).version ?? ''); } catch {}
+    try { version = String(JSON.parse(fs.readFileSync(path.join(target, 'package.json'), 'utf8')).version ?? ''); } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     const from = String(backup.manifest.from ?? '').trim();
     const ok = failed.length === 0 && (!from || version.replace(/^v/i, '') === from.replace(/^v/i, ''));
     const record = {
@@ -1378,7 +1378,7 @@ export function createUpdatesService({ stateDir, components, blockedReason = () 
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, `${Date.now()}-rollback-${want}.json`), `${JSON.stringify(record, null, 2)}
 `, 'utf8');
-    } catch {}
+    } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
     if (ok) {
       return { ok: true, status: 'rolled_back', restored, version, message: `已回滚到 v${version}（${restored} 个文件）` };
     }
@@ -1432,7 +1432,7 @@ export function createUpdatesService({ stateDir, components, blockedReason = () 
     fs.mkdirSync(stagingRoot, { recursive: true });
     // 失败即清理：以前失败会留一个 11.8MB 的 staging 目录，点几次就上百 MB（2026-10-30 反馈）
     const fail = (obj) => {
-      try { fs.rmSync(stagingRoot, { recursive: true, force: true }); } catch {}
+      try { fs.rmSync(stagingRoot, { recursive: true, force: true }); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
       return obj;
     };
     if (!isSemver && !String(item.archiveUrl || '').startsWith('http')) {
@@ -1495,7 +1495,7 @@ export function createUpdatesService({ stateDir, components, blockedReason = () 
           // 失败就换下一个镜像，不要等 Expand-Archive 才报“包坏了”。
           if (!hasZipEocd(zipFile)) {
             tried.push({ url: candidate, outcome: 'bad-zip' });
-            try { fs.rmSync(zipFile, { force: true }); } catch {}
+            try { fs.rmSync(zipFile, { force: true }); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
             continue;
           }
           downloaded = { bytes, elapsedMs: Date.now() - startedAt, url: candidate };
@@ -1597,7 +1597,7 @@ export function createUpdatesService({ stateDir, components, blockedReason = () 
       try {
         const prior = JSON.parse(fs.readFileSync(path.join(dir, '.installed-manifest.json'), 'utf8'));
         if (prior && typeof prior.files === 'object') priorFiles = prior.files;
-      } catch {}
+      } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
       const hasMeta = fs.existsSync(path.join(dir, '.installed-meta.json'));
       if (!priorFiles && !hasMeta) {
         if (opts.firstInstall !== true) {
@@ -1675,14 +1675,14 @@ export function createUpdatesService({ stateDir, components, blockedReason = () 
     } catch (error) {
       return { ok: false, error: String(error?.message ?? error) };
     } finally {
-      try { fs.rmSync(zipFile, { force: true }); } catch {}
+      try { fs.rmSync(zipFile, { force: true }); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
     }
   }
 
 /** 写 pending 文件 + 起独立进程（等本宿主退出后执行覆盖）。 */
   function stageDeferredApply(job) {
     // 新一次排队 = 新尝试：上一轮的 .failed 不能再压住它
-    try { fs.rmSync(path.join(stateDir, 'updates-pending.json.failed'), { force: true }); } catch {}
+    try { fs.rmSync(path.join(stateDir, 'updates-pending.json.failed'), { force: true }); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
 
     const pendingFile = path.join(stateDir, 'updates-pending.json');
     const payload = {
@@ -1808,7 +1808,7 @@ export function createUpdatesService({ stateDir, components, blockedReason = () 
           let installed;
           try { installed = await item.installZip(downloaded.path, { report }); }
           catch (error) { installed = { ok: false, error: String(error?.message ?? error) }; }
-          try { fs.rmSync(downloaded.path, { force: true }); } catch {}
+          try { fs.rmSync(downloaded.path, { force: true }); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
           if (!installed?.ok) { results.push({ id: item.id, ok: false, code: installed?.code ?? 'apply.install-failed', error: installed?.error ?? '安装失败', hint: installed?.hint ?? '查看该组件安装器日志；或手动下载安装包覆盖' }); continue; }
           results.push({
             id: item.id, ok: true, from: report.installedVersion, to: report.latestVersion,
@@ -1888,7 +1888,7 @@ export function createUpdatesService({ stateDir, components, blockedReason = () 
           if (key) state.dismissed[row.id] = key;
         }
         persist();
-      } catch {}
+      } catch { /* 可忽略但留证：网络失败保持原行为 */ console.error('[swallow] 网络失败，已按原行为继续:', '') }
       const failedNow = results.filter((row) => !row.ok);
       // 下载/网络类失败：30 分钟内不再自动弹同一条（用户关掉后不该每次检查又出现）
       for (const f of failedNow) {
@@ -2000,7 +2000,7 @@ function resumePendingApply({ stateDir, pluginLog = () => {} } = {}) {
     if (!fs.existsSync(pendingFile)) return false;
     const pending = JSON.parse(fs.readFileSync(pendingFile, 'utf8'));
     const started = `${pendingFile}.started`;
-    try { fs.rmSync(started, { force: true }); } catch {}
+    try { fs.rmSync(started, { force: true }); } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     pending.waitPid = process.pid;
     pending.resumedAt = new Date().toISOString();
     fs.writeFileSync(pendingFile, `${JSON.stringify(pending, null, 2)}

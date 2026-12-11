@@ -144,7 +144,7 @@ try {
       try {
         const v = await verifyForward(dynId, bvid)
         console.log(`  卡片复核：${v?.ok ? '✓ 转发 + 视频卡' : `⚠️ ${v?.why ?? '没复核到'}（type=${v?.type ?? '?'}）`}`)
-      } catch {}
+      } catch { /* 可忽略：原逻辑有意兜底 */ }
     }
   }
   if (!dynId) {

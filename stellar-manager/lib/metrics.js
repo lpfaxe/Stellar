@@ -82,5 +82,5 @@ export function logEvent(kind, fields = {}) {
   try {
     fs.mkdirSync(path.dirname(EVENTS_FILE), { recursive: true })
     fs.appendFileSync(EVENTS_FILE, JSON.stringify({ at: new Date().toISOString(), kind, ...fields }) + '\n', { encoding: 'utf8', mode: 0o600 })
-  } catch {}
+  } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 }

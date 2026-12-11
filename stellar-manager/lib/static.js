@@ -58,7 +58,7 @@ export function servePublic(res, pathname, reqArg = null) {
       })
       res.end(gz)
       return true
-    } catch {}
+    } catch { /* 可忽略：原逻辑有意兜底 */ }
   }
   res.writeHead(200, { 'content-type': mime, 'content-length': String(st.size), etag, 'cache-control': 'no-cache' })
   pipeFile(res, file)

@@ -195,7 +195,7 @@ function fromPluginCache(dshHome, id) {
       const ext = looksLikeImage(buf)
       if (!ext) continue
       return { buf, ext }
-    } catch { /* 读不动就看下一个 */ }
+    } catch { /* 读不动就看下一个 */  /* 可忽略：原逻辑有意兜底 */ }
   }
   return null
 }
@@ -359,10 +359,10 @@ export async function syncAlbum({ dshHome, client, fetchImpl, log = () => {}, no
     const fits = kept < keep && used + itemBytes(item) <= keepBytes
     if (fits) { kept += 1; used += itemBytes(item); continue }
     const abs = fileAbs(dir, item.file)
-    if (abs) { try { fs.rmSync(abs) } catch { /* 删不掉就留着，下次再来 */ } }
+    if (abs) { try { fs.rmSync(abs) } catch { /* 删不掉就留着，下次再来 */  /* 可忽略：清理/关闭失败不影响主流程 */ } }
     // 缩略图一起删：只删原图会让 .thumb.* 越积越多（60 张 × 2 个文件）
     const thumbAbs = fileAbs(dir, item.thumb)
-    if (thumbAbs) { try { fs.rmSync(thumbAbs) } catch { /* 同上 */ } }
+    if (thumbAbs) { try { fs.rmSync(thumbAbs) } catch { /* 同上 */  /* 可忽略：清理/关闭失败不影响主流程 */ } }
     delete index.items[item.id]
     pruned += 1
   }

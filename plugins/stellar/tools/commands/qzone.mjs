@@ -104,7 +104,7 @@ async function call(action, body = {}) {
   })
   const text = await res.text()
   let json = null
-  try { json = JSON.parse(text) } catch { /* 非 JSON */ }
+  try { json = JSON.parse(text) } catch { /* 非 JSON */  /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   if (!json) throw new Error(`${action} 返回非 JSON（HTTP ${res.status}）: ${text.slice(0, 300)}`)
   if (json.status === 'failed' || json.retcode !== 0) {
     throw new Error(`${action} 失败（retcode=${json.retcode}）: ${json.wording ?? json.message ?? text.slice(0, 300)}`)
@@ -164,7 +164,7 @@ function oneLine(text, max = 80) {
 // 那样图会落到 cwd/undefined/temp；这里兜一层，拿不到绝对路径就退到 TEMP/TMP/系统临时目录。
 function mediaTmpRoot() {
   let d = ''
-  try { d = os.tmpdir() } catch {}
+  try { d = os.tmpdir() } catch { /* 可忽略：原逻辑有意兜底 */ }
   if (d && path.isAbsolute(d) && !/^undefined[\\/]/i.test(d)) return d
   const env = process.env.TEMP || process.env.TMP || process.env.TMPDIR || ''
   if (env && path.isAbsolute(env)) return env
@@ -209,7 +209,7 @@ function convertToJpeg(file) {
   const out = file.replace(/.[A-Za-z0-9]+$/, '') + '-conv.jpg'
   const r = spawnSync(ff, ['-hide_banner', '-loglevel', 'error', '-y', '-i', file, out], { windowsHide: true })
   if (r.status !== 0 || !fs.existsSync(out)) return null
-  try { fs.unlinkSync(file) } catch { /* 原图删不掉也无所谓 */ }
+  try { fs.unlinkSync(file) } catch { /* 原图删不掉也无所谓 */  /* 可忽略但留证：子进程失败保持原行为 */ console.error('[swallow] 子进程失败，已按原行为继续:', '') }
   return out
 }
 
@@ -453,7 +453,7 @@ async function detail(tid, uin) {
   // 评论以「空间动态」接口为准：它带评论图，而且比 get_qzone_msg_detail 更全
   // （详情接口有时会漏掉某几条评论）。
   let thread = null
-  try { thread = await loadThread(tid) } catch { /* 读不到就退回详情接口的评论 */ }
+  try { thread = await loadThread(tid) } catch { /* 读不到就退回详情接口的评论 */  /* 可忽略：原逻辑有意兜底 */ }
   if (thread && (thread.comments ?? []).length) {
     const comments = thread.comments
     console.log(`评论 ${comments.length} 条（↳ 是楼中楼回复）`)
@@ -597,7 +597,7 @@ async function uncomment() {
     } else {
       gone = !after.comments.some((c) => String(c.id) === String(cid))
     }
-  } catch { /* 复核失败不算删除失败 */ }
+  } catch { /* 复核失败不算删除失败 */  /* 可忽略但留证：网络失败保持原行为 */ console.error('[swallow] 网络失败，已按原行为继续:', '') }
   console.log(gone ? `\n✓ 已删除 ${who}` : `\n✓ 删除请求已发出，但复核时还能看到 ${who}（可能是缓存，稍后再看）`)
 }
 
@@ -781,7 +781,7 @@ function prunePublicShots({ all = false, keepDay = publicDay() } = {}) {
   for (const d of days) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue
     if (!all && d === keepDay) continue
-    try { fs.rmSync(path.join(PUBLIC_SHOTS, d), { recursive: true, force: true }); removed += 1 } catch {}
+    try { fs.rmSync(path.join(PUBLIC_SHOTS, d), { recursive: true, force: true }); removed += 1 } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   }
   return removed
 }
@@ -1241,7 +1241,7 @@ function publicShots() {
   const removed = prunePublicShots({ all, keepDay: day })
   const dir = publicShotDir(day)
   let kept = 0
-  try { kept = fs.readdirSync(dir).length } catch {}
+  try { kept = fs.readdirSync(dir).length } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   if (JSON_OUT) { console.log(JSON.stringify({ ok: true, day, removedDirs: removed, todayShots: kept, all })); return }
   console.log('截图清理完成：删掉 ' + removed + ' 个旧日期目录' + (all ? '（含今天）' : '') + '；今天还剩 ' + kept + ' 张（' + dir + '）')
   console.log('文字账本没有动：qzone public today 仍能看到今天刷过什么、打了多少分、赞没赞、评论了什么。')

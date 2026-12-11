@@ -44,7 +44,7 @@ function latestUsageBySession() {
       const tokens = Math.max(0, Number(b.cacheHit) || 0) + Math.max(0, Number(b.cacheMiss) || 0) + Math.max(0, Number(b.cacheWrite) || 0)
       if (!tokens) continue
       out.set(String(o.sid), { tokens, at: Number(o.time || o.t || o.at) || 0, turn: Number(o.turn) || 0 })
-    } catch {}
+    } catch { /* 可忽略：原逻辑有意兜底 */ }
   }
   return out
 }

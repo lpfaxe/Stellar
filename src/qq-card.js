@@ -35,7 +35,7 @@ export function decodeMqqSchema(url) {
   } catch { return ''; }
   const hit = text.match(/[?&]oldlink=([^&]+)/);
   if (hit) {
-    try { return decodeURIComponent(hit[1]); } catch { /* 落到下面原样用 */ }
+    try { return decodeURIComponent(hit[1]); } catch { /* 落到下面原样用 */  /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   }
   // 没有 oldlink 时，schema 本身就是 qzone://… 或 https://… 的链接，返回它
   return /^https?:\/\//i.test(text) ? text : '';

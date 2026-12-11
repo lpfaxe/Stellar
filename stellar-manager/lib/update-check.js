@@ -35,7 +35,9 @@ export function readCurrentVersion(repoRoot) {
       if (version) return { version, name: String((raw && raw.name) || ''), source: name }
     } catch {
       // 读不到或不是 JSON：继续看下一个来源
-    }
+    
+  /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '')
+}
   }
   return { version: '', name: '', source: '' }
 }
@@ -173,7 +175,7 @@ function writeCache(file, data) {
     const tmp = file + '.tmp'
     fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8')
     fs.renameSync(tmp, file)
-  } catch {}
+  } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 }
 
 /** 读缓存；过期或 force 才联网。联网失败时保留旧结果，只把 error 带回去。 */

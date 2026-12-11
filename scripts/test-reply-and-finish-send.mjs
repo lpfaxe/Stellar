@@ -12,6 +12,7 @@
 //
 // 只加载工具回调（vm + fixture），不连桥接、不连 OneBot。
 import assert from 'node:assert/strict';
+import { TOOL_DESCRIPTORS } from '../src/tools/descriptors.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -85,6 +86,8 @@ function loadTools(root) {
     connect() {}
   }
   vm.runInNewContext(source, {
+    TOOL_DESCRIPTORS,
+    installExtensionTools: () => ({ ready: Promise.resolve(), names: () => [], stop() {} }),
     McpServer,
     StdioServerTransport: class {},
     registerTownTools: () => {},

@@ -44,7 +44,7 @@ export function findPluginInstall({ dshHome = '' } = {}) {
       if (name.startsWith('.')) continue;
       dirs.push(path.join(home, PROFILE_ROOT, name));
     }
-  } catch { /* 没有 profiles/ 就算了 */ }
+  } catch { /* 没有 profiles/ 就算了 */  /* 可忽略：原逻辑有意兜底 */ }
   for (const dir of dirs) {
     const modPkg = readJsonSafe(path.join(dir, 'node_modules', PLUGIN_ID, 'package.json'));
     if (modPkg) return { dir, version: String(modPkg.version || '') };
@@ -155,7 +155,7 @@ export function prunePluginBackups(file, { keep = PLUGIN_BACKUP_KEEP } = {}) {
   const limit = Math.max(0, Number(keep) || 0);
   const removed = [];
   for (const item of cands.slice(limit)) {
-    try { fs.unlinkSync(item.full); removed.push(item.full); } catch { /* 留给下次 */ }
+    try { fs.unlinkSync(item.full); removed.push(item.full); } catch { /* 留给下次 */  /* 可忽略：清理/关闭失败不影响主流程 */ }
   }
   return { removed };
 }

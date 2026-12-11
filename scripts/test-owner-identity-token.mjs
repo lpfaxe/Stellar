@@ -6,6 +6,7 @@
 //
 // 只加载工具回调，不连桥接、不连 OneBot：fetch / fs 都是 fixture。
 import assert from 'node:assert/strict';
+import { TOOL_DESCRIPTORS } from '../src/tools/descriptors.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -102,10 +103,12 @@ function loadTools({ root, identities, mode, foreignTurnContext, failBridge }) {
     connect() {}
   }
   vm.runInNewContext(source, {
+    TOOL_DESCRIPTORS,
     McpServer,
     StdioServerTransport: class {},
     // 小镇工具整块在独立模块里（2026-11-21 拆分）：这里给桩，真要测它请跑专测。
     registerTownTools: () => {},
+    installExtensionTools: () => ({ ready: Promise.resolve(), names: () => [], stop() {} }),
     z,
     yaml,
     URL,

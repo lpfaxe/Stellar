@@ -64,8 +64,8 @@ if (!enabled.length) {
 
 // ── ② 看过名单：日记 + 审计表 + 观看历史 + B站记忆 + 收藏 + 反馈 ─────────
 const seenTexts = []
-try { seenTexts.push(fs.readFileSync(diary, 'utf8')) } catch { /* 没有日记不致命 */ }
-try { seenTexts.push(fs.readFileSync(audit, 'utf8')) } catch { /* 没有审计表也无妨 */ }
+try { seenTexts.push(fs.readFileSync(diary, 'utf8')) } catch { /* 没有日记不致命 */  /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
+try { seenTexts.push(fs.readFileSync(audit, 'utf8')) } catch { /* 没有审计表也无妨 */  /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
 const seen = bvSetFromTexts(seenTexts)
 let watchSeen = 0
 try {
@@ -75,18 +75,18 @@ try {
     seen.add(item.bvid)
     watchSeen += 1
   }
-} catch { /* 观看历史坏了也不能让选题失败 */ }
+} catch { /* 观看历史坏了也不能让选题失败 */  /* 可忽略：原逻辑有意兜底 */ }
 
 const likedBVs = new Set()
 const favBVs = new Set()
 try {
   const memory = JSON.parse(fs.readFileSync(biliState('bili-memory.json'), 'utf8'))
   for (const entry of (memory.entries ?? [])) if (entry?.bvid) seen.add(entry.bvid)
-} catch {}
+} catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
 try {
   const fav = JSON.parse(fs.readFileSync(biliState('favorites.json'), 'utf8'))
   for (const item of (fav.items ?? [])) if (item?.bv) { seen.add(item.bv); favBVs.add(item.bv) }
-} catch {}
+} catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
 let likedEvents = []
 try {
   const fb = JSON.parse(fs.readFileSync(biliState('feedback.json'), 'utf8'))
@@ -94,13 +94,13 @@ try {
     .filter((e) => e && (e.kind === 'like' || (typeof e.note === 'string' && /BV[0-9A-Za-z]{10}/.test(e.note))))
     .filter((e) => String(e.videoTitle ?? '').trim())
   for (const e of (fb.events ?? [])) if (e?.bv) { seen.add(e.bv); likedBVs.add(e.bv) }
-} catch { /* 没有反馈就零加权 */ }
+} catch { /* 没有反馈就零加权 */  /* 可忽略：原逻辑有意兜底 */ }
 
 let pickMap = {}
 try {
   const saved = JSON.parse(fs.readFileSync(feedPicks, 'utf8'))
   pickMap = (saved && typeof saved.picks === 'object') ? saved.picks : {}
-} catch { /* 第一次跑没有备忘 */ }
+} catch { /* 第一次跑没有备忘 */  /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
 
 // ── ③ 取候选（搜索轮换 + 热门/排行/关注）──────────────────────────────────
 const cred = readCredentialsStrict(accountBili('credentials.json'))
@@ -206,7 +206,7 @@ let favItems = []
 try {
   const fj = JSON.parse(fs.readFileSync(biliState('favorites.json'), 'utf8'))
   favItems = (fj.items ?? []).filter((x) => x && x.bv)
-} catch {}
+} catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
 const learnedTokens = [...new Set([
   ...likedEvents.flatMap((e) => learnTokens(String(e.videoTitle ?? '') + ' ' + String(e.comment ?? ''))),
   ...favItems.flatMap((x) => learnTokens(String(x.title ?? '') + ' ' + String(x.reason ?? ''))),
@@ -238,7 +238,7 @@ if (REMEMBER && selection.picked.length) {
     for (const item of selection.picked) if (item.bv) next[item.bv] = at
     fs.mkdirSync(path.dirname(feedPicks), { recursive: true })
     fs.writeFileSync(feedPicks, `${JSON.stringify({ version: 1, updatedAt: at, picks: next }, null, 2)}\n`)
-  } catch { /* 备忘写不进去不影响本次选题 */ }
+  } catch { /* 备忘写不进去不影响本次选题 */  /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 }
 
 // ── ⑦ 输出 ────────────────────────────────────────────────────────────────

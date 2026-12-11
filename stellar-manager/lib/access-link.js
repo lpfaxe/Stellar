@@ -88,7 +88,7 @@ export function probeTcp(host, port, timeoutMs = PROBE_TIMEOUT_MS) {
     const finish = (ok) => {
       if (done) return
       done = true
-      try { socket.destroy() } catch {}
+      try { socket.destroy() } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
       resolve(ok)
     }
     socket.setTimeout(timeoutMs)

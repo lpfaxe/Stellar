@@ -70,7 +70,7 @@ if (cmd === 'append') {
   }
   fs.mkdirSync(path.dirname(file), { recursive: true })
   let old = ''
-  try { old = fs.readFileSync(file, 'utf8') } catch {}
+  try { old = fs.readFileSync(file, 'utf8') } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   const name = String(config().persona?.name ?? '').trim() || '她'
   const defaultTitle = isPrivate ? `# 私人日记 · ${name}` : `# 鲸鱼日记 · ${name}`
   const firstLine = old.split('\n')[0] ?? ''
@@ -97,7 +97,7 @@ if (cmd === 'log') {
 if (cmd === 'tail') {
   const n = Number(opt.n ?? 20)
   let lines = []
-  try { lines = fs.readFileSync(LOG, 'utf8').trim().split('\n').filter(Boolean) } catch {}
+  try { lines = fs.readFileSync(LOG, 'utf8').trim().split('\n').filter(Boolean) } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   if (!lines.length) { console.log('（还没有事件记录）'); process.exit(0) }
   for (const l of lines.slice(-n)) {
     try { const e = JSON.parse(l); console.log(`  ${String(e.at).slice(0, 16).replace('T', ' ')}  ${e.kind}  ${e.target ?? ''}  ${e.note ?? ''}`) }
@@ -154,10 +154,10 @@ if (cmd === 'show' || !cmd) {
   // ③ 事件流
   console.log('\n【最近事件】')
   let lines = []
-  try { lines = fs.readFileSync(LOG, 'utf8').trim().split('\n').filter(Boolean) } catch {}
+  try { lines = fs.readFileSync(LOG, 'utf8').trim().split('\n').filter(Boolean) } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   if (!lines.length) console.log('  （还没有事件记录 —— `diary log` 会往这里写）')
   for (const l of lines.slice(-6)) {
-    try { const e = JSON.parse(l); console.log(`  · ${String(e.at).slice(5, 16).replace('T', ' ')}  ${e.kind}  ${e.target ?? ''}  ${e.note ?? ''}`) } catch {}
+    try { const e = JSON.parse(l); console.log(`  · ${String(e.at).slice(5, 16).replace('T', ' ')}  ${e.kind}  ${e.target ?? ''}  ${e.note ?? ''}`) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   }
   console.log('\n（她是主动来找你的：自主发言后必须 notify_wechat —— 见 AGENTS.md「日子」一节）')
   process.exit(0)

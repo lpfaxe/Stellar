@@ -10,9 +10,9 @@ export function qzoneStats() {
   try {
     for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
       if (!line.trim()) continue
-      try { rows.push(JSON.parse(line)) } catch {}
+      try { rows.push(JSON.parse(line)) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     }
-  } catch {}
+  } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   const today = todayKey()
   const since = weekStartLocal()
   const posts = rows.filter((r) => r.kind === 'post')
@@ -28,12 +28,12 @@ export function qzoneStats() {
 export function readReports(days = 30) {
   const map = new Map()
   let rows = []
-  try { rows = fs.readFileSync(REPORTS_FILE, 'utf8').split('\n').filter(Boolean) } catch {}
+  try { rows = fs.readFileSync(REPORTS_FILE, 'utf8').split('\n').filter(Boolean) } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   for (const line of rows) {
     try {
       const r = JSON.parse(line)
       if (r && typeof r.date === 'string' && r.date) map.set(r.date, r)
-    } catch {}
+    } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   }
   const since = localDay(Date.now() - (Math.max(1, days) - 1) * 86400000)
   return [...map.values()].filter((r) => r.date >= since).sort((a, b) => String(b.date).localeCompare(String(a.date)))

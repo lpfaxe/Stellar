@@ -16,7 +16,7 @@ export function checkProfileMcp(home, { ids = REQUIRED_MCP_IDS } = {}) {
   const root = path.join(String(home || ''), '.dsh', 'profiles');
   const profiles = [];
   let names = [];
-  try { names = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch {}
+  try { names = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   for (const name of names) {
     const file = path.join(root, name, 'cordis.patch.yml');
     let text = '';

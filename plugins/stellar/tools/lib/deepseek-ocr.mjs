@@ -230,8 +230,8 @@ export async function ocrWithDeepSeek(filePath, { config, provider = 'deepseek' 
   }
   let body = null;
   let raw = '';
-  try { raw = await res.text(); } catch {}
-  try { body = raw ? JSON.parse(raw) : null; } catch {}
+  try { raw = await res.text(); } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
+  try { body = raw ? JSON.parse(raw) : null; } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   if (!res.ok) {
     const mapped = statusError(res.status, body);
     return { ...mapped, ok: false, ms: Date.now() - started, provider };

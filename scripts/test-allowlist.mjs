@@ -3,6 +3,7 @@
 // 现象2：install-apply 用 [owner] 整体替换 → 用户加的白名单被冲掉；
 // 现象3：桥接重启后积压 unread 不触发唤醒。
 import assert from 'node:assert/strict';
+import { readBridgeSource } from './bridge-source.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { normalizeAllowlist, pickBacklogSessions } from '../src/allowlist.js';
@@ -72,10 +73,10 @@ const FRIEND = '2602648498';
 
 // 7) 接线：桥接必须调用自愈 + 补唤醒；三处写入必须用归一化
 {
-  const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+  const bridge = readBridgeSource(path.resolve('src/bridge.js'));
   ok(bridge.includes('reconcileAllowlist'), '桥接启动自愈接线');
   ok(bridge.includes('wakeBacklogConversations'), '桥接启动补唤醒接线');
-  ok(bridge.includes("normalizeAllowlist({ allow, ownerQQ, selfUserId })"), '控制台白名单保存也归一化');
+  ok(/normalizeAllowlist\(\{ allow, ownerQQ, selfUserId/.test(bridge), '控制台白名单保存也归一化');
   const index = fs.readFileSync(path.resolve('plugins/stellar/lib/index.js'), 'utf8');
   ok(index.includes('normalizeAllowlist'), '插件写入使用同一套归一化');
   ok(!/const priv = owner \\? \\[owner\\]/.test(index), 'install-apply 不再用 [owner] 整体替换');

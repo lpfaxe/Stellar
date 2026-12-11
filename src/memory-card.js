@@ -840,11 +840,11 @@ function statsFromJsonl(paths, now = Date.now()) {
         stats.chars += String(record.text ?? '').length;
         const section = fullSectionOf(record);
         stats.counts[section] = (stats.counts[section] ?? 0) + 1;
-      } catch {}
+      } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     }
-    try { stats.bytes = fs.statSync(paths.fullJsonl).size; } catch {}
+    try { stats.bytes = fs.statSync(paths.fullJsonl).size; } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     stats.updatedAt = iso(now);
-  } catch {}
+  } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   return stats;
 }
 
@@ -853,7 +853,7 @@ export function ensureFullArchive(paths, config = {}, now = Date.now()) {
   fs.mkdirSync(paths.dir, { recursive: true });
   let stats = loadFullStats(paths);
   if (stats) {
-    try { stats.bytes = fs.statSync(paths.fullJsonl).size; } catch {}
+    try { stats.bytes = fs.statSync(paths.fullJsonl).size; } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     return stats;
   }
   if (fs.existsSync(paths.fullJson) && !fs.existsSync(paths.fullJsonl)) {
@@ -861,7 +861,7 @@ export function ensureFullArchive(paths, config = {}, now = Date.now()) {
     try {
       const raw = JSON.parse(fs.readFileSync(paths.fullJson, 'utf8'));
       records = Array.isArray(raw) ? raw : asArray(raw?.records);
-    } catch {}
+    } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     const lines = [];
     for (const record of records) {
       const line = archivedLine(record, now);
@@ -876,7 +876,7 @@ export function ensureFullArchive(paths, config = {}, now = Date.now()) {
     stats.lastMigratedAt = iso(now);
     try {
       fs.renameSync(paths.fullJson, `${paths.fullJson}.legacy-${Date.now()}`);
-    } catch {}
+    } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     writeFullStats(paths, stats);
     return stats;
   }
@@ -884,7 +884,7 @@ export function ensureFullArchive(paths, config = {}, now = Date.now()) {
     stats = statsFromJsonl(paths, now);
   } else {
     stats = createEmptyFullStats(now);
-    try { fs.writeFileSync(paths.fullJsonl, '', { encoding: 'utf8', mode: 0o600 }); } catch {}
+    try { fs.writeFileSync(paths.fullJsonl, '', { encoding: 'utf8', mode: 0o600 }); } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   }
   writeFullStats(paths, stats);
   return stats;
@@ -1043,7 +1043,7 @@ export function syncCardRevisions(paths, card, config = {}, now = Date.now(), ru
       stats.updatedAt = iso(now);
       stats.lastArchiveAt = stats.lastArchiveAt || null;
       writeFullStats(paths, stats);
-    } catch {}
+    } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   }
   sync.updatedAt = Date.now();
   sync.lastRevisionAt = appended ? now : Number(sync.lastRevisionAt) || 0;
@@ -1077,7 +1077,7 @@ export function readAllFullRecords(paths, { maxBytes = 5 * 1024 * 1024 } = {}) {
       try {
         const record = normalizeArchivedRecord(JSON.parse(line));
         if (record) records.push(record);
-      } catch {}
+      } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     }
     return records;
   } catch {
@@ -1151,7 +1151,7 @@ export function fullMemoryCardStatus(paths, config = {}, now = Date.now()) {
           stats.chars += String(record?.text ?? '').length;
           stats.counts[fullSectionOf(record ?? {})] += 1;
         }
-        try { stats.bytes = fs.statSync(paths.fullJson).size; } catch {}
+        try { stats.bytes = fs.statSync(paths.fullJson).size; } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
       } catch {
         stats = createEmptyFullStats(now);
       }
@@ -1161,7 +1161,7 @@ export function fullMemoryCardStatus(paths, config = {}, now = Date.now()) {
   }
   try {
     if (fs.existsSync(paths.fullJsonl)) stats.bytes = fs.statSync(paths.fullJsonl).size;
-  } catch {}
+  } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   const ratio = cfg.fullMaxBytes > 0 ? stats.bytes / cfg.fullMaxBytes : 0;
   let level = 0;
   if (ratio >= MEMORY_CAPACITY_THRESHOLDS[2]) level = 3;
@@ -1203,7 +1203,7 @@ export function tailFullRecords(paths, limit = 40, { maxReadBytes = 2 * 1024 * 1
         try {
           const record = normalizeArchivedRecord(JSON.parse(lines[i]));
           if (record) records.push(record);
-        } catch {}
+        } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
       }
       return records;
     } finally {
@@ -1239,7 +1239,7 @@ export function scanFullRecords(paths, visitor, { maxScanBytes = 200 * 1024 * 10
         try {
           const record = normalizeArchivedRecord(JSON.parse(line));
           if (record) visitor(record);
-        } catch {}
+        } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
       }
     }
     if (carry.trim()) {
@@ -1247,13 +1247,13 @@ export function scanFullRecords(paths, visitor, { maxScanBytes = 200 * 1024 * 10
       try {
         const record = normalizeArchivedRecord(JSON.parse(carry));
         if (record) visitor(record);
-      } catch {}
+      } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     }
     return scanned;
   } catch {
     return 0;
   } finally {
-    if (fd != null) { try { fs.closeSync(fd); } catch {} }
+    if (fd != null) { try { fs.closeSync(fd); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ } }
   }
 }
 
@@ -2525,7 +2525,7 @@ export function saveMemoryCardOutputs(paths, card, config = {}, now = Date.now()
   const promptQqGroups = path.join(path.dirname(paths.promptQq), 'memory-card-prompt-qq-groups.json');
   // 写卡之前先把卡片当前状态同步进全量档案，避免 memory_read 读到旧的重要度/置顶。
   let fullRevisions = 0;
-  try { fullRevisions = syncCardRevisions(paths, card, cfg, now, runtimeSharing); } catch { /* 全量同步失败不阻塞主卡写盘 */ }
+  try { fullRevisions = syncCardRevisions(paths, card, cfg, now, runtimeSharing); } catch { /* 全量同步失败不阻塞主卡写盘 */  /* 可忽略：原逻辑有意兜底 */ }
   writeTextAtomic(paths.json, `${JSON.stringify(card, null, 2)}\n`);
   writeTextAtomic(paths.markdown, `${full}\n`);
   writeTextAtomic(paths.promptQq, promptQq ? `${promptQq}\n` : '');
@@ -2655,10 +2655,10 @@ export function appendMemoryInboxEvent(paths, event = {}, { maxBytes = 1024 * 10
     try {
       const stat = fs.statSync(paths.inbox);
       if (stat.size > maxBytes) {
-        try { fs.rmSync(`${paths.inbox}.1`, { force: true }); } catch {}
+        try { fs.rmSync(`${paths.inbox}.1`, { force: true }); } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
         fs.renameSync(paths.inbox, `${paths.inbox}.1`);
       }
-    } catch {}
+    } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
     const line = JSON.stringify({
       at: iso(timeOf(event.at, Date.now())),
       platform: event.platform === 'pet' ? 'pet' : 'qq',

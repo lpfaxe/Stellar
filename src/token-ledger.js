@@ -1263,7 +1263,7 @@ export function createTokenLedger({
 
   load();
   // 进程退出前必须把队列写掉；否则最后 200ms 的用量会丢。
-  process.once('exit', () => { try { flushPending(); } catch {} });
+  process.once('exit', () => { try { flushPending(); } catch { /* 可忽略：原逻辑有意兜底 */ } });
 
   return {
     ingestEvent,

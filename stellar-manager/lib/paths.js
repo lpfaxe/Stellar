@@ -8,11 +8,11 @@ import { fileURLToPath } from 'node:url'
 // 静态 import 只能写死一条，所以这里按顺序动态尝试；两条都不在就直接报错。
 let centralPaths = null
 let centralError = null
-for (const rel of ['../../src/dsh-paths.js', '../../stellar/src/dsh-paths.js']) {
+for (const rel of ['../../src/core/paths.js', '../../stellar/src/core/paths.js', '../../src/dsh-paths.js', '../../stellar/src/dsh-paths.js']) {
   try { centralPaths = await import(new URL(rel, import.meta.url)); break } catch (error) { centralError = error }
 }
 if (!centralPaths) {
-  throw new Error('找不到 src/dsh-paths.js（面板与源码目录布局不对）：' + String((centralError && centralError.message) || centralError))
+  throw new Error('找不到 src/core/paths.js（面板与源码目录布局不对）：' + String((centralError && centralError.message) || centralError))
 }
 const CENTRAL_HOME = centralPaths.HOME
 const CENTRAL_DSH_HOME = centralPaths.DSH_HOME
@@ -22,7 +22,7 @@ const CENTRAL_STELLAR_DIR = centralPaths.STELLAR_DIR
 export const PANEL_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 export const __dirname = PANEL_ROOT
 export const PORT = Number(process.env.STELLAR_PANEL_PORT || process.env.SURFCORE_PANEL_PORT || 3300)
-// 2026-12-10 S2-3：统一走 src/dsh-paths.js（面板与工具链不再各推一份）。
+// 2026-12-10 S2-3：统一走 src/core/paths.js（面板与工具链不再各推一份）。
 export const HOME = CENTRAL_HOME
 export const DSH_HOME = CENTRAL_DSH_HOME
 export const SURF = CENTRAL_STELLAR_DIR
@@ -72,7 +72,7 @@ export const NODE = process.execPath
 export const DSH_EXE = process.env.STELLAR_DSH_EXE || process.env.SURFCORE_DSH_EXE || findDshExe()
 function findDshExe() {
   const guess = ['D:/dsh/DeepSeek Harness.exe', 'C:/Program Files/DeepSeek Harness/DeepSeek Harness.exe', path.join(HOME, 'AppData', 'Local', 'Programs', 'DeepSeek Harness', 'DeepSeek Harness.exe')]
-  for (const f of guess) { try { if (fs.existsSync(f)) return f } catch {} }
+  for (const f of guess) { try { if (fs.existsSync(f)) return f } catch { /* 可忽略：原逻辑有意兜底 */ } }
   return ''
 }
 export const AGENT_STATE_FILE = path.join(REPO, 'state', 'agent-state.json')

@@ -10,6 +10,9 @@
   },
   "scripts": {
     "start": "node src/bridge.js",
+    "new:extension": "node scripts/scaffold-extension.mjs extension",
+    "new:tool": "node scripts/scaffold-extension.mjs tool",
+    "new:card": "node scripts/scaffold-extension.mjs card",
     "test:audit": "node scripts/test-audit.mjs",
     "test:quick": "node scripts/test-quick.mjs",
     "test:token": "node scripts/test-token-economy.mjs && node scripts/test-reply-wait.mjs && node scripts/test-qq-model-view.mjs && node scripts/test-qq-preset-contract.mjs",

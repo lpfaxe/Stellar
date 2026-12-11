@@ -71,7 +71,7 @@ export function cacheInbound(entry, log) {
     const now = Date.now();
     if (log && now - lastErrorAt > 10 * 60 * 1000) {
       lastErrorAt = now;
-      try { log('记忆库不可用（入站未记录）：' + (error?.message ?? error)); } catch {}
+      try { log('记忆库不可用（入站未记录）：' + (error?.message ?? error)); } catch { /* 可忽略：原逻辑有意兜底 */ }
     }
   });
   return payload;

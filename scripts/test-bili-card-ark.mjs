@@ -12,6 +12,7 @@
 //   3. miniapp 是 opt-in，失败要退回文本；文本也失败才返回 false；
 //   4. 桥接/插件接线不能被改回「卡片默认」。
 import assert from 'node:assert/strict';
+import { readBridgeSource } from './bridge-source.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -166,7 +167,7 @@ assert.equal(ark.prompt, '[分享] 测试 标题 带换行');
 
 // ── 10. 接线：桥接用这个 sender；插件代理必须带 JSON body（PITFALLS #23）────
 {
-  const bridge = fs.readFileSync(path.join(ROOT, 'src', 'bridge.js'), 'utf8');
+  const bridge = readBridgeSource(path.join(ROOT, 'src', 'bridge.js'));
   assert.match(bridge, /createBiliCardSender\(/, 'sendBiliCard 必须走 createBiliCardSender');
   assert.ok(!bridge.includes('biliCardCache'), '旧的 biliCardCache 已搬进 bili-card.js，不能留两份');
   assert.match(bridge, /normalizeCardMode\(/, 'config 收敛必须用同一个 normalizeCardMode');

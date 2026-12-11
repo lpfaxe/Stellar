@@ -35,7 +35,7 @@ export function findNodeExe({
   for (const candidate of [...new Set(candidates.filter(Boolean))]) {
     try {
       if (isNodeExe(candidate) && fs.existsSync(candidate)) return candidate;
-    } catch {}
+    } catch { /* 可忽略但留证：子进程失败保持原行为 */ console.error('[swallow] 子进程失败，已按原行为继续:', '') }
   }
   return execPath;
 }

@@ -34,7 +34,7 @@ export function pipeFile(res, file, options = {}) {
       } else {
         res.destroy(error)
       }
-    } catch {}
+    } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   }
   stream.on('error', bail)
   // 客户端提前断开时把读流也关掉，别让句柄一直挂着（大视频下载最容易撞上）。

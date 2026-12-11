@@ -1,6 +1,8 @@
 // 群刷屏短指令识别：只拦 # + ASCII 命令词，不误伤中文话题标签。
 import assert from 'node:assert/strict';
+import { readBridgeSource } from './bridge-source.mjs';
 import fs from 'node:fs';
+import path from 'node:path';
 import { bridgeHarness } from './audit-bridge-harness.mjs';
 import { isSpamCommandText } from '../src/command-spam.js';
 
@@ -11,7 +13,7 @@ for (const text of ['#B站#', '#话题', '今天 #sl 了吗', 'sl', '']) {
   assert.equal(isSpamCommandText(text), false, `不应识别：${text}`);
 }
 
-const bridge = fs.readFileSync('src/bridge.js', 'utf8');
+const bridge = readBridgeSource(path.resolve('src/bridge.js'));
 const client = fs.readFileSync('plugins/stellar/lib/client.js', 'utf8');
 assert.match(bridge, /ignoreSpamCommands/);
 assert.match(bridge, /isSpamCommandText\(plainContent\)/);

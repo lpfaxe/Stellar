@@ -22,7 +22,7 @@ function readAll() {
   try {
     const data = JSON.parse(fs.readFileSync(USER_SPEND_FILE, 'utf8').replace(/^\uFEFF/, ''));
     if (data && typeof data === 'object' && data.users && typeof data.users === 'object') return data;
-  } catch {}
+  } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   return { version: 1, users: {}, seenTurns: {} };
 }
 

@@ -48,7 +48,7 @@ export function cleanupPreloads({ now = Date.now(), keep = '' } = {}) {
   const dirs = entries.filter((e) => e.isDirectory() && safeSession(e.name)).map((e) => {
     const dir = path.join(root, e.name)
     let mtime = 0
-    try { mtime = fs.statSync(dir).mtimeMs } catch {}
+    try { mtime = fs.statSync(dir).mtimeMs } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     return { name: e.name, dir, mtime }
   }).sort((a, b) => b.mtime - a.mtime)
   let removed = 0
@@ -58,7 +58,7 @@ export function cleanupPreloads({ now = Date.now(), keep = '' } = {}) {
     const expired = now - d.mtime > PRELOAD_TTL_MS
     const overflow = i >= PRELOAD_MAX_DIRS
     if (!expired && !overflow) continue
-    try { fs.rmSync(d.dir, { recursive: true, force: true }); removed += 1 } catch {}
+    try { fs.rmSync(d.dir, { recursive: true, force: true }); removed += 1 } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   }
   return { removed, kept: Math.max(0, dirs.length - removed) }
 }
@@ -122,7 +122,7 @@ export function createPreload({ query = '', mode = 'photo', engine = '', items =
     const file = path.join(dir, 'c' + String(i).padStart(2, '0') + ext)
     try { fs.copyFileSync(it.file, file) } catch { i -= 1; continue }
     let bytes = Number(it.bytes) || 0
-    try { bytes = fs.statSync(file).size } catch {}
+    try { bytes = fs.statSync(file).size } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     manifestItems.push({
       index: manifestItems.length + 1,
       file,
@@ -139,7 +139,7 @@ export function createPreload({ query = '', mode = 'photo', engine = '', items =
     if (manifestItems.length >= PRELOAD_MAX) break
   }
   if (!manifestItems.length) {
-    try { fs.rmSync(dir, { recursive: true, force: true }) } catch {}
+    try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
     return { ok: false, session: '', dir: '', sheet: '', items: [], stats, error: '候选图复制失败' }
   }
   const sheet = buildContactSheet(dir, manifestItems)
@@ -212,7 +212,7 @@ export function pickPreload(session, picks = []) {
   if (!saved.length) {
     return { ok: false, code: 'SAVE_FAILED', items: [], error: '挑中的图一张都没存下来：' + (notes.join('；') || '未知原因'), hint: '检查今天的 30 张额度，或换几张再试。', count: listWebImages().images.length, max: MAX_PER_DAY }
   }
-  try { fs.rmSync(dir, { recursive: true, force: true }) } catch {}
+  try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   return {
     ok: true,
     items: saved,
@@ -226,6 +226,6 @@ export function pickPreload(session, picks = []) {
 export function preloadStatus() {
   const root = preloadRoot()
   let names = []
-  try { names = fs.readdirSync(root).filter((n) => safeSession(n)) } catch {}
+  try { names = fs.readdirSync(root).filter((n) => safeSession(n)) } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   return { root, count: names.length, max: PRELOAD_MAX_DIRS, ttlMs: PRELOAD_TTL_MS }
 }

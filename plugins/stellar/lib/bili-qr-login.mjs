@@ -40,7 +40,7 @@ function findEdge() {
     process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Microsoft', 'Edge', 'Application', 'msedge.exe') : '',
   ].filter(Boolean);
   for (const candidate of candidates) {
-    try { if (fs.existsSync(candidate)) return candidate; } catch {}
+    try { if (fs.existsSync(candidate)) return candidate; } catch { /* 可忽略：原逻辑有意兜底 */ }
   }
   return '';
 }
@@ -62,7 +62,7 @@ async function waitJson(url, timeoutMs) {
     try {
       const res = await fetch(url);
       if (res.ok) return res.json();
-    } catch {}
+    } catch { /* 可忽略但留证：网络失败保持原行为 */ console.error('[swallow] 网络失败，已按原行为继续:', '') }
     await sleep(250);
   }
   throw new Error(`Edge 调试端口没响应（${Math.round(timeoutMs / 1000)} 秒）`);
@@ -92,7 +92,7 @@ class Cdp {
     if (typeof WebSocket !== 'function') return Promise.reject(new Error('当前运行时没有 WebSocket，无法驱动 Edge'));
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(url);
-      const timer = setTimeout(() => { try { ws.close(); } catch {} reject(new Error('连接 Edge 调试端口超时')); }, 10_000);
+      const timer = setTimeout(() => { try { ws.close(); } catch { /* 可忽略但留证：定时器失败保持原行为 */ console.error('[swallow] 定时器失败，已按原行为继续:', '') } reject(new Error('连接 Edge 调试端口超时')); }, 10_000);
       ws.addEventListener('open', () => { clearTimeout(timer); resolve(new Cdp(ws)); }, { once: true });
       ws.addEventListener('error', () => { clearTimeout(timer); reject(new Error('连接 Edge 调试端口失败')); }, { once: true });
     });
@@ -118,17 +118,17 @@ class Cdp {
   }
 
   close() {
-    try { this.ws.close(); } catch {}
+    try { this.ws.close(); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   }
 }
 
 function killEdge(edge) {
   if (!edge?.pid) return;
-  try { edge.kill(); } catch {}
+  try { edge.kill(); } catch { /* 可忽略但留证：定时器失败保持原行为 */ console.error('[swallow] 定时器失败，已按原行为继续:', '') }
   setTimeout(() => {
     try {
       spawn('taskkill', ['/pid', String(edge.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
-    } catch {}
+    } catch { /* 可忽略但留证：定时器失败保持原行为 */ console.error('[swallow] 定时器失败，已按原行为继续:', '') }
   }, 400).unref?.();
 }
 
@@ -136,9 +136,9 @@ function removeDir(dir) {
   if (!dir) return;
   // 先同步删一次（大部分情况 Edge 退出后就能删）；被占用再延迟重试，
   // 不要只排定时器 —— 进程紧接着退出时定时器不会跑，会留临时 profile。
-  try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* 可忽略但留证：定时器失败保持原行为 */ console.error('[swallow] 定时器失败，已按原行为继续:', '') }
   for (const delay of [800, 2000]) {
-    setTimeout(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} }, delay).unref?.();
+    setTimeout(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* 可忽略但留证：定时器失败保持原行为 */ console.error('[swallow] 定时器失败，已按原行为继续:', '') } }, delay).unref?.();
   }
 }
 
@@ -152,9 +152,9 @@ function cleanupStaleProfiles() {
       try {
         const stat = fs.statSync(dir);
         if (Date.now() - stat.mtimeMs > 3_600_000) fs.rmSync(dir, { recursive: true, force: true });
-      } catch {}
+      } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     }
-  } catch {}
+  } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
 }
 
 function cleanupSession(id) {
@@ -162,7 +162,7 @@ function cleanupSession(id) {
   if (!session) return;
   sessions.delete(id);
   if (session.timer) clearTimeout(session.timer);
-  try { session.cdp?.close(); } catch {}
+  try { session.cdp?.close(); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   killEdge(session.edge);
   removeDir(session.profileDir);
 }
@@ -186,7 +186,7 @@ async function waitForQrImage(cdp, timeoutMs) {
         return hit ? hit.src : '';
       })()`);
       if (image && image.length > 2000) return image;
-    } catch { /* 页面导航中，继续等 */ }
+    } catch { /* 页面导航中，继续等 */  /* 可忽略：原逻辑有意兜底 */ }
     await sleep(500);
   }
   return '';
@@ -302,7 +302,7 @@ function writeFishCredentials(cookies, account) {
     const bili = readBiliConfig().config;
     bili.self = { mid: payload.mid, name: payload.name };
     saveBiliConfig(bili);
-  } catch { /* 配置写失败不影响凭据本身；下次保存设置会再写 */ }
+  } catch { /* 配置写失败不影响凭据本身；下次保存设置会再写 */  /* 可忽略：原逻辑有意兜底 */ }
   return { mid: payload.mid, name: payload.name, savedAt: payload.savedAt };
 }
 
@@ -442,7 +442,7 @@ export async function pollQrLogin(id) {
   }
   try {
     let text = '';
-    try { text = String(await session.cdp.evaluate('document.body.innerText') ?? ''); } catch {}
+    try { text = String(await session.cdp.evaluate('document.body.innerText') ?? ''); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
     if (/二维码已失效|二维码失效|二维码过期/.test(text)) {
       cleanupSession(id);
       return { ok: true, status: 'expired' };

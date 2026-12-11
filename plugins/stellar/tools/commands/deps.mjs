@@ -72,7 +72,7 @@ try {
   const probe = path.join(d, '.write-probe')
   fs.writeFileSync(probe, 'ok'); fs.unlinkSync(probe)
   dirOk = true
-} catch {}
+} catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 items.push({ name: '数据目录可写', ok: dirOk, detail: biliStateDir(), fix: '检查该目录权限' })
 
 const bad = items.filter((i) => !i.ok)

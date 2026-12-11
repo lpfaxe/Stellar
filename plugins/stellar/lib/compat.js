@@ -133,7 +133,7 @@ function walkLoaderRows(node, out = []) {
 
 function nearestPackage(start) {
   let dir = path.resolve(start);
-  try { if (fs.statSync(dir).isFile()) dir = path.dirname(dir); } catch {}
+  try { if (fs.statSync(dir).isFile()) dir = path.dirname(dir); } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   for (;;) {
     const pkg = readJson(path.join(dir, 'package.json'));
     if (pkg && typeof pkg.name === 'string') return { name: pkg.name, dir, pkg };

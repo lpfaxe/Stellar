@@ -78,7 +78,7 @@ export function createAgentState({
         seen: raw.seen && typeof raw.seen === 'object' ? raw.seen : {},
       };
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
 
   // 2026-11-11 主人要的「最低限度运行模式」：只有 QQ 来消息才醒，醒后 2 分钟没动静
   // 就回去睡。idleMs 原来在创建时固化成常量，这里给一个口子让桥接按运行模式改。
@@ -220,7 +220,7 @@ export function createAgentState({
       setState(key, 'ACTIVE', reason);
       item.lastAt = now();
       if (wasSleeping && typeof onWake === 'function') {
-        try { onWake(key); } catch {}
+        try { onWake(key); } catch { /* 可忽略：原逻辑有意兜底 */ }
       }
     } else {
       persist();
@@ -270,7 +270,7 @@ export function createAgentState({
       if ((Number(item.busy) || 0) > 0) continue;
       if (item.state !== 'SLEEP' && t - (Number(item.lastAt) || 0) >= cfg.idleMs) {
         setState(key, 'SLEEP', 'idle');
-        if (typeof onSleep === 'function') { try { onSleep(key); } catch {} }
+        if (typeof onSleep === 'function') { try { onSleep(key); } catch { /* 可忽略：原逻辑有意兜底 */ } }
       }
     }
   }

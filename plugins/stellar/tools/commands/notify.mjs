@@ -98,7 +98,7 @@ async function sendDesktop() {
     await reportTimeout('DESKTOP_TOAST_FAILED', message, '检查 PowerShell 是否可用；或改用 QQ / Webhook；在概览错误报告可永久静音这类超时');
     throw new Error(message)
   } finally {
-    try { fs.rmSync(script, { force: true }) } catch {}
+    try { fs.rmSync(script, { force: true }) } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   }
   console.log('桌面通知已发送 ✓')
 }
@@ -106,10 +106,10 @@ async function sendDesktop() {
 function qqBridgeInfo() {
   const qqConfigFile = process.env.STELLAR_QQ_CONFIG || QQ_CONFIG
   let qq = {}
-  try { qq = JSON.parse(fs.readFileSync(qqConfigFile, 'utf8')) } catch {}
+  try { qq = JSON.parse(fs.readFileSync(qqConfigFile, 'utf8')) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   let token = String(qq.consoleToken ?? '').trim()
   if (!token) {
-    try { token = fs.readFileSync(path.join(QQ_STATE_DIR, 'console-token'), 'utf8').trim() } catch {}
+    try { token = fs.readFileSync(path.join(QQ_STATE_DIR, 'console-token'), 'utf8').trim() } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   }
   return { ownerQQ: String(qq.ownerQQ ?? '').trim(), port: Number(qq.consolePort) || 3100, token }
 }
@@ -129,7 +129,9 @@ async function reportTimeout(code, message, hint) {
     })
   } catch {
     // 通知失败本身不能因为“上报失败”再抛一次。
-  } finally {
+  
+  /* 可忽略：原逻辑有意兜底 */
+} finally {
     clearTimeout(timer)
   }
 }
@@ -183,7 +185,7 @@ async function sendCommand(cmd) {
       console.log('   → 自动退回「桌面通知」✓（去设置里改「消息推送」即可）')
       return sendDesktop()
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   if (DRY) { console.log('[dry] 命令：' + c + '  (消息作为最后一个参数)'); return }
   if (c.includes('$MSG')) {
     // 2026-10-18 弃用（KIMI 评审指出）✗：$MSG 要走 shell，而 cmd.exe **不认 \" 转义** →

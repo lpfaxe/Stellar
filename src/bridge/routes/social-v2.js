@@ -387,7 +387,7 @@ export async function handleSocialV2Routes(req, res, url, ctx) {
     const st = getSocialV2State(key);
     // 让 prompt 里的表情摘要尽量新鲜：按 TTL 同步一次 QQ 收藏表情（失败不阻塞）。
     if (cfg.socialV2?.sticker?.enabled !== false) {
-      try { await syncStickerLibrary(false); } catch {}
+      try { await syncStickerLibrary(false); } catch { /* 可忽略：原逻辑有意兜底 */ }
     }
     const roleState = readRoleState();
     const toolMap = {
@@ -895,7 +895,7 @@ export async function handleSocialV2Routes(req, res, url, ctx) {
         .filter((ev) => (ev.gate === 'limit' || ev.gate === 'timeout') && ev.reason?.code === code)
         .map((ev) => ev.id);
       if (rows.length) gateEvents.ack(rows);
-    } catch {}
+    } catch { /* 可忽略：原逻辑有意兜底 */ }
     sendJson({ ok: true, code, muted: true });
     return true;
   }
@@ -1062,14 +1062,14 @@ export async function handleSocialV2Routes(req, res, url, ctx) {
         try {
           const parsed = JSON.parse(trimmed);
           if (Array.isArray(parsed)) rawMessages = parsed.map(String);
-        } catch {}
+        } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
       } else if (trimmed.startsWith('"')) {
         // 兼容模型把单条消息序列化成 JSON 字符串的情况，例如 "\"你好\"" → "你好"。
         try {
           const parsed = JSON.parse(trimmed);
           if (typeof parsed === 'string') rawMessages = parsed;
           else if (Array.isArray(parsed)) rawMessages = parsed.map(String);
-        } catch {}
+        } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
       }
     }
     const messages = Array.isArray(rawMessages)
@@ -1208,14 +1208,14 @@ export async function handleSocialV2Routes(req, res, url, ctx) {
         try {
           const parsed = JSON.parse(trimmed);
           if (Array.isArray(parsed)) rawMessages = parsed.map(String);
-        } catch {}
+        } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
       } else if (trimmed.startsWith('"')) {
         // 兼容模型把单条消息序列化成 JSON 字符串的情况，例如 "\"你好\"" → "你好"。
         try {
           const parsed = JSON.parse(trimmed);
           if (typeof parsed === 'string') rawMessages = parsed;
           else if (Array.isArray(parsed)) rawMessages = parsed.map(String);
-        } catch {}
+        } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
       }
     }
     const isRawString = typeof rawMessages === 'string';
@@ -1870,7 +1870,7 @@ export async function handleSocialV2Routes(req, res, url, ctx) {
     }
     const durationMs = await probeVoiceDurationMs(made.file);
     if (durationMs && durationMs > settings.maxSeconds * 1000) {
-      try { fs.unlinkSync(made.file); } catch {}
+      try { fs.unlinkSync(made.file); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
       fail(400, 'VOICE_TOO_LONG', '语音时长 ' + Math.round(durationMs / 1000) + ' 秒，超过上限 ' + settings.maxSeconds + ' 秒', '把话缩短再说；长内容用文字');
       return true;
     }
@@ -1885,7 +1885,7 @@ export async function handleSocialV2Routes(req, res, url, ctx) {
       if (replyToMessageId !== undefined && replyToMessageId !== null && String(replyToMessageId).trim() !== '') {
         const resolved = await resolveReplyTargetV2(st, kind, id, String(replyToMessageId).trim());
         if (!resolved) {
-          try { fs.unlinkSync(made.file); } catch {}
+          try { fs.unlinkSync(made.file); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
           fail(400, 'VOICE_BAD_REPLY', '无法解析被引用消息', '确认 message id 属于当前会话，或不要引用');
           return true;
         }
@@ -1949,7 +1949,7 @@ export async function handleSocialV2Routes(req, res, url, ctx) {
         const backBody = await back.json().catch(() => ({}));
         const segs = backBody && backBody.data ? backBody.data.message : null;
         verified = Array.isArray(segs) && segs.some((s) => s && s.type === 'record');
-      } catch {}
+      } catch { /* 可忽略：原逻辑有意兜底 */ }
       sendJson({ ok: true, key, messageId, bytes: made.bytes, durationMs, verified, voice: settings.tts.voice, parts: made.parts, quoted: quotedInfo });
     } catch (error) {
       const idx = st.voiceTimes.indexOf(sentAt);
@@ -2305,7 +2305,7 @@ export async function handleSocialV2Routes(req, res, url, ctx) {
     if (!replyWait && batch.folded.length && String(key).startsWith('group:')) {
       const cutoff = Math.max(...batch.folded.map((m) => Number(m.seq) || 0).filter(Boolean));
       if (cutoff > 0) {
-        try { acknowledgeMessagesV2(st, cutoff); } catch {}
+        try { acknowledgeMessagesV2(st, cutoff); } catch { /* 可忽略：原逻辑有意兜底 */ }
       }
     }
     // `arrived` is recomputed against what this request may actually hand over,
@@ -2406,7 +2406,7 @@ export async function handleSocialV2Routes(req, res, url, ctx) {
   }
   if (req.method === 'POST' && url.pathname === '/api/socialV2/tool-log/clear') {
     if (req.headers['x-agent-token']) { sendJson({ ok: false, error: '该接口仅控制台可用' }, 403); return true; }
-    try { fs.writeFileSync(TOOL_LOG_FILE, '', 'utf8'); } catch {}
+    try { fs.writeFileSync(TOOL_LOG_FILE, '', 'utf8'); } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
     log('控制台：工具调用日志已清空');
     sendJson({ ok: true });
     return true;

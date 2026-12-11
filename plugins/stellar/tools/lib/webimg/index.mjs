@@ -61,7 +61,7 @@ function publicPreloadItem(it) {
 
 function cleanupTemp(items) {
   for (const it of Array.isArray(items) ? items : []) {
-    try { if (it?.file) fs.rmSync(it.file, { force: true }) } catch {}
+    try { if (it?.file) fs.rmSync(it.file, { force: true }) } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   }
 }
 
@@ -70,7 +70,7 @@ function saveItems(items, meta, { limit }) {
   const seenHash = new Set()
   for (const it of items) {
     if (saved.length >= limit) break
-    if (it.sha256 && seenHash.has(it.sha256)) { try { fs.rmSync(it.file, { force: true }) } catch {} ; continue }
+    if (it.sha256 && seenHash.has(it.sha256)) { try { fs.rmSync(it.file, { force: true }) } catch { /* 可忽略：清理/关闭失败不影响主流程 */ } ; continue }
     const added = addWebImage(it.file, {
       origin: meta.origin,
       source: meta.source,
@@ -80,7 +80,7 @@ function saveItems(items, meta, { limit }) {
       url: it.url || '',
       by: 'her'
     })
-    try { fs.rmSync(it.file, { force: true }) } catch {}
+    try { fs.rmSync(it.file, { force: true }) } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
     if (!added.ok) { meta.notes.push('有一张没存下：' + added.reason); continue }
     if (it.sha256) seenHash.add(it.sha256)
     saved.push(publicItem(it, {

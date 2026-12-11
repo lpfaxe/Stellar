@@ -196,7 +196,7 @@ async function loadCustomTasks() {
   }
 }
 
-document.addEventListener('DOMContentLoaded', function () {
+export function initCustomTasks() {
   if (el('ctRefresh')) el('ctRefresh').addEventListener('click', loadCustomTasks);
   if (el('ctAddToggle')) el('ctAddToggle').addEventListener('click', function () {
     if (el('ctForm') && el('ctForm').classList.contains('hide')) openCustomTaskForm(''); else closeCustomTaskForm();
@@ -204,4 +204,5 @@ document.addEventListener('DOMContentLoaded', function () {
   if (el('ctCancel')) el('ctCancel').addEventListener('click', closeCustomTaskForm);
   if (el('ctTaskSave')) el('ctTaskSave').addEventListener('click', saveCustomTask);
   if (el('ctKind')) el('ctKind').addEventListener('change', ctKindChanged);
-});
+  loadCustomTasks();
+}

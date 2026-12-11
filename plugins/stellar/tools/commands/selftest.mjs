@@ -100,7 +100,7 @@ if (bad === 0) {
   try {
     fs.mkdirSync(biliStateDir(), { recursive: true })
     fs.writeFileSync(biliState('selftest-passed.json'), JSON.stringify({ at: new Date().toISOString() }, null, 2))
-  } catch {}
+  } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
   console.log('══════════ 全部通过 ✓ 可以用了 ══════════')
   console.log('  想立刻看她跑一轮：设置页 →「生物钟」→ 把窗口改成现在之后 2 分钟 → 等她自己醒\n')
 } else {

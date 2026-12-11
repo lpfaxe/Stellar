@@ -1,6 +1,8 @@
 // schemastery 3.18.3+ volatile 包装兼容：配置边界必须先取纯值。
 import assert from 'node:assert/strict';
+import { readBridgeSource } from './bridge-source.mjs';
 import fs from 'node:fs';
+import path from 'node:path';
 import { settingFromDshNamespace, unwrapSchemaValue } from '../src/schema-values.js';
 
 assert.equal(unwrapSchemaValue('chat'), 'chat');
@@ -17,7 +19,7 @@ assert.equal(settingFromDshNamespace(ns, 'ownerQQ'), '12345');
 assert.equal(settingFromDshNamespace({ value: { mode: '' } }, 'mode'), '');
 assert.equal(settingFromDshNamespace(null, 'mode'), undefined);
 
-const source = fs.readFileSync('src/bridge.js', 'utf8');
+const source = readBridgeSource(path.resolve('src/bridge.js'));
 assert.ok(source.includes('function settingFromDshNamespace'), 'bridge 必须有 settings 读取入口');
 assert.ok(source.includes("typeof value.get === 'function'"), 'bridge 的 settings 读取必须拆 volatile');
 assert.ok(source.includes('settingFromDshNamespace(ns, \'mode\')'), 'mode 读取必须走拆包');

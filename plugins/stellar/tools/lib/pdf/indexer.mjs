@@ -229,7 +229,7 @@ export async function resolveChapterEnd(entry, index, chapter, { stateDir } = {}
     try {
       const resolved = await resolveChapter(entry, index, next.num, { stateDir });
       if (resolved.pdfStart > chapter.pdfStart) return resolved.pdfStart - 1;
-    } catch {}
+    } catch { /* 可忽略：原逻辑有意兜底 */ }
     if (next.printedStart && chapter.printedStart) {
       const span = next.printedStart - chapter.printedStart;
       if (span > 0) return Math.min(entry.pageCount, chapter.pdfStart + span - 1);

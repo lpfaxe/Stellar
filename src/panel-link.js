@@ -28,7 +28,7 @@ export function panelBaseUrl({ port = panelPort() } = {}) {
 export async function requestRemoteLink({ port = panelPort(), code = false, consoleToken = '', fetchImpl = globalThis.fetch, timeoutMs = 8000 } = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('这个 Node 没有 fetch，取不到远控地址')
   const controller = typeof AbortController === 'function' ? new AbortController() : null
-  const timer = controller ? setTimeout(() => { try { controller.abort() } catch {} }, timeoutMs) : null
+  const timer = controller ? setTimeout(() => { try { controller.abort() } catch { /* 可忽略但留证：网络失败保持原行为 */ console.error('[swallow] 网络失败，已按原行为继续:', '') } }, timeoutMs) : null
   try {
     const headers = { 'content-type': 'application/json', 'x-panel-request': 'panel' }
     if (String(consoleToken || '').trim()) headers['x-console-token'] = String(consoleToken).trim()

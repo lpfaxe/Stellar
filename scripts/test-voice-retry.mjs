@@ -1,11 +1,12 @@
 // 语音合成重试（2026-12-07）：直接对 bridge.js 里的重试包装做源码级测试。
 // 背景：Edge 底音偶发 websocket 1006，桥接要自动重试，而不是把整条语音降级成文字。
 import fs from 'node:fs';
+import { readBridgeSource } from './bridge-source.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const src = fs.readFileSync(path.join(ROOT, 'src', 'bridge.js'), 'utf8');
+const src = readBridgeSource(path.join(ROOT, 'src', 'bridge.js'));
 const start = src.indexOf('const VOICE_RETRY_RE');
 const end = src.indexOf('async function synthesizeVoiceMp3', start);
 if (start < 0 || end < 0) {
@@ -13,7 +14,7 @@ if (start < 0 || end < 0) {
   process.exit(1);
 }
 const body = src.slice(start, end);
-const make = (attempt) => new Function('synthesizeVoiceAttempt', 'log', 'setTimeout', body + '\nreturn synthesizeVoiceOnce;')(attempt, () => {}, (fn) => { fn(); return 0; });
+const make = (attempt) => new Function('synthesizeVoiceAttempt', 'log', 'setTimeout', body.replace(/^export /gm, '') + '\nreturn synthesizeVoiceOnce;')(attempt, () => {}, (fn) => { fn(); return 0; });
 
 let pass = 0;
 let fail = 0;

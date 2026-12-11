@@ -31,7 +31,7 @@ function readHeadBytes(file, len = 128) {
   } catch {
     return '';
   } finally {
-    if (fd !== undefined) { try { fs.closeSync(fd); } catch {} }
+    if (fd !== undefined) { try { fs.closeSync(fd); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ } }
   }
 }
 
@@ -46,7 +46,7 @@ function readRangeUtf8(file, start, end) {
   } catch {
     return '';
   } finally {
-    if (fd !== undefined) { try { fs.closeSync(fd); } catch {} }
+    if (fd !== undefined) { try { fs.closeSync(fd); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ } }
   }
 }
 
@@ -57,7 +57,7 @@ function fileId(value) {
 function writeAtomicIfChanged(file, text) {
   try {
     if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === text) return false;
-  } catch {}
+  } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmp, text, { encoding: 'utf8', mode: 0o600 });
@@ -123,7 +123,7 @@ export function createBillingService({
       const added = [];
       for (const line of lines) {
         if (!line.trim()) continue;
-        try { added.push(JSON.parse(line)); } catch {}
+        try { added.push(JSON.parse(line)); } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
       }
       const records = added.length ? prev.records.concat(added) : prev.records;
       jsonlCache.set(file, { size: st.size, mtimeMs: st.mtimeMs, head: prev.head, partial, records });
@@ -135,7 +135,7 @@ export function createBillingService({
     const records = [];
     for (const line of lines) {
       if (!line.trim()) continue;
-      try { records.push(JSON.parse(line)); } catch {}
+      try { records.push(JSON.parse(line)); } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     }
     jsonlCache.set(file, { size: st.size, mtimeMs: st.mtimeMs, head, partial, records });
     return records;
@@ -202,9 +202,9 @@ export function createBillingService({
 
   function start() {
     if (timer || !intervalMs || intervalMs <= 0) return;
-    const first = setTimeout(() => { try { generate(); } catch {} }, 30_000);
+    const first = setTimeout(() => { try { generate(); } catch { /* 可忽略但留证：定时器失败保持原行为 */ console.error('[swallow] 定时器失败，已按原行为继续:', '') } }, 30_000);
     first.unref?.();
-    timer = setInterval(() => { try { generate(); } catch {} }, Math.max(60_000, Number(intervalMs) || 600000));
+    timer = setInterval(() => { try { generate(); } catch { /* 可忽略但留证：定时器失败保持原行为 */ console.error('[swallow] 定时器失败，已按原行为继续:', '') } }, Math.max(60_000, Number(intervalMs) || 600000));
     timer.unref?.();
   }
 

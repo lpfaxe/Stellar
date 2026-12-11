@@ -44,9 +44,9 @@ function writeState(state) {
   try {
     fd = fs.openSync(tmp, 'w', 0o600);
     fs.writeFileSync(fd, JSON.stringify(state), 'utf8');
-    try { fs.fsyncSync(fd); } catch { /* ignore */ }
+    try { fs.fsyncSync(fd); } catch { /* ignore */  /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
   } finally {
-    if (fd !== null) { try { fs.closeSync(fd); } catch { /* ignore */ } }
+    if (fd !== null) { try { fs.closeSync(fd); } catch { /* ignore */  /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') } }
   }
   try { fs.renameSync(tmp, file); }
   catch (error) { try { fs.unlinkSync(tmp); } catch { /* ignore */ } throw error; }

@@ -28,11 +28,11 @@ function layoutLoad() {
     LAYOUT.collapsed = (saved && saved.collapsed && typeof saved.collapsed === 'object') ? saved.collapsed : {};
     LAYOUT.mini = (saved && saved.mini && typeof saved.mini === 'object') ? saved.mini : {};
     LAYOUT.mobile = (saved && saved.mobile && typeof saved.mobile === 'object') ? saved.mobile : {};
-  } catch (e) {}
+  } catch (e) { /* 可忽略：原逻辑有意兜底 */ }
 }
 
 function layoutSave() {
-  try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(LAYOUT)); } catch (e) {}
+  try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(LAYOUT)); } catch (e) { /* 可忽略：原逻辑有意兜底 */ }
 }
 
 function layoutIsMini(id) {
@@ -210,7 +210,7 @@ document.addEventListener('DOMContentLoaded', function () {
   });
   /* ESC 关浮层/弹窗/筛选；1~7 切页；/ 聚焦筛选 */
   initThemeAndUiPolish();
-  try { var mq = window.matchMedia('(max-width:860px)'); if (mq.addEventListener) mq.addEventListener('change', layoutApply); } catch (e) {}
+  try { var mq = window.matchMedia('(max-width:860px)'); if (mq.addEventListener) mq.addEventListener('change', layoutApply); } catch (e) { /* 可忽略：原逻辑有意兜底 */ }
   document.addEventListener('keydown', function (ev) {
     var ae = document.activeElement;
     var typing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable);
@@ -267,14 +267,14 @@ function themeGet() {
   try {
     var v = localStorage.getItem(THEME_KEY);
     if (v === 'light' || v === 'dark') return v;
-  } catch (e) {}
+  } catch (e) { /* 可忽略：原逻辑有意兜底 */ }
   return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
 }
 
 function themeApply(mode, silent) {
   var next = mode === 'light' ? 'light' : 'dark';
   document.documentElement.dataset.theme = next;
-  try { localStorage.setItem(THEME_KEY, next); } catch (e) {}
+  try { localStorage.setItem(THEME_KEY, next); } catch (e) { /* 可忽略：原逻辑有意兜底 */ }
   var meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.content = next === 'light' ? '#f4f6fa' : '#0a0c12';
   var label = next === 'light' ? '深色' : '浅色';
@@ -355,9 +355,9 @@ function pageBarEnsure() {
   if (ref) ref.addEventListener('click', function () {
     ref.disabled = true;
     var count = 0;
-    if (typeof window.loadStatus === 'function') { try { window.loadStatus(); count += 1; } catch (e) {} }
+    if (typeof window.loadStatus === 'function') { try { window.loadStatus(); count += 1; } catch (e) { /* 可忽略：原逻辑有意兜底 */ } }
     document.querySelectorAll('main > section.card.active:not([hidden]):not(.is-filtered-out) button[id$="Refresh"]').forEach(function (btn) {
-      if (!btn.disabled && btn.id !== 'pageRefresh') { try { btn.click(); count += 1; } catch (e) {} }
+      if (!btn.disabled && btn.id !== 'pageRefresh') { try { btn.click(); count += 1; } catch (e) { /* 可忽略：原逻辑有意兜底 */ } }
     });
     showUiToast(count > 0 ? '已触发刷新当前页（' + count + ' 项）' : '已触发刷新');
     setTimeout(function () { ref.disabled = false; }, 900);

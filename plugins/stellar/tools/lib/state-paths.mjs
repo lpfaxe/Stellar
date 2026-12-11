@@ -9,9 +9,9 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { HOME as CENTRAL_HOME, DSH_HOME as CENTRAL_DSH_HOME, STELLAR_DIR as CENTRAL_STELLAR_DIR } from '../../../../src/dsh-paths.js'
+import { HOME as CENTRAL_HOME, DSH_HOME as CENTRAL_DSH_HOME, STELLAR_DIR as CENTRAL_STELLAR_DIR } from '../../../../src/core/paths.js'
 
-// 2026-12-10 S2-3：统一走 src/dsh-paths.js；这里保留旧导出名，调用方不用改。
+// 2026-12-10 S2-3：统一走 src/core/paths.js；这里保留旧导出名，调用方不用改。
 export const HOME = CENTRAL_HOME
 export const DSH_HOME = CENTRAL_DSH_HOME
 export const STELLAR_DIR = CENTRAL_STELLAR_DIR

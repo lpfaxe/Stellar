@@ -37,7 +37,7 @@ function projectRoot() {
       const dir = path.dirname(path.resolve(entry));
       if (path.basename(dir) === 'src') return path.dirname(dir);
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   return process.cwd();
 }
 

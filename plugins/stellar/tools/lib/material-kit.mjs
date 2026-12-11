@@ -78,7 +78,7 @@ function readJsonl(file, max = 0) {
     const t = line.trim()
     if (!t) continue
     // 日志是追加写的：断电/被杀可能留下半行，坏行跳过，不能整体抛。
-    try { out.push(JSON.parse(t)) } catch { /* skip */ }
+    try { out.push(JSON.parse(t)) } catch { /* skip */  /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   }
   return max > 0 ? out.slice(-max) : out
 }

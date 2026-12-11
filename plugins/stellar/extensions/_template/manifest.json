@@ -1,0 +1,24 @@
+{
+  "id": "__ID__",
+  "name": "__NAME__",
+  "version": "0.1.0",
+  "description": "扩展模板：注册一个工具、一张面板卡和一个定时任务。默认关闭，开启后生效。",
+  "entry": "index.js",
+  "enabled": false,
+  "requiresRestart": false,
+  "author": "local",
+  "capabilities": [
+    "actions"
+  ],
+  "permissions": {
+    "tools": [
+      "echo"
+    ],
+    "cards": [
+      "status"
+    ],
+    "jobs": [
+      "heartbeat"
+    ]
+  }
+}

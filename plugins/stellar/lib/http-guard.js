@@ -16,7 +16,7 @@ export function json(res, code, value) {
   try {
     res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(value));
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
 }
 
 /** 读取请求体（有上限，超限直接断开）。默认 512KB（设置页 API 的既有口径；桌宠 API 传更小的 256KB）。 */

@@ -91,7 +91,7 @@ export function createBiliDynamicsSync({
   }
 
   function saveCache(items) {
-    try { atomicWriteJson(cacheFile, { at: Date.now(), items }); } catch {}
+    try { atomicWriteJson(cacheFile, { at: Date.now(), items }); } catch { /* 可忽略：原逻辑有意兜底 */ }
   }
 
   async function pollOnce({ initial = false } = {}) {

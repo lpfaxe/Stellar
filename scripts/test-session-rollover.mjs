@@ -1,6 +1,7 @@
 // 会话滚动 + 合并窗口分场景：纯逻辑 + 接线钉子
 //   node scripts/test-session-rollover.mjs
 import fs from 'node:fs'
+import { readBridgeSource } from './bridge-source.mjs';
 import os from 'node:os'
 import path from 'node:path'
 import assert from 'node:assert/strict'
@@ -14,7 +15,7 @@ import { createTokenLedger } from '../src/token-ledger.js'
 
 const root = path.resolve(import.meta.dirname, '..')
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8')
-const readBridgeWithRoutes = () => read('src/bridge.js') + '\n' + read('src/bridge/routes/social-v2.js')
+const readBridgeWithRoutes = () => readBridgeSource(path.join(root, 'src', 'bridge.js'))
 let passed = 0
 const ok = (cond, label) => {
   assert.ok(cond, label)
@@ -124,7 +125,7 @@ console.log('## 5. 账本：会话累计 token')
 
 console.log('## 6. 接线钉子（防"写了模块但没接上"）')
 {
-  const bridge = read('src/bridge.js')
+  const bridge = readBridgeSource(path.join(root, 'src', 'bridge.js'))
   ok(bridge.includes("from './session-rollover.js'"), 'bridge 引入会话滚动模块')
   ok(bridge.includes("from './wake-batch.js'"), 'bridge 引入合并窗口模块')
   ok(/function maybeRollSessionV2\(key, \{ forceRoll/.test(bridge), 'bridge 有 maybeRollSessionV2')
@@ -264,7 +265,7 @@ console.log('## 9. 本地判断（免费漏斗）')
   ok(evaluateLocalFilter({ reason: 'keyword:梗', text: '这个梗笑死我了', wakeTimes: [now - 1000], now, filter: on }).blocked === false, '没到次数不压')
   ok(evaluateLocalFilter({ reason: 'probability', text: '6', filter: { ...on, enabled: false } }).blocked === false, '关掉后什么都不拦')
 
-  const bridge = read('src/bridge.js')
+  const bridge = readBridgeSource(path.join(root, 'src', 'bridge.js'))
   ok(bridge.includes("from './wake-filter.js'"), 'bridge 引入本地判断模块')
   ok(/function evaluateLocalWakeFilterV2\(/.test(bridge), '有 evaluateLocalWakeFilterV2')
   ok(/const gate = evaluateLocalWakeFilterV2\(/.test(bridge), '唤醒调度前真的调了它')
@@ -293,7 +294,7 @@ console.log('## 10. 账本：外部渠道（桌宠/代办/独立脚本）')
   const again = createTokenLedger({ file: path.join(dir, 'u.jsonl') })
   ok(again.summary({ since: 0 }).totals.external.tokens === 5000, '重启后外部用量还在（写进了 jsonl）')
 
-  const bridge = read('src/bridge.js')
+  const bridge = readBridgeSource(path.join(root, 'src', 'bridge.js'))
   ok(bridge.includes('/api/tokens/external'), '桥接有外部用量上报接口')
 }
 
@@ -382,7 +383,7 @@ console.log('## 13. Embedding runtime 启动：PATH 注入与可行动报错')
 
 console.log('## 14. 桥接启动时序：监听前不跑 ACL，等待 30 秒')
 {
-  const bridgeSrc = read('src/bridge.js')
+  const bridgeSrc = readBridgeSource(path.join(root, 'src', 'bridge.js'))
   const pluginBridge = read('plugins/stellar/lib/bridge.js')
   const acl = read('src/state-acl.mjs')
   const listenAt = bridgeSrc.indexOf('server.listen(port,')
@@ -417,7 +418,7 @@ console.log('## 15. 更新 busy 锁：必须说人话并自动复位')
 
 console.log('## 16. 会话滚动：P0 延后到下一轮 + 状态持久化')
 {
-  const bridge = read('src/bridge.js')
+  const bridge = readBridgeSource(path.join(root, 'src', 'bridge.js'))
   ok(bridge.includes('st.rolloverPending = true'), '到阈值先标记 pending，不在当前轮 retire')
   ok(bridge.includes('下一轮投递开始前换会话'), '日志明确说明本轮不轮换')
   ok(bridge.includes('sessionTurns: Number(st.sessionTurns)'), '持久化 sessionTurns')

@@ -120,7 +120,7 @@ function resetMood() {
     .catch(function (e) { moodMsg('拉回失败：' + (e && e.message || e), false); return null; });
 }
 
-document.addEventListener('DOMContentLoaded', function () {
+export function initMood() {
   var s = el('moodSave');
   if (s) s.addEventListener('click', function () { saveMood(); });
   var r = el('moodReset');
@@ -128,4 +128,4 @@ document.addEventListener('DOMContentLoaded', function () {
   var f = el('moodRefresh');
   if (f) f.addEventListener('click', function () { moodMsg('重新读取…', true); loadMood(); });
   loadMood();
-});
+}

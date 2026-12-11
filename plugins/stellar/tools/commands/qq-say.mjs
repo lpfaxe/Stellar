@@ -115,7 +115,7 @@ async function send(uin, text) {
   })
   const raw = await res.text()
   let json = null
-  try { json = JSON.parse(raw) } catch {}
+  try { json = JSON.parse(raw) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   if (!json) throw new Error('send_private_msg 返回非 JSON（HTTP ' + res.status + '）: ' + raw.slice(0, 200))
   if (json.status === 'failed' || json.retcode !== 0) throw new Error('发送失败: ' + (json.wording ?? json.message ?? raw.slice(0, 200)))
   return json.data ?? null

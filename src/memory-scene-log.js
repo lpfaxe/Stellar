@@ -118,13 +118,13 @@ export async function flushSceneLog({ db } = {}) {
       try {
         mod.logSceneRetrieval({ scenes: item.scenes, conversationKey: item.conversationKey, ownerId: item.ownerId, source: item.source, db: conn });
         logged += item.scenes.length;
-      } catch {}
+      } catch { /* 可忽略：原逻辑有意兜底 */ }
     }
     for (const one of credits) {
       try {
         const r = mod.creditSceneRetrieval({ conversationKey: one.conversationKey, items: one.items, db: conn });
         credited += Number(r.credited) || 0;
-      } catch {}
+      } catch { /* 可忽略：原逻辑有意兜底 */ }
     }
     return { ok: true, logged, credited };
   } catch (error) {

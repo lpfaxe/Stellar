@@ -8,6 +8,7 @@
 // 本测试只验「MCP 层把参数拼对、白名单放对」：CLI 用桩替换（不连 OneBot），
 // 真实链路用 node bili.mjs qzone read --scope person --uin <QQ> 手工验过。
 import assert from 'node:assert/strict';
+import { TOOL_DESCRIPTORS } from '../src/tools/descriptors.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -103,10 +104,12 @@ function loadTools({ root, scriptOutput = '', scriptCode = 0, identities = {}, m
     connect() {}
   }
   vm.runInNewContext(source, {
+    TOOL_DESCRIPTORS,
     McpServer,
     StdioServerTransport: class {},
     // 小镇工具整块在独立模块里（2026-11-21 拆分）：这里给桩，真要测它请跑专测。
     registerTownTools: () => {},
+    installExtensionTools: () => ({ ready: Promise.resolve(), names: () => [], stop() {} }),
     z, yaml, URL, URLSearchParams, AbortSignal, process, setTimeout, clearTimeout, console, Buffer, path, fs, os,
     // 身份闸：identities 里没有的 token 一律 403（失败关闭），与真实桥接一致。
     fetch: async (url, init = {}) => {

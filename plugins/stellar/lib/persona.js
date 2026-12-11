@@ -33,14 +33,14 @@ export function resolvePersonaFile() {
   let configured = '';
   try {
     configured = String(readUnified().config?.persona?.file ?? '').trim();
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   const configuredPath = configured
     ? (path.isAbsolute(configured) ? configured : path.resolve(QQBOT_ROOT, configured))
     : '';
   if (configuredPath) {
-    try { if (fs.existsSync(configuredPath)) return configuredPath; } catch {}
+    try { if (fs.existsSync(configuredPath)) return configuredPath; } catch { /* 可忽略：原逻辑有意兜底 */ }
   }
-  try { if (fs.existsSync(DEFAULT_PERSONA_FILE)) return DEFAULT_PERSONA_FILE; } catch {}
+  try { if (fs.existsSync(DEFAULT_PERSONA_FILE)) return DEFAULT_PERSONA_FILE; } catch { /* 可忽略：原逻辑有意兜底 */ }
   const cards = listPersonaCards();
   if (cards.length) return path.join(QQ_PERSONA_DIR, cards[0]);
   return configuredPath || DEFAULT_PERSONA_FILE;

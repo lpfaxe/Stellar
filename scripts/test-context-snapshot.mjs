@@ -1,5 +1,6 @@
 // 一次读取快照：合并 unread/recent/social/activeMembers；截断必须如实标记。
 import assert from 'node:assert/strict';
+import { readBridgeSource } from './bridge-source.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildContextSnapshot, DEFAULT_SNAPSHOT_CAPS } from '../src/context-snapshot.js';
@@ -41,7 +42,7 @@ assert.equal(after.unread.items[0].seq, 2);
 const only = buildContextSnapshot({ key: 'group:1', st, include: ['social'], now: 1 });
 assert.ok(only.social && !only.unread && !only.recent);
 
-const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+const bridge = readBridgeSource(path.resolve('src/bridge.js'));
 const mcp = fs.readFileSync(path.resolve('src/mcp-snowluma-safe.js'), 'utf8');
 assert.ok(bridge.includes('/api/socialV2/snapshot'), 'bridge 必须有快照端点');
 assert.ok(mcp.includes("'qq_get_context_snapshot'"), 'MCP 必须注册快照工具');

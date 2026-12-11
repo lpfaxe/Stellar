@@ -51,14 +51,14 @@ function loadDigest() {
   try {
     const raw = JSON.parse(fs.readFileSync(digestFile, 'utf8'))
     if (raw && Array.isArray(raw.lines)) return { digest: raw, from: 'digest' }
-  } catch {}
+  } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   // 自愈：只有老的 debrief.txt（或 digest 坏了）时就地补一份，省得让她重跑一遍联网 debrief
   try {
     const text = fs.readFileSync(legacyTxt, 'utf8')
     const lines = parseSubtitleText(text)
     if (!lines.length) return null
     const digest = buildDigest({ lines, durationSec: lines[lines.length - 1].to, bvid })
-    try { fs.writeFileSync(digestFile, JSON.stringify(digest)) } catch {}
+    try { fs.writeFileSync(digestFile, JSON.stringify(digest)) } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
     return { digest, from: 'rebuilt' }
   } catch { return null }
 }

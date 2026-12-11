@@ -179,10 +179,11 @@ try {
   // 接线：宿主路由 / 插件服务 / 桥接 endpoint 三处必须都在，否则「额度页能改但不生效」
   const host = fs.readFileSync(path.join(import.meta.dirname, '..', 'plugins', 'stellar', 'lib', 'index.js'), 'utf8');
   const bridge = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'bridge.js'), 'utf8');
+  const consoleServer = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'bridge', 'console-server.js'), 'utf8');
   check(host.includes('createTokenBudgetService'), '宿主已创建 token 额度服务');
   check(host.includes('/token-budget'), '宿主已注册 /token-budget 路由');
   check(host.includes("ctx.on('session/event'"), '宿主已监听 session/event');
-  check(bridge.includes("url.pathname === '/api/tokens/daily'"), '桥接已提供 /api/tokens/daily 诊断端点');
+  check(consoleServer.includes("url.pathname === '/api/tokens/daily'"), '桥接已提供 /api/tokens/daily 诊断端点');
   check(bridge.includes('bridgeDailyUsage'), '桥接已合并当日用量');
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });

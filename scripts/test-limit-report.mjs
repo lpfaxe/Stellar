@@ -1,8 +1,9 @@
 // 限制失败必须带设置路径/当前值/上限，并进入概览错误报告（L1，不弹窗）。
 import assert from 'node:assert/strict';
+import { readBridgeSource } from './bridge-source.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+const bridge = readBridgeSource(path.resolve('src/bridge.js'));
 const client = fs.readFileSync(path.resolve('plugins/stellar/lib/client.js'), 'utf8');
 const mcp = fs.readFileSync(path.resolve('src/mcp-snowluma-safe.js'), 'utf8');
 assert.ok(bridge.includes('SEND_RATE_LIMIT'), '发送频率必须有结构化 code');

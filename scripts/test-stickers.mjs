@@ -143,8 +143,8 @@ console.log('## 配置文件');
 
 console.log('## 表情单气泡约束');
 {
-  const mcp = fs.readFileSync(path.join(ROOT, 'src', 'mcp-snowluma-safe.js'), 'utf8');
-  const sendStickerBlock = mcp.slice(mcp.indexOf("'qq_send_sticker'"), mcp.indexOf("'qq_sticker_note'"));
+  const descriptors = fs.readFileSync(path.join(ROOT, 'src', 'tools', 'descriptors.js'), 'utf8');
+  const sendStickerBlock = descriptors.slice(descriptors.indexOf('"qq_send_sticker"'), descriptors.indexOf('"qq_sticker_note"'));
   ok(!sendStickerBlock.includes('message: z.string()'), 'qq_send_sticker MCP 不再接受 message 参数');
   ok(sendStickerBlock.includes('不能在同一气泡里附带文字'), 'qq_send_sticker 描述强调单气泡');
   const hint = buildStickerStrategyHint();
@@ -157,10 +157,11 @@ console.log('## 表情单气泡约束');
 console.log('## MCP 工具描述存在性');
 {
   const mcp = fs.readFileSync(path.join(ROOT, 'src', 'mcp-snowluma-safe.js'), 'utf8');
+  const descriptors = fs.readFileSync(path.join(ROOT, 'src', 'tools', 'descriptors.js'), 'utf8');
   for (const name of ['qq_list_stickers', 'qq_get_sticker_image', 'qq_send_sticker', 'qq_sticker_note', 'qq_set_sticker_remark', 'qq_collect_sticker']) {
     ok(mcp.includes(`'${name}'`) || mcp.includes(`"${name}"`), `MCP 工具 ${name} 已注册`);
   }
-  const collectTool = mcp.slice(mcp.indexOf("'qq_collect_sticker'"), mcp.indexOf("'qq_collect_sticker'") + 2000);
+  const collectTool = descriptors.slice(descriptors.indexOf('"qq_collect_sticker"'), descriptors.indexOf('"qq_collect_sticker"') + 3000);
   ok(collectTool.includes('emotion: z.enum(EMOTION_LABELS)'), '收藏工具带情绪分类参数');
   ok(collectTool.includes('content: z.string()'), '收藏工具带内容描述参数');
 }

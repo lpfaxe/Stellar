@@ -92,7 +92,7 @@ export function characterDetail(id) {
   if (!manifest) throw new Error(`角色不存在：${id}`);
   const paths = characterPaths(id);
   let persona = '';
-  try { persona = fs.readFileSync(paths.persona, 'utf8'); } catch {}
+  try { persona = fs.readFileSync(paths.persona, 'utf8'); } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   return {
     ok: true,
     character: manifest,

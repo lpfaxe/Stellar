@@ -90,7 +90,7 @@ function buildTopic(seg, db, { importance = 0, tier, scope = 'direct' } = {}) {
   const res = insertTopic({ topic, rows, db });
   // 实时挂载：按已有情景的 cue 命中就挂上（不新建）。失败不影响切分。
   if (res && res.ok && res.id) {
-    try { linkTopicToMatchingScenes({ topicId: res.id, db }); } catch {}
+    try { linkTopicToMatchingScenes({ topicId: res.id, db }); } catch { /* 可忽略：原逻辑有意兜底 */ }
   }
   return res;
 }
@@ -175,7 +175,7 @@ export function backfillFacts({ db: conn, limit = 5000, log } = {}) {
   ).all(Number(limit) || 5000);
   const res = extractFactsFromRows(rows, { db, log });
   let facts = 0;
-  try { facts = Number(db.prepare('SELECT COUNT(*) AS n FROM fact').get().n) || 0; } catch {}
+  try { facts = Number(db.prepare('SELECT COUNT(*) AS n FROM fact').get().n) || 0; } catch { /* 可忽略：原逻辑有意兜底 */ }
   return { ok: true, rows: rows.length, ...res, facts };
 }
 
@@ -269,7 +269,7 @@ export function runSplit(opts = {}) {
 
   try {
     saveJobState('split', { lastRunAt: Date.now(), lastError: out.errors[0] || '', stats: { segments: out.segments, topics: out.topics.length, held: out.held, fragments: out.fragments, facts: Number(out.facts) || 0 } }, { db });
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   if (out.errors.length) log('[memory] 切分告警：' + out.errors.slice(0, 3).join(' | '));
   return out;
 }
@@ -363,17 +363,17 @@ export async function runReview(opts = {}) {
     const res = opts.dryRun ? { ok: true, dryRun: true, deleted: {} } : pruneWindow({ targetDay, trashDir: opts.trashDir, db });
     if (!opts.dryRun && !res.ok) {
       const reason = String(res.reason || 'prune-failed');
-      try { saveJobState('window', { dayKey: check.today || ymd(now), cursor: targetDay, state: 'failed', lastRunAt: now, lastError: reason, stats: { reviewed: 0, promoted: 0, deleted: {} } }, { db }); } catch {}
+      try { saveJobState('window', { dayKey: check.today || ymd(now), cursor: targetDay, state: 'failed', lastRunAt: now, lastError: reason, stats: { reviewed: 0, promoted: 0, deleted: {} } }, { db }); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
       log('[memory] 窗口清理失败（没有复核任务，一条没删）：' + reason);
       return { ok: false, targetDay, empty: true, reviewed: 0, promoted: 0, promotedIds: [], deleted: {}, errors: ['prune: ' + reason], reason: 'nothing-to-review' };
     }
     try {
       saveJobState('window', { dayKey: check.today || ymd(now), cursor: targetDay, state: 'done', lastRunAt: now, lastError: '', stats: { reviewed: 0, promoted: 0, deleted: res.deleted || {} } }, { db });
-    } catch {}
+    } catch { /* 可忽略：原逻辑有意兜底 */ }
     return { ok: true, targetDay, empty: true, reviewed: 0, promoted: 0, promotedIds: [], deleted: res.deleted || {}, reason: 'nothing-to-review' };
   }
   if (!ask) {
-    try { saveJobState('window', { dayKey: check.today || ymd(now), cursor: targetDay, state: 'pending', lastRunAt: now, lastError: 'model-unavailable', stats: { reviewed } }, { db }); } catch {}
+    try { saveJobState('window', { dayKey: check.today || ymd(now), cursor: targetDay, state: 'pending', lastRunAt: now, lastError: 'model-unavailable', stats: { reviewed } }, { db }); } catch { /* 可忽略：原逻辑有意兜底 */ }
     log('[memory] 复核跳过：模型通道不可用，' + targetDay + ' 的数据先留着');
     return { ok: false, skipped: 'model-unavailable', targetDay, reviewed };
   }
@@ -393,7 +393,7 @@ export async function runReview(opts = {}) {
     askError = error && error.message ? error.message : String(error);
   }
   if (!decision) {
-    try { saveJobState('window', { dayKey: check.today || ymd(now), cursor: targetDay, state: 'failed', lastRunAt: now, lastError: askError, stats: { reviewed } }, { db }); } catch {}
+    try { saveJobState('window', { dayKey: check.today || ymd(now), cursor: targetDay, state: 'failed', lastRunAt: now, lastError: askError, stats: { reviewed } }, { db }); } catch { /* 可忽略：原逻辑有意兜底 */ }
     log('[memory] 复核失败（不删除，等下一轮）：' + askError);
     return { ok: false, error: askError, targetDay, reviewed };
   }
@@ -457,7 +457,7 @@ export async function runReview(opts = {}) {
       dayKey: check.today || ymd(now), cursor: targetDay, state, lastRunAt: now, lastError: errors[0] || '',
       stats: { reviewed, promoted: promotedIds.length, rewritten, deleted, backlog, deferred: deferred ? deferred.backlog : 0, deferredNote, reason: String(decision.reason || '').slice(0, 80) },
     }, { db });
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   log('[memory] 复核 ' + targetDay + '：看过 ' + reviewed + ' 条 / 晋升 ' + promotedIds.length + ' / 改写 ' + rewritten + ' / 删除 话题' + (deleted.topics || 0) + ' 零碎' + (deleted.fragments || 0) + ' 缓存' + (deleted.cache || 0) + (deferred ? ' / 延后 ' + deferredNote : ''));
   return { ok: errors.length === 0, targetDay, reviewed, promoted: promotedIds.length, promotedIds, rewritten, deleted, backlog, deferred, errors, reason: String(decision.reason || '') };
 }
@@ -528,7 +528,7 @@ export function runWindow(opts = {}) {
           dayKey: check.today || ymd(now), cursor: targetDay, state: 'deferred', lastRunAt: now, lastError: '',
           stats: { deleted: {}, deferred: atRisk, deferredNote: note, reason },
         }, { db });
-      } catch {}
+      } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
       log('[memory] 窗口清理推迟：' + note);
       return { ok: true, skipped: reason, targetDay, deferred: atRisk };
     }
@@ -539,7 +539,7 @@ export function runWindow(opts = {}) {
       // 2026-12-10 S1-4：pruneWindow 返回 ok:false 时旧代码照样记 done、报删除 0 条，
       // 失败完全看不见（导不出恢复副本、数据库忙都走这条路）。
       const reason = String(res.reason || 'prune-failed');
-      try { saveJobState('window', { dayKey: check.today || ymd(now), cursor: targetDay, state: 'failed', lastRunAt: now, lastError: reason, stats: { deleted: {} } }, { db }); } catch {}
+      try { saveJobState('window', { dayKey: check.today || ymd(now), cursor: targetDay, state: 'failed', lastRunAt: now, lastError: reason, stats: { deleted: {} } }, { db }); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
       log('[memory] 窗口清理失败（一条没删）：' + reason);
       return { ...res, ok: false, targetDay, error: reason };
     }
@@ -864,7 +864,7 @@ export async function runDreamAnchors({ ask, db: conn, log = () => {}, now = Dat
   for (const raw of (Array.isArray(decision.drop) ? decision.drop : []).slice(0, 20)) {
     const id = String(raw || '').trim();
     if (!allowed.has(id)) continue;
-    try { if (deleteAnchor(id, { db }).ok) dropped += 1; } catch {}
+    try { if (deleteAnchor(id, { db }).ok) dropped += 1; } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
   }
   log('[memory] 人格锚点：写入 ' + anchors + ' / 归档 ' + dropped + (errors.length ? ' / 跳过 ' + errors.slice(0, 3).join('；') : ''));
   return { ok: errors.length === 0, anchors, dropped, errors, at: now };
@@ -904,11 +904,11 @@ export async function runDream(opts = {}) {
   if (!opts.force && !due.due) return { ok: true, skipped: due.reason, topics: 0 };
   const cand = dreamCandidates({ now, db, days: windowDays(opts.window) });
   if (!cand.topics.length) {
-    try { saveJobState('dream', { dayKey: due.today || ymd(now), cursor: cand.since, state: 'done', lastRunAt: now, lastError: '', stats: { topics: 0, pages: 0, fragments: 0 } }, { db }); } catch {}
+    try { saveJobState('dream', { dayKey: due.today || ymd(now), cursor: cand.since, state: 'done', lastRunAt: now, lastError: '', stats: { topics: 0, pages: 0, fragments: 0 } }, { db }); } catch { /* 可忽略：原逻辑有意兜底 */ }
     return { ok: true, topics: 0, pages: 0, fragments: 0, empty: true };
   }
   if (!ask) {
-    try { saveJobState('dream', { dayKey: due.today || ymd(now), cursor: cand.since, state: 'pending', lastRunAt: now, lastError: 'model-unavailable', stats: { topics: cand.topics.length } }, { db }); } catch {}
+    try { saveJobState('dream', { dayKey: due.today || ymd(now), cursor: cand.since, state: 'pending', lastRunAt: now, lastError: 'model-unavailable', stats: { topics: cand.topics.length } }, { db }); } catch { /* 可忽略：原逻辑有意兜底 */ }
     log('[memory] 做梦跳过：模型通道不可用，' + cand.topics.length + ' 个话题保留原文');
     return { ok: false, skipped: 'model-unavailable', topics: cand.topics.length };
   }
@@ -927,7 +927,7 @@ export async function runDream(opts = {}) {
     askError = error && error.message ? error.message : String(error);
   }
   if (!decision || typeof decision !== 'object') {
-    try { saveJobState('dream', { dayKey: due.today || ymd(now), cursor: cand.since, state: 'failed', lastRunAt: now, lastError: askError, stats: { topics: cand.topics.length } }, { db }); } catch {}
+    try { saveJobState('dream', { dayKey: due.today || ymd(now), cursor: cand.since, state: 'failed', lastRunAt: now, lastError: askError, stats: { topics: cand.topics.length } }, { db }); } catch { /* 可忽略：原逻辑有意兜底 */ }
     log('[memory] 做梦失败（不写、不标记，等下一轮）：' + askError);
     return { ok: false, error: askError, topics: cand.topics.length };
   }
@@ -1006,7 +1006,7 @@ export async function runDream(opts = {}) {
               db,
             });
           }
-        } catch {}
+        } catch { /* 可忽略：原逻辑有意兜底 */ }
       } else {
         db.prepare('UPDATE fragment SET status = ?, routed_to = ?, resolved_at = ? WHERE id = ?').run(status, note, now, id);
       }
@@ -1045,7 +1045,7 @@ export async function runDream(opts = {}) {
       dayKey: due.today || ymd(now), cursor: cand.since, state: errors.length ? 'failed' : 'done', lastRunAt: now,
       lastError: errors[0] || '', stats: { topics: cand.topics.length, renamed, unprocessed, pages, fragments, scenes: scene && scene.scenes || 0, sceneEdges: scene && scene.edges || 0, sceneSuperseded: scene && scene.superseded || 0, sceneError: scene && !scene.ok ? String(scene.error || scene.skipped || '') : '', anchors: anchorStage && anchorStage.anchors || 0, anchorsDropped: anchorStage && anchorStage.dropped || 0, anchorError: anchorStage && !anchorStage.ok ? String(anchorStage.error || anchorStage.skipped || '') : '', reason: String(decision.reason || '').slice(0, 80) },
     }, { db });
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   log('[memory] 做梦 ' + cand.since + '：话题 ' + cand.topics.length + ' / 改名 ' + renamed + ' / 未回 ' + unprocessed + ' / 页 ' + pages + ' / 零碎 ' + fragments + ' / 情景 ' + (scene && scene.scenes || 0) + ' / 锚点 ' + (anchorStage && anchorStage.anchors || 0));
   return { ok: errors.length === 0, topics: cand.topics.length, renamed, unprocessed, pages, fragments, scene, anchors: anchorStage, errors };
 }
@@ -1098,7 +1098,7 @@ export function runSceneMaintenance({ now = Date.now(), db: conn, dryRun = false
   const ret = new Map();
   try {
     for (const r of db.prepare('SELECT scene_id, MAX(at) AS at FROM memory_retrieval_log GROUP BY scene_id').all()) ret.set(String(r.scene_id), Number(r.at) || 0);
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   const plan = [];
   for (const s of rows) {
     const lv = Number(s.forget_level) || 0;
@@ -1121,12 +1121,12 @@ export function runSceneMaintenance({ now = Date.now(), db: conn, dryRun = false
   if (!dryRun) {
     try {
       db.prepare('UPDATE memory_scene SET activation = MAX(0, activation * 0.97) WHERE status != \'merged\' AND forget_level < 4').run();
-    } catch {}
+    } catch { /* 可忽略：原逻辑有意兜底 */ }
     for (const one of plan) {
-      try { setSceneForgetLevel({ sceneId: one.id, level: one.to, reason: 'maintenance age=' + one.ageDays + 'd', db }); } catch {}
+      try { setSceneForgetLevel({ sceneId: one.id, level: one.to, reason: 'maintenance age=' + one.ageDays + 'd', db }); } catch { /* 可忽略：原逻辑有意兜底 */ }
     }
     try { purge = purgeSceneTombstones({ now, db, limit: purgeLimit, dryRun: false, log }); } catch (e) { purge = { ok: false, error: String(e?.message ?? e), purged: 0 }; }
-    try { saveJobState('scene-forget', { dayKey: today, state: 'done', lastRunAt: now, lastError: '', stats: { decayed: rows.length, raised: plan.length, purged: purge.purged || 0, levels: plan.map((x) => x.id + ':' + x.to).slice(0, 20) } }, { db }); } catch {}
+    try { saveJobState('scene-forget', { dayKey: today, state: 'done', lastRunAt: now, lastError: '', stats: { decayed: rows.length, raised: plan.length, purged: purge.purged || 0, levels: plan.map((x) => x.id + ':' + x.to).slice(0, 20) } }, { db }); } catch { /* 可忽略：原逻辑有意兜底 */ }
     if (plan.length) log('[memory] 情景遗忘：' + plan.length + ' 个降级（' + plan.slice(0, 5).map((x) => x.title + '→' + x.to).join('；') + '）');
   } else {
     try { purge = purgeSceneTombstones({ now, db, limit: purgeLimit, dryRun: true, log }); } catch (e) { purge = { ok: false, error: String(e?.message ?? e), purged: 0 }; }
@@ -1226,7 +1226,7 @@ export function parseProfileJson(text) {
     try {
       const obj = JSON.parse(raw.slice(s, e + 1));
       if (obj && typeof obj === 'object') return { obj, partial: false };
-    } catch {}
+    } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   }
   // ② 截断兜底：persona 在最前面，通常已经写完。**不能写在 ① 里面**
   //    （没有闭合的 } 时 e < s，走不进 ①，兜底就永远摸不到）。

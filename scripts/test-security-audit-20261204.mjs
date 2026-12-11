@@ -7,6 +7,7 @@
  *  3) plugins/stellar PowerShell/VBS 注入消除、COM 宏禁用、Zip 炸弹上限、SSRF 域名白名单、出站身份闸、紧急停止。
  */
 import assert from 'node:assert/strict';
+import { readBridgeSource } from './bridge-source.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -140,7 +141,7 @@ if (panelRoot) {
 
 // ── 3. bridge.js / mcp-snowluma-safe.js / memory-db.js ───────────────────────
 test('bridge / MCP / memory-db 安全契约', () => {
-  const bridgeSrc = readText(path.join(repoRoot, 'src', 'bridge.js'));
+const bridgeSrc = readBridgeSource(path.join(repoRoot, 'src', 'bridge.js'));
   assert.ok(bridgeSrc.includes("'/api/socialV2/group-policy'"), 'group-policy 必须进入 adminOnlyV2Paths');
   assert.ok(bridgeSrc.includes("'/api/socialV2/limit-mute'"), 'limit-mute 必须进入 adminOnlyV2Paths');
   assert.match(bridgeSrc, /const isAgentCall = Boolean\(req\.headers\['x-agent-token'\] \|\| req\.headers\['x-agent-call'\] !== undefined\)/);

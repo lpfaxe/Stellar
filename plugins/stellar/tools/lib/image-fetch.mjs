@@ -16,7 +16,7 @@ import { ffmpegPath } from './ffmpeg.mjs'
 // 临时目录就退回 TEMP/TMP/系统临时目录。生产里 MCP 是正常 node 进程，走不到这个兜底。
 function tmpRoot() {
   let t = ''
-  try { t = os.tmpdir() } catch {}
+  try { t = os.tmpdir() } catch { /* 可忽略：原逻辑有意兜底 */ }
   if (t && path.isAbsolute(t) && !/^undefined[\\/]/i.test(t)) return t
   const env = process.env.TEMP || process.env.TMP || process.env.TMPDIR || ''
   if (env && path.isAbsolute(env)) return env
@@ -62,7 +62,7 @@ function convertToJpeg(file) {
   const out = file.replace(/\.[A-Za-z0-9]+$/, '') + '-conv.jpg'
   const r = spawnSync(ff, ['-hide_banner', '-loglevel', 'error', '-y', '-i', file, out], { windowsHide: true })
   if (r.status !== 0 || !fs.existsSync(out)) return null
-  try { fs.unlinkSync(file) } catch { /* 原图删不掉也无所谓 */ }
+  try { fs.unlinkSync(file) } catch { /* 原图删不掉也无所谓 */  /* 可忽略但留证：子进程失败保持原行为 */ console.error('[swallow] 子进程失败，已按原行为继续:', '') }
   return out
 }
 

@@ -74,7 +74,7 @@ function backupCurrent() {
   while (fs.existsSync(path.join(BAK_DIR, name))) { name = base + '-' + n + '.json'; n += 1 }
   fs.cpSync(STYLE_FILE, path.join(BAK_DIR, name))
   for (const old of backupList().slice(BACKUP_KEEP)) {
-    try { fs.unlinkSync(path.join(BAK_DIR, old)) } catch {}
+    try { fs.unlinkSync(path.join(BAK_DIR, old)) } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   }
   return name
 }
@@ -172,7 +172,7 @@ export async function saveVoicePanel(patch) {
   }
   // 同一毫秒内两次内容等长的写入会让 readVoiceStyle 的 mtime:size 键命中旧缓存；
   // 这里显式清一次，别让面板预览落后一格。
-  try { if (typeof mod.resetVoiceStyleCache === 'function') mod.resetVoiceStyleCache() } catch {}
+  try { if (typeof mod.resetVoiceStyleCache === 'function') mod.resetVoiceStyleCache() } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 
   const out = await readVoicePanel()
   return { ...out, ok: true, errors: [] }
@@ -210,7 +210,7 @@ export async function restoreVoicePanel() {
   } catch (error) {
     return { ok: false, message: '写不进去：' + String((error && error.message) || error) }
   }
-  try { if (typeof mod.resetVoiceStyleCache === 'function') mod.resetVoiceStyleCache() } catch {}
+  try { if (typeof mod.resetVoiceStyleCache === 'function') mod.resetVoiceStyleCache() } catch { /* 可忽略：原逻辑有意兜底 */ }
 
   const out = await readVoicePanel()
   return { ...out, ok: true, restored: name, errors: [] }

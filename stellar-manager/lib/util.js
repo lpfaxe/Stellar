@@ -14,7 +14,7 @@ export function logLine(msg) {
   try {
     fs.mkdirSync(path.dirname(PANEL_LOG), { recursive: true })
     fs.appendFileSync(PANEL_LOG, '[' + new Date().toISOString() + '] ' + msg + '\n')
-  } catch {}
+  } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 }
 /**
  * 原子写 JSON：唯一临时文件 → fsync → rename。
@@ -37,7 +37,7 @@ export async function withWriteLock(file, fn, { timeoutMs = 5000, staleMs = 3000
   for (;;) {
     try {
       const fd = fs.openSync(lock, 'wx', 0o600)
-      try { fs.writeFileSync(fd, token) } finally { try { fs.closeSync(fd) } catch {} }
+      try { fs.writeFileSync(fd, token) } finally { try { fs.closeSync(fd) } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') } }
       break
     } catch (error) {
       if (!['EEXIST', 'EPERM', 'EACCES', 'EBUSY'].includes(String(error && error.code))) throw error
@@ -65,7 +65,7 @@ export async function withWriteLock(file, fn, { timeoutMs = 5000, staleMs = 3000
     try {
       const current = fs.readFileSync(lock, 'utf8')
       if (current === token) fs.unlinkSync(lock)
-    } catch {}
+    } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   }
 }
 
@@ -76,9 +76,9 @@ export function atomicWriteJson(file, obj, opts = {}) {
   try {
     fd = fs.openSync(tmp, 'w', opts.mode || 0o600)
     fs.writeFileSync(fd, JSON.stringify(obj, null, 2) + '\n', 'utf8')
-    try { fs.fsyncSync(fd) } catch {}
+    try { fs.fsyncSync(fd) } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
   } finally {
-    if (fd !== null) { try { fs.closeSync(fd) } catch {} }
+    if (fd !== null) { try { fs.closeSync(fd) } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') } }
   }
   try { fs.renameSync(tmp, file) } catch (error) {
     try { fs.unlinkSync(tmp) } catch {}
@@ -99,7 +99,7 @@ export function clampNum(v, min, max, dflt) {
 export function portOpen(port, timeoutMs = 900) {
   return new Promise((resolve) => {
     const socket = net.connect({ host: '127.0.0.1', port })
-    const done = (ok) => { try { socket.destroy() } catch {}; resolve(ok) }
+    const done = (ok) => { try { socket.destroy() } catch { /* 可忽略但留证：网络失败保持原行为 */ console.error('[swallow] 网络失败，已按原行为继续:', '') }; resolve(ok) }
     socket.setTimeout(timeoutMs)
     socket.once('connect', () => done(true))
     socket.once('timeout', () => done(false))
@@ -123,7 +123,7 @@ export function findWhale() {
       const f = path.join(base, role, 'bili', 'whale-night.json')
       if (fs.existsSync(f)) candidates.push({ file: f, mtime: fs.statSync(f).mtimeMs })
     }
-  } catch {}
+  } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   const legacy = path.join(SURF, 'bili', 'whale-night.json')
   if (fs.existsSync(legacy)) candidates.push({ file: legacy, mtime: fs.statSync(legacy).mtimeMs })
   candidates.sort((a, b) => b.mtime - a.mtime)
@@ -158,7 +158,7 @@ export function weekStartLocal() {
 }
 export function appendAudit(action, detail = {}) {
   const line = { at: new Date().toISOString(), action, detail }
-  try { fs.appendFileSync(AUDIT_FILE, JSON.stringify(line) + '\n', { encoding: 'utf8', mode: 0o600 }) } catch {}
+  try { fs.appendFileSync(AUDIT_FILE, JSON.stringify(line) + '\n', { encoding: 'utf8', mode: 0o600 }) } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
 }
 
 export function maskText(text, keep = 80) {

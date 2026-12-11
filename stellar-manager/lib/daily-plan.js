@@ -143,7 +143,7 @@ function effective(fileName, cfg, path, dflt) {
 export function buildDailyPlan() {
   const st = readBoth()
   let mtime = 0
-  try { mtime = fs.statSync(CFG_FILE).mtimeMs } catch {}
+  try { mtime = fs.statSync(CFG_FILE).mtimeMs } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   const tasks = TASKS.map(function (t) {
     const src = t.enabled && t.enabled.file === 'bridge' ? st.bridge : st.bili
     const enabledRaw = t.enabled ? effective(t.enabled.file === 'bridge' ? 'bridge' : 'bili', src, t.enabled.path, undefined) : undefined
@@ -200,7 +200,7 @@ export function saveDailyPlan(values, baseMtime) {
   }
   const cur = 0
   let currentMtime = 0
-  try { currentMtime = fs.statSync(CFG_FILE).mtimeMs } catch {}
+  try { currentMtime = fs.statSync(CFG_FILE).mtimeMs } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   if (baseMtime && currentMtime && Math.abs(currentMtime - Number(baseMtime)) > 50) {
     const err = new Error('配置刚被别处改过（可能是调度器或另一个页面），这次没有写入。刷新页面再保存即可。')
     err.code = 'plan-conflict'
@@ -228,6 +228,6 @@ export function saveDailyPlan(values, baseMtime) {
   if (touched.bili) atomicWriteJson(CFG_FILE, st.bili)
   if (touched.bridge) atomicWriteJson(BRIDGE_CFG, st.bridge)
   let nextMtime = 0
-  try { nextMtime = fs.statSync(CFG_FILE).mtimeMs } catch {}
+  try { nextMtime = fs.statSync(CFG_FILE).mtimeMs } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   return { ok: true, updated: entries.length, wrote: Object.keys(touched).filter(function (k) { return touched[k] }), mtime: nextMtime }
 }

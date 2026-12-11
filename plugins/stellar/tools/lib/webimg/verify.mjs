@@ -56,7 +56,7 @@ export function ocrImage(file, { timeoutMs = 30000, scale = 1 } = {}) {
       '-Scale', String(Number(scale) > 1 ? Number(scale) : 1)
     ], { timeout: timeoutMs, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 })
     let raw = ''
-    try { raw = fs.readFileSync(outPath, 'utf8') } catch {}
+    try { raw = fs.readFileSync(outPath, 'utf8') } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     if (!raw) {
       const reason = run.error?.code === 'ETIMEDOUT' ? 'OCR 超时' : 'OCR 没有输出'
       return { ok: false, text: '', error: reason }
@@ -67,7 +67,7 @@ export function ocrImage(file, { timeoutMs = 30000, scale = 1 } = {}) {
     const lines = Array.isArray(data?.lines) ? data.lines.map(tidyLine).filter(Boolean) : String(data?.text || '').split(/\r?\n/).map(tidyLine).filter(Boolean)
     return { ok: true, text: lines.join('\n'), lines, width: Number(data?.width) || 0, height: Number(data?.height) || 0, error: '' }
   } finally {
-    try { fs.rmSync(dir, { recursive: true, force: true }) } catch {}
+    try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   }
 }
 

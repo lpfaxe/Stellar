@@ -59,7 +59,7 @@ function readConfig() {
       if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1)
       const parsed = JSON.parse(text)
       if (parsed && typeof parsed === 'object') return parsed
-    } catch {}
+    } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   }
   return {}
 }

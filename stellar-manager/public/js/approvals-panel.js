@@ -79,7 +79,7 @@
     if (empty) empty.hidden = pending.length > 0;
     if (card) {
       var small = false;
-      try { small = window.matchMedia('(max-width:860px)').matches; } catch (e) {}
+      try { small = window.matchMedia('(max-width:860px)').matches; } catch (e) { /* 可忽略：原逻辑有意兜底 */ }
       card.hidden = small && pending.length === 0 && !(health && health.ok === false);
     }
   }

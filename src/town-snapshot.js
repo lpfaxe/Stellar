@@ -151,9 +151,9 @@ export async function writeTownSnapshot({ dir, client, db, now = Date.now(), act
   const spending = await pull('spending', () => reader.spending());
   const lobby = await pull('lobby', () => reader.lobby());
   let stats = null;
-  try { if (db) stats = townStats({ db }); } catch {}
+  try { if (db) stats = townStats({ db }); } catch { /* 可忽略：原逻辑有意兜底 */ }
   let actions = null;
-  try { if (actionsFile) actions = readActionState(actionsFile, { today: localDayKey(new Date(now)) }); } catch {}
+  try { if (actionsFile) actions = readActionState(actionsFile, { today: localDayKey(new Date(now)) }); } catch { /* 可忽略：原逻辑有意兜底 */ }
   // 入参是「数据目录」（state/town 往上两级），townSpendToday 那套会再拼一次 stellar，永远读到 0（2026-11-21 修）
   const budget = townBudgetStateFromDataDir(path.dirname(path.dirname(dir)), townConfig);
 
@@ -161,7 +161,7 @@ export async function writeTownSnapshot({ dir, client, db, now = Date.now(), act
   // 顺手给面板一句「她现在记得什么」，免得面板自己拼（也就 400 字上限那套）。
   try {
     if (db) snap.recall = String(redactSnapshot({ t: snapshotRecall(db, now) }).t).slice(0, 400);
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
 
   try {
     fs.mkdirSync(dir, { recursive: true });

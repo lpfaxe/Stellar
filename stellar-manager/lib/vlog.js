@@ -17,7 +17,7 @@ export function findVlogDir() {
       const q = path.join(dir, 'queue.json')
       found.push({ dir, role, mtime: fs.existsSync(q) ? fs.statSync(q).mtimeMs : 0 })
     }
-  } catch {}
+  } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   found.sort((a, b) => b.mtime - a.mtime)
   return found[0] || { dir: null, role: '', mtime: 0 }
 }

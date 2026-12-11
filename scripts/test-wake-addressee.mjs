@@ -1,12 +1,13 @@
 // 2026-12-08 群聊认错自己：只在叫到她时叫醒、提示词说清这条 @ 的是谁、名册标出同伴 AI。
 import assert from 'node:assert/strict';
+import { readBridgeSource } from './bridge-source.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { atInfo } from '../src/qq-at.js';
 
 const SELF = '2601728971';
 const CETUS = '2700564690';
-const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+const bridge = readBridgeSource(path.resolve('src/bridge.js'));
 
 // 1) @ 段的语义：@Cetus 是 atOther，不是 atSelf；两个都 @ 时两者都为真。
 const at = (qqs) => atInfo(

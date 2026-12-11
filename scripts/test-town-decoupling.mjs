@@ -20,8 +20,10 @@ function ok(cond, label) {
 const root = path.join(import.meta.dirname, '..');
 function walk(dir, acc = [], rel = '') {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (['node_modules', '.git', 'state', '_backups', '.npm-cache'].includes(entry.name)) continue;
+    if (['node_modules', '.git', 'state', '_backups', '.npm-cache', '.tmp'].includes(entry.name)) continue;
     const next = rel ? rel + '/' + entry.name : entry.name;
+    // 生成物（契约快照、工具目录）只是镜像，不是可执行逻辑；它们由生成器保证与源码一致。
+    if (next === 'docs/contracts' || next === 'src/tools/generated') continue;
     if (entry.isDirectory()) walk(path.join(dir, entry.name), acc, next);
     else acc.push(next);
   }

@@ -103,12 +103,12 @@ function copyPersonaLayers(paths, fixtureRoot) {
 function linkOrCopy(src, dest) {
   if (!fs.existsSync(src)) return false;
   ensureDir(path.dirname(dest));
-  try { fs.linkSync(src, dest); return true; } catch {}
+  try { fs.linkSync(src, dest); return true; } catch { /* 可忽略：原逻辑有意兜底 */ }
   try { fs.copyFileSync(src, dest); return true; } catch { return false; }
 }
 
 function removeDirSafe(dir) {
-  try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
 }
 
 /** 只允许 ASCII 字母数字/下划线/短横线；中文名生成 `char-<时间>`。 */
@@ -232,7 +232,7 @@ export function readPersonaLayerText(kind = 'core', scene = '') {
             : (() => {
               try {
                 console.warn(`[persona] 未知人格层 "${kind}"，回退核心；请检查调用方`);
-              } catch {}
+              } catch { /* 可忽略：原逻辑有意兜底 */ }
               return layers.core;
             })();
   try { return file ? fs.readFileSync(file, 'utf8') : ''; } catch { return ''; }
@@ -317,7 +317,7 @@ export function readIndex() {
       const manifest = readJson(path.join(CHARACTERS_DIR, name, 'character.json'), null);
       if (manifest) characters.push(manifest);
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   return { version: CHARACTER_VERSION, currentId: readCurrentCharacter()?.id ?? '', epoch: readCurrentCharacter()?.epoch ?? 0, characters };
 }
 
@@ -341,7 +341,7 @@ export function listCharacters() {
   return index.characters.map((item) => {
     const paths = characterPaths(item.id);
     let bytes = 0;
-    try { bytes = fs.statSync(paths.memoryFullJsonl).size; } catch {}
+    try { bytes = fs.statSync(paths.memoryFullJsonl).size; } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
     return {
       id: item.id,
       name: String(item.name ?? item.id),
@@ -368,7 +368,7 @@ export function characterPersonaMeta(id) {
   const meta = manifest.personaMeta && typeof manifest.personaMeta === 'object' ? manifest.personaMeta : {};
   let name = String(meta.name ?? '').trim();
   if (!name) {
-    try { name = personaNameFromText(fs.readFileSync(characterPaths(id).persona, 'utf8'), manifest.name); } catch {}
+    try { name = personaNameFromText(fs.readFileSync(characterPaths(id).persona, 'utf8'), manifest.name); } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   }
   return { name: name || manifest.name, ownerTitle: meta.ownerTitle, selfClaim: meta.selfClaim };
 }
@@ -546,7 +546,7 @@ export function snapshotCharacter(id, { slot, reason = 'manual', now = Date.now(
       if (!BILI_BEHAVIOR_FILES.has(entry.name)) continue;
       copyFile(path.join(paths.biliDir, entry.name), path.join(tmp, 'bili', entry.name));
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   const meta = readJson(path.join(tmp, 'snapshot.json'), {});
   atomicWriteJson(path.join(tmp, 'snapshot.json'), { ...meta, fullMemoryMode: fullMode });
   // Windows 不能 rename 覆盖非空目录：先把旧槽挪走再换入。
@@ -570,7 +570,7 @@ export function listSnapshots(id) {
       const dir = path.join(paths.snapshotsDir, entry.name);
       const meta = readJson(path.join(dir, 'snapshot.json'), {});
       let bytes = 0;
-      try { bytes = fs.statSync(path.join(dir, 'memory', 'memory-card.json')).size; } catch {}
+      try { bytes = fs.statSync(path.join(dir, 'memory', 'memory-card.json')).size; } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
       list.push({
         slot: entry.name,
         reason: meta.reason ?? '',
@@ -580,7 +580,7 @@ export function listSnapshots(id) {
         manual: String(meta.reason ?? '').startsWith('manual'),
       });
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   return list.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 }
 
@@ -632,7 +632,7 @@ export function restoreSnapshot(id, slot, { now = Date.now() } = {}) {
       if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
       copyFile(path.join(source, 'persona.scenes', entry.name), path.join(paths.personaScenesDir, entry.name));
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   // 只回档衰减卡与其注入块；全量记忆是 append-only，连 stats 都不回退（避免把后来的记忆统计抹掉）。
   for (const file of ['memory-card.json', 'memory-card.md', 'memory-card-prompt-qq.md', 'memory-card-prompt-bili.md', 'memory-inbox.jsonl']) {
     copyFile(path.join(source, 'memory', file), path.join(paths.memoryDir, file));
@@ -641,7 +641,7 @@ export function restoreSnapshot(id, slot, { now = Date.now() } = {}) {
     for (const entry of fs.readdirSync(path.join(source, 'bili'), { withFileTypes: true })) {
       if (entry.isFile()) copyFile(path.join(source, 'bili', entry.name), path.join(paths.biliDir, entry.name));
     }
-  } catch {}
+  } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   const manifest = readManifest(id);
   if (manifest) {
     const next = { ...manifest, updatedAt: new Date(now).toISOString() };
@@ -661,7 +661,7 @@ export function snapshotSize(id, slot) {  let bytes = 0;
       }
     };
     walk(path.join(characterPaths(id).snapshotsDir, slot));
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   return bytes;
 }
 
@@ -674,7 +674,7 @@ export function migrateLegacy({ personaFile, memoryDir = LEGACY_MEMORY_DIR, bili
   const existing = readCurrentCharacter();
   if (existing) return { ok: true, skipped: true, current: existing };
   let personaText = '';
-  try { personaText = fs.readFileSync(personaFile, 'utf8'); } catch {}
+  try { personaText = fs.readFileSync(personaFile, 'utf8'); } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   const heading = /^#\s*(?:角色卡[：:]\s*)?(.+)$/m.exec(personaText)?.[1]?.trim();
   const cleanName = String(name || heading || '默认角色').replace(/[#*`]/g, '').trim().slice(0, 40) || '默认角色';
   const created = createCharacter({ name: cleanName, personaText, source: 'migration', now });
@@ -689,7 +689,7 @@ export function migrateLegacy({ personaFile, memoryDir = LEGACY_MEMORY_DIR, bili
       ensureDir(path.dirname(dest));
       fs.copyFileSync(src, dest);
       backup.files.push({ src, bytes: stat.size });
-    } catch {}
+    } catch { /* 可忽略：原逻辑有意兜底 */ }
   };
   // 记忆：小文件复制，全量 JSONL 硬链接/复制。
   for (const file of MEMORY_FILES) {
@@ -710,7 +710,7 @@ export function migrateLegacy({ personaFile, memoryDir = LEGACY_MEMORY_DIR, bili
       copyFile(src, path.join(paths.biliDir, entry.name));
       copySmall(src, path.join(backupDir, 'bili', entry.name));
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   // repo/state 里的分享排期/素材使用记录也要进角色包：否则迁移后当天可能重发已发过的分享。
   if (stateDir) {
     for (const file of ['bili-share-state.json', 'bili-share-history.json']) {

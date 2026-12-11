@@ -135,18 +135,18 @@ export function pruneCache({ now = Date.now(), maxAgeDays = CACHE_DAYS, maxFiles
     files = fs.readdirSync(chemRoot()).filter((n) => /^cid-\d+\.png$/.test(n)).map((name) => {
       const file = path.join(chemRoot(), name)
       let stat = null
-      try { stat = fs.statSync(file) } catch {}
+      try { stat = fs.statSync(file) } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
       return { file, name, mtime: stat?.mtimeMs || 0 }
     })
   } catch { return 0 }
   const cutoff = now - maxAgeDays * 86400000
   let removed = 0
   for (const f of files) {
-    if (f.mtime < cutoff) { try { fs.rmSync(f.file, { force: true }); fs.rmSync(f.file.replace(/\.png$/, '.json'), { force: true }); removed += 1 } catch {} }
+    if (f.mtime < cutoff) { try { fs.rmSync(f.file, { force: true }); fs.rmSync(f.file.replace(/\.png$/, '.json'), { force: true }); removed += 1 } catch { /* 可忽略：清理/关闭失败不影响主流程 */ } }
   }
   const rest = files.filter((f) => f.mtime >= cutoff).sort((a, b) => b.mtime - a.mtime)
   for (const f of rest.slice(maxFiles)) {
-    try { fs.rmSync(f.file, { force: true }); fs.rmSync(f.file.replace(/\.png$/, '.json'), { force: true }); removed += 1 } catch {}
+    try { fs.rmSync(f.file, { force: true }); fs.rmSync(f.file.replace(/\.png$/, '.json'), { force: true }); removed += 1 } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   }
   return removed
 }

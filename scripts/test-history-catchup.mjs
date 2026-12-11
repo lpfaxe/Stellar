@@ -10,6 +10,7 @@
  * 运行：node scripts/test-history-catchup.mjs
  */
 import assert from 'node:assert/strict';
+import { readBridgeSource } from './bridge-source.mjs';
 import fs from 'node:fs';
 import {
   DEFAULT_HISTORY_CATCHUP, buildHistoryCatchupLine, historyWatermark,
@@ -228,7 +229,7 @@ try {
 
 // 源码级接线：VM 夹具在 `bot.on('open')` 之前就 return 了，自动触发路径只能静态钉住，
 // 防止以后重构把「上线」入口删掉却仍然让手动接口测试通过。
-const bridgeSource = fs.readFileSync(new URL('../src/bridge.js', import.meta.url), 'utf8');
+const bridgeSource = readBridgeSource(new URL('../src/bridge.js', import.meta.url));
 assert.match(bridgeSource, /runHistoryCatchUp\('connect'\)/, '连接成功后必须触发首次补历史');
 assert.match(bridgeSource, /setAccountOnline\(event\.status\.online, 'heartbeat'\)/, '心跳 online 边沿必须触发补历史');
 assert.match(bridgeSource, /setAccountOnline\(sub === 'online', 'bot_status'\)/, 'bot_status 上线必须触发补历史');

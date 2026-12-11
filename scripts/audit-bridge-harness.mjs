@@ -93,6 +93,30 @@ function wavFixture() {
 // `normalizeHybridConfig is not defined` 这类「测试挂、生产没事」的幽灵失败。
 // 现在改成：凡是 bridge.js import 了的 src 模块，只要 context 里还缺某个裸名，就自动补。
 // 手写的桩（更真实的替换）永远优先——自动补只填空位。
+function dropImportLines(text) {
+  return text.split(/\r?\n/).reduce((acc, line) => {
+    if (acc.droppingImport) {
+      if (/;\s*$/.test(line)) acc.droppingImport = false;
+      return acc;
+    }
+    if (/^import[\s{*]/.test(line) || /^import\s+['"]/.test(line)) {
+      if (!/;\s*$/.test(line)) acc.droppingImport = true;
+      return acc;
+    }
+    acc.out.push(line);
+    return acc;
+  }, { out: [], droppingImport: false }).out.join('\n');
+}
+
+function inlineCore(source) {
+  let core = fs.readFileSync(path.join(root, 'src/bridge/core.js'), 'utf8');
+  core = dropImportLines(core);
+  core = core.replace(/^export /gm, '');
+  core = core.replace(/^const __dirname = .*$/m, '').replace(/^const ROOT = .*$/m, '');
+  const re = /^import \{[^\n]*\} from '\.\/bridge\/core\.js';$/m;
+  return source.replace(re, () => `\nconst ROOT = path.resolve(__dirname, '..');\n${core}\n`);
+}
+
 function parseBridgeImports(code) {
   const out = [];
   const re = /^import\s+([\s\S]*?)\s+from\s+['"]([^'"]+)['"];?/gm;
@@ -245,23 +269,13 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     async request() { return { status: 'ok', retcode: 0, data: [{ emoji_id: 'fixture-sticker', url: 'https://public.invalid/sticker' }] }; }
   }
   let source = fs.readFileSync(path.join(root, 'src/bridge.js'), 'utf8');
+  source = inlineCore(source);
   const bridgeImports = parseBridgeImports(source);
   // 去掉顶层 import（VM 里靠 context 注入提供这些绑定）。
   // 必须按行处理：这些 import 有**多行**写法，用单行正则（/^import[\s\S]*?;/gm）会在
   // 第一个分号处停下，把紧跟其后的正常代码一起删掉（曾把 `cfg.socialV2.voice = {…}`
   // 整段吞掉，导致语音相关断言在虚拟环境里悄悄失真）。
-  source = source.split(/\r?\n/).reduce((acc, line) => {
-    if (acc.droppingImport) {
-      if (/;\s*$/.test(line)) acc.droppingImport = false;
-      return acc;
-    }
-    if (/^import[\s{*]/.test(line) || /^import\s+['"]/.test(line)) {
-      if (!/;\s*$/.test(line)) acc.droppingImport = true;
-      return acc;
-    }
-    acc.out.push(line);
-    return acc;
-  }, { out: [], droppingImport: false }).out.join('\n');
+  source = dropImportLines(source);
   source = source.replaceAll('import.meta.url', JSON.stringify(pathToFileURL(path.join(temp, 'src/bridge.js')).href));
   source = source.slice(0, source.indexOf("process.on('SIGINT'"));
   source = source.replace('  bot.onPrivateMessage(async (event) => {', `

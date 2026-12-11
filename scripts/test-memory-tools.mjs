@@ -8,6 +8,7 @@
 // 注意：DSH_HOME 必须在**任何 src 模块被 import 之前**设好（character-persona.js 在模块加载时算路径），
 // 所以本文件先设 env、再顶层 await 动态 import，禁止改成静态 import。
 import assert from 'node:assert/strict';
+import { TOOL_DESCRIPTORS } from '../src/tools/descriptors.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -99,6 +100,8 @@ function loadTools({ mode = 'reserved2' } = {}) {
     connect() {}
   }
   vm.runInNewContext(source, {
+    TOOL_DESCRIPTORS,
+    installExtensionTools: () => ({ ready: Promise.resolve(), names: () => [], stop() {} }),
     McpServer,
     StdioServerTransport: class {},
     // 小镇工具整块在独立模块里（2026-11-21 拆分）：这里给桩，真要测它请跑专测。

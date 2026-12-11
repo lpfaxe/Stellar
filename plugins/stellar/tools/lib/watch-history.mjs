@@ -138,7 +138,7 @@ export function appendWatch(entry = {}, { file = WATCH_HISTORY_FILE() } = {}) {
         const rotated = file.replace(/\.jsonl$/, '.1.jsonl')
         fs.renameSync(file, rotated)
       }
-    } catch {}
+    } catch { /* 可忽略但留证：写入失败保持原行为 */ console.error('[swallow] 写入失败，已按原行为继续:', '') }
     fs.appendFileSync(file, `${JSON.stringify(item)}\n`)
     return { ok: true, item, file }
   } catch (error) {
@@ -150,7 +150,7 @@ function parseLines(text) {
   const out = []
   for (const line of String(text ?? '').split('\n')) {
     if (!line.trim()) continue
-    try { out.push(JSON.parse(line)) } catch {}
+    try { out.push(JSON.parse(line)) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   }
   return out
 }

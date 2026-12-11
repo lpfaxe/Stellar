@@ -23,7 +23,7 @@ export function stopFile() { return path.join(stateDir(), 'emergency-stop.json')
 
 export function readStop(now = Date.now()) {
   let raw = null;
-  try { raw = JSON.parse(fs.readFileSync(stopFile(), 'utf8')); } catch {}
+  try { raw = JSON.parse(fs.readFileSync(stopFile(), 'utf8')); } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   if (!raw || raw.active !== true) return { active: false };
   const at = Number(raw.at) || 0;
   // 2026-11-11 之前写下的状态可能带 autoResumeAt：那时它意味着「到点自己恢复」。

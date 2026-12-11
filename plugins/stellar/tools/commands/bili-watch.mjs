@@ -49,7 +49,7 @@ try {
     const got = await grabImage(pic, 'cover-' + bvid, 1, 'https://www.bilibili.com/')
     if (got?.file) {
       const pooled = addImage(got.file, { origin: 'bili-cover', caption: title, url: pic, key: bvid })
-      try { fs.rmSync(got.file, { force: true }) } catch {}
+      try { fs.rmSync(got.file, { force: true }) } catch { /* 可忽略但留证：网络失败保持原行为 */ console.error('[swallow] 网络失败，已按原行为继续:', '') }
       if (pooled?.ok) console.log(`封面: 已放进今日图片池（${pooled.file}）`)
       else console.log(`封面: 没存进图片池（${pooled?.error ?? '未知原因'}）`)
     }
@@ -161,11 +161,11 @@ const subs = path.join(outDir, `${bvid}-${stamp}-subs.jpg`)
 if (keepMp4) {
   console.log(`（原片保留: ${mp4}；加 --uniform 可强制等间隔）`)
 } else {
-  try { fs.rmSync(mp4, { force: true }) } catch {}
+  try { fs.rmSync(mp4, { force: true }) } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
   console.log('（原片已清理；需要换参数重抽时加 --keep-mp4）')
 }
 if (isDefaultOutDir) {
-  try { console.log(formatShotsStats(pruneShots())) } catch {}
+  try { console.log(formatShotsStats(pruneShots())) } catch { /* 可忽略：清理/关闭失败不影响主流程 */ }
 } else {
   console.log('（自定义 outDir：跳过默认 shots 清理）')
 }

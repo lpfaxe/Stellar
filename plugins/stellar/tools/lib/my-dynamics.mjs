@@ -15,7 +15,7 @@ const CACHE = biliState('my-dynamics.json')
 const TTL_MS = 10 * 60 * 1000
 
 const loadCache = () => { try { return JSON.parse(fs.readFileSync(CACHE, 'utf8')) } catch { return null } }
-const saveCache = (o) => { try { fs.mkdirSync(path.dirname(CACHE), { recursive: true }); fs.writeFileSync(CACHE, JSON.stringify(o, null, 2) + '\n') } catch {} }
+const saveCache = (o) => { try { fs.mkdirSync(path.dirname(CACHE), { recursive: true }); fs.writeFileSync(CACHE, JSON.stringify(o, null, 2) + '\n') } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') } }
 
 /** 自己的 mid：优先配置里的 self.mid，其次 nav */
 async function selfMid(cred) {
@@ -23,7 +23,7 @@ async function selfMid(cred) {
     const cfg = JSON.parse(fs.readFileSync(path.join(HOME, '.dsh', 'stellar', 'bili.config.json'), 'utf8'))
     const m = String(cfg?.self?.mid ?? '').trim()
     if (m) return m
-  } catch {}
+  } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
   try {
     const j = await (await fetch('https://api.bilibili.com/x/web-interface/nav', {
       headers: { 'user-agent': 'Mozilla/5.0', referer: 'https://www.bilibili.com/', cookie: `SESSDATA=${cred.sessdata}; bili_jct=${cred.bili_jct}; buvid3=${cred.buvid3}` },
@@ -68,7 +68,7 @@ export async function myDynamicCommentIds(cred, force = false) {
 //   回评时靠它决定记「动态回复」还是「二创动态回复」那本账。
 const KINDS = biliState('dyn-kinds.json')
 const loadKinds = () => { try { return JSON.parse(fs.readFileSync(KINDS, 'utf8')) } catch { return {} } }
-const saveKinds = (o) => { try { fs.mkdirSync(path.dirname(KINDS), { recursive: true }); fs.writeFileSync(KINDS, JSON.stringify(o, null, 2) + '\n') } catch {} }
+const saveKinds = (o) => { try { fs.mkdirSync(path.dirname(KINDS), { recursive: true }); fs.writeFileSync(KINDS, JSON.stringify(o, null, 2) + '\n') } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') } }
 
 /** 发完动态后调：查最新的空间动态，把 dynId 对应的 comment_id_str 记成 kind ✓ */
 export async function rememberKind(cred, dynId, kind) {

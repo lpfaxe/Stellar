@@ -11,6 +11,7 @@ import { bridgeHarness } from './audit-bridge-harness.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const MCP = fs.readFileSync(path.join(ROOT, 'src', 'mcp-snowluma-safe.js'), 'utf8');
+const DESCRIPTORS = fs.readFileSync(path.join(ROOT, 'src', 'tools', 'descriptors.js'), 'utf8');
 
 const NODES = [
   {
@@ -101,8 +102,8 @@ const NODES = [
 
 // ── 5) MCP 侧门控：非主人只读转发里的文件，下载走通用 get_file ───────────
 {
-  assert.match(MCP, /forwardId: z\.string\(\)/, 'stellar_file_read 要有 forwardId 参数');
-  assert.match(MCP, /fileId: z\.string\(\)/, 'stellar_file_read 要有 fileId 参数');
+  assert.match(DESCRIPTORS, /forwardId: z\.string\(\)/, 'stellar_file_read 要有 forwardId 参数');
+  assert.match(DESCRIPTORS, /fileId: z\.string\(\)/, 'stellar_file_read 要有 fileId 参数');
   assert.match(MCP, /fromForward !== true/, '非主人读非转发文件必须被拒');
   assert.match(MCP, /ident\.key !== keyStr/, '非主人必须用会话令牌确认是自己的会话');
   assert.match(MCP, /onebot\('get_file'/, '群里的文件要走通用 get_file 取下载地址');

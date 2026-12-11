@@ -1,5 +1,6 @@
 // 「QQ 工作区跟随 DSH 默认模型」的纯逻辑 + 接线断言。
 import assert from 'node:assert/strict';
+import { readBridgeSource } from './bridge-source.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -74,7 +75,7 @@ test('writesGlobalDefault：跟随成功且值相同就是 false', () => {
 });
 
 test('接线：bridge 跟随和设置页都有开关', () => {
-  const bridge = fs.readFileSync(path.join(ROOT, 'src/bridge.js'), 'utf8');
+  const bridge = readBridgeSource(path.join(ROOT, 'src', 'bridge.js'));
   const client = fs.readFileSync(path.join(ROOT, 'plugins/stellar/lib/client.js'), 'utf8');
   assert.match(bridge, /from '\.\/dsh-model-follow\.js'/);
   assert.match(bridge, /const followDefault = followsDefaultModel\(\);/);

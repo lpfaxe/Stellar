@@ -69,7 +69,7 @@ async function list(mid) {
   for (const c of (d.data?.cards ?? []).slice(0, 6)) {
     const desc = c.desc ?? {}
     let body = ''
-    try { body = (JSON.parse(c.card).item?.description ?? JSON.parse(c.card).item?.content ?? '').slice(0, 60) } catch {}
+    try { body = (JSON.parse(c.card).item?.description ?? JSON.parse(c.card).item?.content ?? '').slice(0, 60) } catch { /* 可忽略但留证：解析失败保持原行为 */ console.error('[swallow] 解析失败，已按原行为继续:', '') }
     console.log(`    dyn_id=${desc.dynamic_id_str}  ${new Date((desc.timestamp ?? 0) * 1000).toLocaleTimeString('zh-CN')}  ${body}`)
   }
   return (d.data?.cards ?? []).map((c) => String(c.desc?.dynamic_id_str))

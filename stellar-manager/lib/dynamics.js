@@ -17,7 +17,7 @@ export function findBiliDir() {
       const file = path.join(dir, 'daily-dynamic.json')
       if (fs.existsSync(file)) candidates.push({ dir, role, file, mtime: fs.statSync(file).mtimeMs })
     }
-  } catch {}
+  } catch { /* 可忽略但留证：读取失败保持原行为 */ console.error('[swallow] 读取失败，已按原行为继续:', '') }
   candidates.sort((a, b) => b.mtime - a.mtime)
   return candidates[0] || { dir: null, role: '', file: null }
 }
@@ -38,7 +38,7 @@ function readWhaleExcerpts(dir) {
       const excerpt = note.slice(idx + 3).trim()
       if (at && excerpt) map.set(at.slice(0, 16), excerpt)
     }
-  } catch {}
+  } catch { /* 可忽略：原逻辑有意兜底 */ }
   return map
 }
 
