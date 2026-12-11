@@ -8,7 +8,7 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -25,14 +25,14 @@ async function listJs(dir) {
 export async function activate(api) {
   const toolsDir = path.join(here, 'tools');
   for (const file of await listJs(toolsDir)) {
-    const mod = await import(path.join(toolsDir, file));
+    const mod = await import(pathToFileURL(path.join(toolsDir, file)).href);
     if (!mod.tool) throw new Error('tools/' + file + ' 没有导出 tool');
     api.registerTool(mod.tool);
   }
 
   const cardsDir = path.join(here, 'cards');
   for (const file of await listJs(cardsDir)) {
-    const mod = await import(path.join(cardsDir, file));
+    const mod = await import(pathToFileURL(path.join(cardsDir, file)).href);
     if (!mod.card) throw new Error('cards/' + file + ' 没有导出 card');
     api.registerCard(mod.card);
   }

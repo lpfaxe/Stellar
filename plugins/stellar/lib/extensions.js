@@ -29,6 +29,15 @@ const EXT_CARD_TABS = new Set(['overview', 'her', 'people', 'memory', 'town', 's
 const EXT_TOOL_INPUT_TYPES = new Set(['string', 'number', 'integer', 'boolean']);
 const EXT_MAX_CARD_HTML = 200_000;
 const EXT_MAX_TOOL_TIMEOUT_MS = 30_000;
+// Node fetch（undici）有一份「危险端口」黑名单；工具服务若被系统随机分到其中某个端口，
+// MCP 侧 fetch 会直接 bad port，扩展工具看起来像没装。绑定后校验一次，命中就换端口重绑。
+const FETCH_BLOCKED_PORTS = new Set([
+  0, 1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95,
+  101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179,
+  389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601,
+  636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 5060, 5061, 6000, 6566,
+  6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
+]);
 
 function stringArray(value, limit = 50) {
   if (!Array.isArray(value)) return [];
@@ -487,6 +496,14 @@ export class ExtensionHost {
       server.listen(0, '127.0.0.1');
     });
     await this.toolServerReady;
+    if (FETCH_BLOCKED_PORTS.has(this.toolPort)) {
+      this.log('[ext] 随机端口 ' + this.toolPort + ' 在 fetch 禁用列表里，换一个端口重绑');
+      await new Promise((resolve) => server.close(() => resolve()));
+      this.toolServer = null;
+      this.toolServerReady = null;
+      this.toolPort = 0;
+      return this.ensureToolServer();
+    }
     return { port: this.toolPort, token: this.toolToken };
   }
 
