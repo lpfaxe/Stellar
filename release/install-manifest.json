@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "version": "1.6.1",
   "source": "git:HEAD",
-  "generatedAt": "2026-12-12T04:29:31.566Z",
+  "generatedAt": "2026-12-12T04:34:19.555Z",
   "files": {
     ".gitattributes": "651ca90b38ff7d94fb771f222a3a1c63e1a2ab836dce5fde9229525c2f0abbac",
     ".gitignore": "bdf54752b43aab42641ecdb02d7e3454287f1d329f97864ca8fd4c9d01d21a1b",
@@ -609,7 +609,7 @@
     "scripts/test-qq-tool-restrict-events.mjs": "0eb5e34bd9524bd43e765033b2af0f53a0702f1a76e8bcb125765259e1b0bef6",
     "scripts/test-query-normalize.mjs": "6032479be871a3d3a0f41741f3c88e1e0094008f7bb2d6128a15e1a500cabfde",
     "scripts/test-question-answers.mjs": "ae97f02b1639626d4f2ea07a7a606d92910805c5ee2837cc6791bd41b24276cd",
-    "scripts/test-quick.mjs": "12edc6dcfdf5fb2956843c7857eb546637ae9ca0325b902a4c7db5cbc69d79f1",
+    "scripts/test-quick.mjs": "059ff71458c93e336ec26792043aea0adda198a7d920f01b69365e5bf5ddf8bd",
     "scripts/test-qzone-person-scope.mjs": "fe2ce6fd4306116e7df8b592f236f9530def22b4cde22e230971b56a29f6ea9e",
     "scripts/test-registry-contract.mjs": "36e459d4ca5380ba7bf22b3506d4c7c94fce0533de21d873683f336f72403087",
     "scripts/test-release-manifest-verify.mjs": "7876b062584dac1c941e42b747340c843387e89631df9f3f4ddf4e4a3aca4c02",
