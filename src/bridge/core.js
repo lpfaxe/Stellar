@@ -173,7 +173,8 @@ export function readBiliTimeoutMutes() {
   } catch { return []; }
 }
 export const SLANG_FILE = path.join(STATE_DIR, 'slang.json');
-export const SLANG_SESSION_FILE = path.join(STATE_DIR, 'slang-session.json');const SOCIAL_V2_FILE = path.join(STATE_DIR, 'social-v2.json');
+export const SLANG_SESSION_FILE = path.join(STATE_DIR, 'slang-session.json');
+export const SOCIAL_V2_FILE = path.join(STATE_DIR, 'social-v2.json');
 // 操作者为每个会话预写的「初始提示词」（见 main() 里的 initialPrompts）。
 // 单独一个文件：它属于操作者配置，不能随 social-v2.json 的会话状态一起被重置清掉。
 export const INITIAL_PROMPTS_FILE = path.join(STATE_DIR, 'initial-prompts.json');
