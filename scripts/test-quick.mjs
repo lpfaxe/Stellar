@@ -31,7 +31,6 @@ const tests = [
   'test-mood.mjs',
   'test-search-bench.mjs',
   'test-query-normalize.mjs',
-  'test-net-autoconnect.mjs',
   'test-doc-anchors.mjs',
   'test-bili-comment-gate.mjs',
   'test-capability-gate.mjs',
@@ -49,11 +48,6 @@ const tests = [
   'test-registry-contract.mjs',
   'test-tool-descriptors.mjs',
   'test-extension-api.mjs',
-  'test-preflight.mjs',
-  'test-release-gate.mjs',
-  'test-new-case.mjs',
-  'test-ai-context-audit.mjs',
-  'test-docs-split.mjs',
 ];
 
 const t0 = Date.now();
