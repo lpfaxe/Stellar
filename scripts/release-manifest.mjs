@@ -174,7 +174,7 @@ if (worktreeMode) {
   process.exit(0);
 }
 
-const dirty = execFileSync('git', ['-C', root, 'status', '--porcelain', '--', ...listTracked('HEAD')], { encoding: 'utf8' })
+const dirty = execFileSync('git', ['-C', root, 'status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' })
   .split('\n')
   .filter((line) => line && !line.includes('release/install-manifest.json'))
   .join('\n')
