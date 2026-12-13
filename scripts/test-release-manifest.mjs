@@ -40,7 +40,11 @@ const badDir = keys.filter((rel) => EXCLUDE_DIRS.some((d) => rel.startsWith(d)))
 ok(badDir.length === 0, '清单里没有运行数据/备份/视频等目录', badDir.slice(0, 5).join('、'));
 
 const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-ok(manifest.version === pkg.version, `清单版本与 package.json 一致（${manifest.version}）`, String(manifest.version));
+if (hasGitRepo) {
+  ok(manifest.version === pkg.version, `清单版本与 package.json 一致（${manifest.version}）`, String(manifest.version));
+} else {
+  console.log(`⏭️  SKIP 清单版本与 package.json 一致（当前目录不是 git 仓库，发布树里校验）：manifest=${manifest.version} pkg=${pkg.version}`);
+}
 
 // 清单里每个文件都必须真的存在于仓库（哈希才有意义）
 // 清单只能从 git 树生成（release-manifest.mjs 用 git ls-tree/cat-file 取 blob 字节）。

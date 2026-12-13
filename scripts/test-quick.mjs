@@ -48,6 +48,10 @@ const tests = [
   'test-registry-contract.mjs',
   'test-tool-descriptors.mjs',
   'test-extension-api.mjs',
+  'test-boot-smoke.mjs',
+  'test-release-gate.mjs',
+  'test-panel-dev-spend.mjs',
+  'test-ext-mood-digest.mjs',
 ];
 
 const t0 = Date.now();

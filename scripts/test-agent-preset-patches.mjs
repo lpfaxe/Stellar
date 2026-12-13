@@ -31,7 +31,7 @@ const read = (p) => fs.readFileSync(p, 'utf8');
 // 每个 preset 的守卫行：QQ 两个共用 qq-tool-restrict（fail-closed 白名单），
 // bili-slim 只用 whale-tool-restrict（纯省 token，不做执行期拦截）；
 // town-act 用 town-tool-restrict（只放行小镇只读工具的 allowlist）。
-const GUARD_ID = { 'qq-chat': 'qq-tool-restrict', 'qq-chat-v2': 'qq-tool-restrict', 'bili-slim': 'whale-tool-restrict', 'town-act': 'town-tool-restrict' };
+const GUARD_ID = { 'qq-chat': 'qq-tool-restrict', 'qq-chat-v2': 'qq-tool-restrict', 'bili-slim': 'whale-tool-restrict', 'town-act': 'town-tool-restrict', 'dev-slim': 'dev-tool-restrict' };
 const load = (p) => yaml.load(read(p));
 
 console.log('## 1. 产物与源不漂移（--check 语义）');
@@ -152,6 +152,20 @@ console.log('## 4. bundle 声明与安全边界');
   ok(['univer_new', 'remote_list_hosts', 'acp_status'].every((n) => whaleDenied.includes(n)),
     '鲸鱼 restrict 覆盖 univer / remote / acp');
   ok(whaleGuard === null, '鲸鱼不挂执行期白名单（文件与命令能力保持不变）');
+
+  const devFile = path.join(BUNDLE_DIR, 'dev-tool-restrict.mjs');
+  ok(fs.existsSync(devFile), 'dev-tool-restrict.mjs 存在（dev-slim 的唯一实现）');
+  const devMod = await import(pathToFileURL(devFile).href);
+  ok(devMod.name === 'dev-tool-restrict' && Array.isArray(devMod.inject) && devMod.inject.includes('tools') && typeof devMod.apply === 'function' && typeof devMod.slimDevEnabled === 'function',
+    'dev-tool-restrict 导出 name/inject/apply/slimDevEnabled');
+  const devDenied = [];
+  let devGuard = null;
+  devMod.apply({ tools: { restrict: ({ deny }) => devDenied.push(...deny), guard: (fn) => { devGuard = fn; } } });
+  ok(['univer_new', 'remote_list_hosts', 'mcp__snowluma__qq_send_message', 'mcp__diagram__plot_function'].every((n) => devDenied.includes(n)),
+    'dev-slim restrict 覆盖 univer / remote / 运行时 MCP');
+  ok(devGuard === null, 'dev-slim 不挂执行期白名单（编码能力保持不变）');
+  ok(devMod.slimDevEnabled({ tools: { slimDev: false } }) === false && devMod.slimDevEnabled({}) === true,
+    'slimDevEnabled 默认开启且可由 tools.slimDev=false 关闭');
 
   // fail-closed 复检（独立于 test-audit-setup-guards.mjs 的那份假 ctx 测试）。
   let guardFn;

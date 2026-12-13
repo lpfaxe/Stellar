@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "description": "本机独占文件排除清单：同步 stellar -> stellar-publish 时必须跳过，不得进入公开仓库。",
+  "stellarFiles": [
+    "src/net-autoconnect.js",
+    "src/net-autoconnect-cred.js",
+    "scripts/net-autoconnect.mjs",
+    "scripts/test-net-autoconnect.mjs",
+    "docs/cases/2026-12-10-net-autoconnect.md",
+    "docs/cases/2026-12-10-net-primary-only.md"
+  ],
+  "managerFiles": [
+    "lib/net-autoconnect.js",
+    "public/js/net-autoconnect.js"
+  ],
+  "notes": [
+    "stellar-manager/server.mjs、public/index.html、public/style.css、stellar/scripts/test-quick.mjs、stellar/docs/cases/README.md、stellar/CHANGELOG.md 中涉及 net-autoconnect 的入口也不进公开树。"
+  ]
+}

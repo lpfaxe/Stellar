@@ -2,6 +2,26 @@
 
 > 从 **1.0.0** 开始记。更早的开发迭代不在这里，也不代表现在的能力——以本文件和代码为准。
 
+## [1.6.2] - 2026-12-13
+
+热修与工程收口：确保 `v1.6.2` 发布树包含 `src/bridge/core.js` 具名导出修复，补齐启动链接级冒烟门禁与本机文件排除校验，并新增开发精简工具预设 `dev-slim`、控制台「今日开发会话花费」只读汇总及示例扩展 `mood-digest`。
+
+### 修复
+
+- **桥接重启即死（1.6.0/1.6.1 热修）**：`src/bridge/core.js` 的 `SOCIAL_V2_FILE` 补回 `export`，防止桥接在重启时因 ESM 链接期 SyntaxError 静默退出；配套 `scripts/check-module-exports.mjs` 静态全检。
+- **`scripts/test-release-manifest.mjs`**：无 `.git` 的 zip 解压目录不再误报清单版本一致性失败。
+
+### 新增
+
+- **启动链接冒烟门禁**：`src/bridge.js` 与 `stellar-manager/server.mjs` 支持 `--check-boot` 零副作用链接自检；新增 `scripts/check-boot-smoke.mjs` 与 `scripts/sync-exclude.json` 并接入 `scripts/release-gate.mjs`。
+- **开发精简预设（`dev-slim`）**：新增 `dsh/agent-presets/dev-slim/` 与 `plugins/stellar/dev-tool-restrict.mjs`（可通过 `config.json` 的 `tools.slimDev=false` 恢复全量），在编码会话中隐藏不使用的运行时 MCP/univer/remote 工具以降低固定 schema 开销。
+- **控制台开发会话花费**：`stellar-manager`「今天的花费」卡新增只读「今日开发会话花费」汇总（统计 `context-telemetry-plugin.jsonl*`，不计入她的每日预算）。
+- **只读示例扩展（`mood-digest`）**：新增 `plugins/stellar/extensions/mood-digest/`（默认关闭，通过 `ExtensionHost` 注册工具、开发者面板卡片与定时刷新任务）。
+
+### 升级注意
+
+- v1.6.0 / v1.6.1 用户建议尽快升级至 v1.6.2，并重启 DSH、QQ 桥接与控制台。
+
 ## [1.6.1] - 2026-12-11
 
 安全修复：发布用 exe 的构建脚本不再按工作树收集文件，改为只收 git 跟踪文件并过滤本机凭据。1.6.0 首版资产曾误带 `.tools/` 与 `panel-token.txt`，已撤下换成干净包，面板口令已轮换；本版无运行时行为变化。

@@ -497,6 +497,9 @@ const tests = [
   // P3：调度器经 night-state.js 读写鲸醒账，不再自己 readFileSync。
   'test-night-state.mjs',
   'test-extension-api.mjs',
+  'test-ext-mood-digest.mjs',
+  'test-boot-smoke.mjs',
+  'test-panel-dev-spend.mjs',
 ];
 let failed = 0;
 for (const test of tests) {

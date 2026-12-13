@@ -1,5 +1,7 @@
 /* 今天的花费：桥接账本 + 官方价目表折算 */
+import fs from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { CFG_FILE, REPO, SURF } from './paths.js'
 import { readJson, todayKey, weekStartLocal } from './util.js'
 import { sameOriginAvatar } from './avatars.js'
@@ -65,6 +67,90 @@ export function bucketHitRate(b) {
 }
 
 export function costAmount(v) { return Number(v) || 0 }
+
+const RUNTIME_TELEMETRY_PRESETS = new Set(['qq-chat', 'qq-chat-v2', 'bili-slim', 'town-act'])
+const RUNTIME_TELEMETRY_TITLE_RE = /^(?:bili-whale|feed-whale|town-whale)-/
+
+/** 只读汇总今天开发会话在插件遥测里的开销（不计入她的每日预算，失败安全降级）。 */
+export async function readDevSpendToday({
+  surfDir = SURF,
+  dayStart = localMidnight(),
+  repoDir = REPO,
+  priceUsageFn = null,
+} = {}) {
+  const empty = { available: false, priced: false, cost: 0, tokens: 0, calls: 0, sessions: 0, hitRate: 0 }
+  try {
+    const files = [
+      path.join(surfDir, 'context-telemetry-plugin.jsonl.1'),
+      path.join(surfDir, 'context-telemetry-plugin.jsonl'),
+    ]
+    const existing = files.filter((f) => fs.existsSync(f))
+    if (!existing.length) return empty
+
+    const dedup = new Map()
+    for (const file of existing) {
+      let text = ''
+      try { text = fs.readFileSync(file, 'utf8') } catch { continue }
+      for (const line of text.split('\n')) {
+        if (!line || !line.includes('"model_call"')) continue
+        let rec
+        try { rec = JSON.parse(line) } catch { continue }
+        if (!rec || rec.kind !== 'model_call') continue
+        const ts = Number(rec.ts)
+        if (!Number.isFinite(ts) || ts < dayStart) continue
+        const preset = String(rec.agentPreset || '')
+        const title = String(rec.title || '')
+        if (RUNTIME_TELEMETRY_PRESETS.has(preset) || RUNTIME_TELEMETRY_TITLE_RE.test(title)) continue
+        const key = `${rec.sessionId || ''}|${rec.turn ?? ''}|${rec.step ?? ''}|${rec.retry ?? 0}`
+        const prev = dedup.get(key)
+        if (!prev || rec.phase === 'message' || prev.phase !== 'message') dedup.set(key, rec)
+      }
+    }
+
+    let priceFn = priceUsageFn
+    if (typeof priceFn !== 'function') {
+      try {
+        const mod = await import(pathToFileURL(path.join(repoDir, 'src', 'model-prices.js')).href)
+        if (typeof mod?.priceUsage === 'function') priceFn = mod.priceUsage
+      } catch { priceFn = null }
+    }
+
+    let cost = 0
+    let tokens = 0
+    let hit = 0
+    let miss = 0
+    let write = 0
+    const sessionIds = new Set()
+    for (const rec of dedup.values()) {
+      const u = rec.usage || {}
+      const cHit = Number(u.cacheHit ?? u.cacheReadTokens) || 0
+      const cMiss = Number(u.cacheMiss ?? u.inputTokens) || 0
+      const cWrite = Number(u.cacheWrite ?? u.cacheWriteTokens) || 0
+      const cOut = Number(u.output ?? u.outputTokens) || 0
+      hit += cHit
+      miss += cMiss
+      write += cWrite
+      tokens += (Number(rec.totalTokens) || (cHit + cMiss + cWrite + cOut))
+      if (rec.sessionId) sessionIds.add(String(rec.sessionId))
+      if (typeof priceFn === 'function') {
+        const priced = priceFn({ cacheHit: cHit, cacheMiss: cMiss, cacheWrite: cWrite, output: cOut }, { model: rec.model, at: Number(rec.ts) })
+        cost += Number(priced?.cost?.total) || 0
+      }
+    }
+    const inputTotal = hit + miss + write
+    return {
+      available: true,
+      priced: typeof priceFn === 'function',
+      cost,
+      tokens,
+      calls: dedup.size,
+      sessions: sessionIds.size,
+      hitRate: inputTotal > 0 ? hit / inputTotal : 0,
+    }
+  } catch {
+    return empty
+  }
+}
 
 export async function buildCost() {
   const today = todayKey()
@@ -263,10 +349,13 @@ export async function buildCost() {
   const busiest = hourly.reduce((best, cur) => (cur.cost > (best ? best.cost : -1) ? cur : best), null)
   const totals = (summary && summary.totals) || null
 
+  const devSpend = await readDevSpendToday()
+
   return {
     ok: true,
     date: today,
     updatedAt: new Date().toISOString(),
+    devSpend,
     ledger: {
       day: daily ? daily.day : (state.day || ''),
       at: daily ? daily.at : Number(state.updatedAt) || 0,

@@ -198,6 +198,19 @@ function renderCost(c) {
   if (c.busiest) note += ' · 最贵的一小时 ' + ('0' + c.busiest.h).slice(-2) + ':00，' + fmtMoney(c.busiest.cost, sym);
   el('costNote').textContent = note;
 
+  var devEl = el('costDevNote');
+  if (devEl) {
+    var d = c.devSpend || {};
+    if (d.available && d.calls > 0) {
+      var moneyTxt = d.priced ? fmtMoney(d.cost, sym) : '未计价';
+      devEl.textContent = '今日开发会话（不计入她的预算）：' + moneyTxt + ' · ' + d.calls + ' 次调用 · ' + fmtTokens(d.tokens) + ' tokens · 命中 ' + fmtPct(d.hitRate || 0);
+    } else if (d.available) {
+      devEl.textContent = '今日开发会话（不计入她的预算）：0 次调用';
+    } else {
+      devEl.textContent = '';
+    }
+  }
+
   setMsg(el('costMsg'), (c.errors || []).join('；'), (c.errors || []).length ? false : null);
 }
 

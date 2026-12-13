@@ -1,0 +1,24 @@
+{
+  "id": "mood-digest",
+  "name": "心情摘要（只读扩展）",
+  "version": "0.1.0",
+  "description": "汇总 mood.json 的当日情绪均值与采样次数，提供扩展工具、开发者卡片与定时刷新。",
+  "entry": "index.js",
+  "enabled": false,
+  "requiresRestart": false,
+  "author": "stellar",
+  "capabilities": [
+    "actions"
+  ],
+  "permissions": {
+    "tools": [
+      "summary"
+    ],
+    "cards": [
+      "status"
+    ],
+    "jobs": [
+      "refresh"
+    ]
+  }
+}

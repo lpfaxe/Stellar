@@ -1513,6 +1513,11 @@ process.on('unhandledRejection', (reason) => {
   try { logLine('unhandledRejection: ' + (reason && reason.stack ? reason.stack : reason)) } catch {}
 })
 
+if (process.argv.includes('--check-boot')) {
+  console.log('panel-boot-smoke: OK')
+  process.exit(0)
+}
+
 server.listen(PORT, HOST, () => {
   const local = 'http://127.0.0.1:' + PORT
   const lan = lanAddresses().map((a) => 'http://' + a.address + ':' + PORT)

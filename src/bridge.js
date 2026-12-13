@@ -12694,6 +12694,11 @@ process.on('uncaughtException', (error) => {
 });
 process.on('exit', () => releaseLock());
 
+if (process.argv.includes('--check-boot')) {
+  console.log('bridge-boot-smoke: OK');
+  process.exit(0);
+}
+
 main().catch((error) => {
   console.error('[bridge] 启动失败:', error);
   process.exit(1);
