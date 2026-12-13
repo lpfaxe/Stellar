@@ -42,24 +42,28 @@ function listTracked(ref) {
   return out.toString('utf8').split(String.fromCharCode(0)).filter(Boolean);
 }
 
-/** 用一次 git cat-file --batch 取出所有 blob 的字节，返回 { rel: sha256 } */
+/** 分批调用 git cat-file --batch 取出所有 blob 的字节，返回 { rel: sha256 }（避免单次 stdin 超出 Windows 管道缓冲导致死锁） */
 function hashBlobs(ref, files) {
-  const input = files.map((rel) => `${ref}:${rel}`).join('\n') + '\n';
-  const out = execFileSync('git', ['-C', root, 'cat-file', '--batch'], { input, maxBuffer: 256 * 1024 * 1024 });
   const filesHash = {};
-  let offset = 0;
-  for (const rel of files) {
-    const nl = out.indexOf(10, offset);
-    if (nl < 0) throw new Error(`git cat-file 输出不完整（${rel}）`);
-    const header = out.slice(offset, nl).toString('utf8');
-    const parts = header.split(' '); // <sha> <type> <size>
-    if (parts.length !== 3) throw new Error(`无法解析 blob 头：${header}（${rel}）`);
-    const size = Number(parts[2]);
-    const start = nl + 1;
-    const blob = out.subarray(start, start + size);
-    if (blob.length !== size) throw new Error(`blob 长度不符：${rel}`);
-    filesHash[rel] = crypto.createHash('sha256').update(blob).digest('hex');
-    offset = start + size + 1; // 跳过 blob 后的换行
+  const BATCH_SIZE = 60;
+  for (let i = 0; i < files.length; i += BATCH_SIZE) {
+    const batch = files.slice(i, i + BATCH_SIZE);
+    const input = batch.map((rel) => `${ref}:${rel}`).join('\n') + '\n';
+    const out = execFileSync('git', ['-C', root, 'cat-file', '--batch'], { input, maxBuffer: 256 * 1024 * 1024 });
+    let offset = 0;
+    for (const rel of batch) {
+      const nl = out.indexOf(10, offset);
+      if (nl < 0) throw new Error(`git cat-file 输出不完整（${rel}）`);
+      const header = out.slice(offset, nl).toString('utf8');
+      const parts = header.split(' '); // <sha> <type> <size>
+      if (parts.length !== 3) throw new Error(`无法解析 blob 头：${header}（${rel}）`);
+      const size = Number(parts[2]);
+      const start = nl + 1;
+      const blob = out.subarray(start, start + size);
+      if (blob.length !== size) throw new Error(`blob 长度不符：${rel}`);
+      filesHash[rel] = crypto.createHash('sha256').update(blob).digest('hex');
+      offset = start + size + 1; // 跳过 blob 后的换行
+    }
   }
   return filesHash;
 }
